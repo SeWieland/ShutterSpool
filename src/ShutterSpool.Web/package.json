@@ -18,23 +18,23 @@
     "generate-client": "dotnet tool run kiota generate --language TypeScript --openapi ../ShutterSpool.Server/openapi/ShutterSpool_Server.json --output app/api --clean-output --class-name ShutterSpoolClient --namespace-name ShutterSpool.Api --structured-mime-types application/json --structured-mime-types text/plain --structured-mime-types application/x-www-form-urlencoded --structured-mime-types multipart/form-data --structured-mime-types image/webp --structured-mime-types image/svg+xml --structured-mime-types text/event-stream && node scripts/trim-generated.mjs"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "1.2.155",
+    "@iconify-json/lucide": "1.2.159",
     "@nuxt/test-utils": "4.4.0",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "happy-dom": "21.0.4",
     "nuxt": "npm:nuxt-nightly@5.0.0-2611192005-90d717d",
     "typescript": "6.0.3",
-    "vitest": "5.1.1",
+    "vitest": "5.1.2",
     "vue-tsc": "3.3.14"
   },
   "dependencies": {
     "@microsoft/kiota-bundle": "1.0.0-preview.114",
     "@microsoft/signalr": "11.0.0",
-    "@nuxt/ui": "4.13.0",
+    "@nuxt/ui": "4.13.1",
     "oidc-client-ts": "3.5.0",
     "tailwindcss": "4.3.5",
-    "vue": "3.5.45",
+    "vue": "3.5.46",
     "vue-router": "5.5.1"
   },
   "license": "MIT"
