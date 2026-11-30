@@ -4,12 +4,19 @@ http:
       rule: Host(`photographs.example.invalid`) && !PathPrefix(`/internal/`)
       entryPoints: [websecure]
       service: shutterspool
+      middlewares: [app-forwarded-https]
       tls: {}
     identity:
       rule: Host(`identity.example.invalid`) && (PathPrefix(`/realms/shutterspool/`) || PathPrefix(`/resources/`) || PathPrefix(`/.well-known/`))
       entryPoints: [websecure]
       service: keycloak
       tls: {}
+  middlewares:
+    app-forwarded-https:
+      headers:
+        customRequestHeaders:
+          # Traefik forwards WebSocket upgrades as wss. The app validates the original HTTPS scheme.
+          X-Forwarded-Proto: https
   services:
     shutterspool:
       loadBalancer:

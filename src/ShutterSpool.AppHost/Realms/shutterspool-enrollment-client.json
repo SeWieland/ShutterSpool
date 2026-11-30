@@ -9,5 +9,5 @@
   "directAccessGrantsEnabled": false,
   "serviceAccountsEnabled": true,
   "fullScopeAllowed": true,
-  "defaultClientScopes": ["roles"]
+  "defaultClientScopes": ["roles", "kc-admin-api"]
 }

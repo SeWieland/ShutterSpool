@@ -196,6 +196,7 @@ For private CAs, provide a complete trusted bundle to each relevant runtime; nev
 
 Both proxy examples require correct forwarding headers, WebSocket support, private callbacks and externally supplied TLS.
 Traefik uses its file provider without Docker socket access. Existing proxies use Server port 8080; callback port 8081 stays private.
+When the proxy terminates TLS and forwards to Server over HTTP, send `X-Forwarded-Proto: https` for HTTPS requests and WebSocket upgrades so the live hub can validate the browser origin. The bundled Traefik and nginx examples set this header on the app's HTTPS route.
 When using bundled Keycloak with an existing proxy, also attach that proxy to the project's `<COMPOSE_PROJECT_NAME>-identity-proxy` network to reach Keycloak port 8080.
 Keycloak is deliberately absent from Server's trusted proxy network.
 Existing proxies attached to the identity network must overwrite forwarded host, port, protocol and client-address headers; do not attach unrelated clients to either proxy network.

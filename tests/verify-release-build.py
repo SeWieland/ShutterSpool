@@ -95,6 +95,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn("/etc/sftpgo/callback-trust/root.pem", bundle.read("package/edge-entrypoint.sh").decode())
                 enrollment = json.loads(bundle.read("package/realms/shutterspool-enrollment-client.json"))
                 self.assertTrue(enrollment["serviceAccountsEnabled"])
+                self.assertCountEqual(enrollment["defaultClientScopes"], ["roles", "kc-admin-api"])
                 self.assertNotIn("secret", enrollment)
                 identity = bundle.read("components/keycloak.yaml").decode()
                 self.assertIn("file: ./secrets/keycloak-enrollment-client-secret", identity)

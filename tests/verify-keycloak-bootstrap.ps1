@@ -59,6 +59,9 @@ done
 web_client=$(kcadm get clients -r "$realm" -q clientId=shutterspool-web --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 enrollment_client=$(kcadm get clients -r "$realm" -q clientId=shutterspool-enrollment --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 [ -n "$enrollment_client" ] || { printf 'Native enrollment client was not created.\n' >&2; exit 1; }
+enrollment_scopes="clients/$enrollment_client/default-client-scopes"
+admin_scope=$(kcadm get "$enrollment_scopes" -r "$realm" --fields name,id --format csv | sed -n 's/^"kc-admin-api","\([^"]*\)"$/\1/p')
+[ -n "$admin_scope" ] || { printf 'Enrollment Admin API scope not found on the new client.\n' >&2; exit 1; }
 service_account=$(kcadm get "clients/$enrollment_client/service-account-user" -r "$realm" --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 management_client=$(kcadm get clients -r "$realm" -q clientId=realm-management --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 service_roles=$(kcadm get "users/$service_account/role-mappings/clients/$management_client" -r "$realm" --fields name)
@@ -72,7 +75,9 @@ kcadm add-roles -r "$realm" --uusername "$SHUTTERSPOOL_ADMIN_USERNAME" --rolenam
 credentials=$(kcadm get "users/$actual/credentials" -r "$realm" --fields id)
 export SHUTTERSPOOL_ADMIN_PASSWORD='synthetic-check-password-2!'
 kcadm update "realms/$realm" -s resetPasswordAllowed=true >/dev/null
+kcadm delete "$enrollment_scopes/$admin_scope" -r "$realm"
 sh "$work/reconcile.sh" >/dev/null
+kcadm get "$enrollment_scopes" -r "$realm" --fields name --format csv | grep -Fxq '"kc-admin-api"' || { printf 'Existing bootstrap did not restore the enrollment Admin API scope.\n' >&2; exit 1; }
 kcadm get "realms/$realm" | grep -Eq '"resetPasswordAllowed"[[:space:]]*:[[:space:]]*true' || { printf 'Enabled operator recovery policy changed.\n' >&2; exit 1; }
 kcadm get "users/$actual/role-mappings/realm" -r "$realm" | grep -q operator-maintained || { printf 'Repeated reconciliation removed an operator grant.\n' >&2; exit 1; }
 [ "$(kcadm get "users/$actual/credentials" -r "$realm" --fields id)" = "$credentials" ] || { printf 'Repeated reconciliation replaced the existing password.\n' >&2; exit 1; }
@@ -83,7 +88,7 @@ retained=$(kcadm get users -r "$realm" -q username="$SHUTTERSPOOL_ADMIN_USERNAME
 [ "$retained" = "$actual" ] || { printf 'Existing bootstrap identity changed.\n' >&2; exit 1; }
 kcadm get "users/$actual/role-mappings/realm" -r "$realm" | grep -q operator-maintained || { printf 'Repeated reconciliation removed an operator grant.\n' >&2; exit 1; }
 [ "$(kcadm get "users/$actual/credentials" -r "$realm" --fields id)" = "$credentials" ] || { printf 'Existing bootstrap credentials changed on mismatch.\n' >&2; exit 1; }
-printf 'Keycloak check passed: operator verification policy preserved, registration disabled and native verification actions reconciled, explicit verification mapper installed, SMTP/recovery lifetimes preserved, interrupted bootstrap failed closed, operator credential recovery enabled reconciliation, partial username match preserved, repeated reconciliation succeeded, mismatched subject rejected, existing identity and credentials retained.\n'
+printf 'Keycloak check passed: operator verification policy preserved, registration disabled and native verification actions reconciled, explicit verification mapper installed, enrollment Admin API scope assigned and restored, SMTP/recovery lifetimes preserved, interrupted bootstrap failed closed, operator credential recovery enabled reconciliation, partial username match preserved, repeated reconciliation succeeded, mismatched subject rejected, existing identity and credentials retained.\n'
 '@
 $probe = $probe.Replace('__NONCE__', [Guid]::NewGuid().ToString('N')).Replace("`r`n", "`n")
 $output = $probe | docker exec -i $KeycloakContainer /bin/sh -s 2>&1
@@ -153,7 +158,16 @@ kcadm update users/profile -r "$realm" -s unmanagedAttributePolicy=ADMIN_VIEW >/
 profile=$(kcadm get users/profile -r "$realm" --fields unmanagedAttributePolicy)
 kcadm update "users/$SHUTTERSPOOL_ADMIN_SUBJECT" -r "$realm" -s enabled=false -s emailVerified=false -s 'requiredActions=["CONFIGURE_TOTP"]' >/dev/null
 account=$(kcadm get "users/$SHUTTERSPOOL_ADMIN_SUBJECT" -r "$realm" --fields enabled,emailVerified,requiredActions)
+enrollment_client=$(kcadm get clients -r "$realm" -q clientId=shutterspool-enrollment --fields id --format csv --noquotes)
+enrollment_scopes="clients/$enrollment_client/default-client-scopes"
+admin_scope=$(kcadm get "$enrollment_scopes" -r "$realm" --fields name,id --format csv | sed -n 's/^"kc-admin-api","\([^"]*\)"$/\1/p')
+[ -n "$admin_scope" ] || { printf 'Fresh bootstrap did not assign the enrollment Admin API scope.\n' >&2; exit 1; }
+kcadm delete "$enrollment_scopes/$admin_scope" -r "$realm"
+kcadm update "clients/$enrollment_client/optional-client-scopes/$admin_scope" -r "$realm" -n
 sh "$work/reconcile.sh" >/dev/null
+enrollment_defaults=$(kcadm get "$enrollment_scopes" -r "$realm" --fields name --format csv)
+printf '%s\n' "$enrollment_defaults" | grep -Fxq '"kc-admin-api"' || { printf 'Fresh bootstrap repeat did not make the enrollment Admin API scope default.\n' >&2; exit 1; }
+printf '%s\n' "$enrollment_defaults" | grep -Fxq '"roles"' || { printf 'Fresh bootstrap repeat lost the enrollment roles scope.\n' >&2; exit 1; }
 retained_profile=$(kcadm get users/profile -r "$realm" --fields unmanagedAttributePolicy)
 retained_account=$(kcadm get "users/$SHUTTERSPOOL_ADMIN_SUBJECT" -r "$realm" --fields enabled,emailVerified,requiredActions)
 [ "$retained_profile" = "$profile" ] || { printf 'Fresh bootstrap repeat changed operator profile policy.\n' >&2; exit 1; }
