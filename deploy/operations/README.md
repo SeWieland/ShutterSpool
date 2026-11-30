@@ -183,9 +183,10 @@ Email-based password recovery remains an operator setting, disabled on fresh rea
 
 ### Configure the enrollment service
 
-The bundled reconciler creates the confidential `shutterspool-enrollment` service client and grants its service account `realm-management/manage-users`.
+The bundled reconciler creates the confidential `shutterspool-enrollment` service client, assigns the `kc-admin-api` default client scope and grants its service account `realm-management/manage-users`.
 This native API privilege permits broad user management in the realm; it is not `realm-admin`. Keep the dedicated credential private to the backend and native reconciler, never in a browser or workspace configuration.
 For an independently operated Keycloak, arrange the equivalent protected service client and native grant with its operator. Other external OIDC providers remain supported for sign-in; this account-resolution/setup automation is Keycloak-specific.
+On independently operated Keycloak versions that require the Admin REST API audience check, assign the built-in `kc-admin-api` scope as a default on the enrollment client. The Server requests client-credentials tokens without an explicit scope. [Keycloak 26.8.2 upgrade guide](https://www.keycloak.org/docs/26.8.2/upgrading/)
 
 Set the following standard .NET configuration under `ShutterSpool:KeycloakEnrollment`:
 
