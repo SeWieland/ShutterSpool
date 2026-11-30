@@ -67,7 +67,11 @@ if [ -n "${SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET:-}" ]; then
   realm_scopes=$(/opt/keycloak/bin/kcadm.sh get client-scopes -r shutterspool --fields name,id --format csv)
   admin_scope=$(printf '%s\n' "$realm_scopes" | sed -n 's/^"kc-admin-api","\([a-zA-Z0-9_-]*\)"$/\1/p')
   case "$admin_scope" in
-    ''|*[!a-zA-Z0-9_-]*) printf '%s\n' 'Expected one Keycloak kc-admin-api scope for enrollment.' >&2; exit 1 ;;
+    ''|*[!a-zA-Z0-9_-]*)
+      printf '%s\n' 'Expected one Keycloak kc-admin-api scope for enrollment.' >&2
+      exit 1
+      ;;
+    *) ;;
   esac
 
   enrollment_client=$(reconcile_client shutterspool-enrollment shutterspool-enrollment-client.json)
