@@ -29,7 +29,7 @@ RUN test -n "$VERSION" && test -n "$COMMIT" && \
     dotnet run --file tools/collect-dotnet-notices.cs -- /out/ShutterSpool.Server.deps.json \
       /root/.nuget/packages tools/dotnet-notices /out/licenses/dotnet
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled-extra@sha256:cea9d5494f358fe43082300c24d1cd9f651066b6b7de1e5735bca8d3ade68649
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled-extra@sha256:4f2b9809c1974acd91dc04777bf464808fb5d22a3455c6657a97847077878936
 WORKDIR /app
 COPY --from=build --chown=1654:1654 /out/ ./
 COPY LICENSE ./
