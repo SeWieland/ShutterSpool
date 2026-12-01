@@ -261,17 +261,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          run_path="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          attempt_path="$run_path/attempts/$GITHUB_RUN_ATTEMPT"
+          attempt_started_at=$(gh api "$attempt_path" --jq '.run_started_at')
           deadline=$((SECONDS + 900))
           while (( SECONDS < deadline )); do
-            attempt_path="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-            verify_status=$(gh api "$attempt_path" --jq '.jobs[] | select(.name == "verify") | .status')
-            artifacts_path="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts"
+            # Partial reruns can list carried-forward jobs with this attempt number and their original start time.
+            verify_status=$(gh api "$attempt_path/jobs" | jq -r --arg started "$attempt_started_at" \
+              '.jobs[] | select(.name == "verify" and (.started_at // $started) >= $started) | .status')
             if [[ -n "$verify_status" ]]; then
               # Full reruns need fresh coverage. Analysis-only retries can reuse coverage for this run's commit.
-              artifact_id=$(gh api --method GET "$artifacts_path" -f "name=sonar-coverage-$GITHUB_RUN_ATTEMPT" \
+              artifact_id=$(gh api --method GET "$run_path/artifacts" -f "name=sonar-coverage-$GITHUB_RUN_ATTEMPT" \
                 --jq '.artifacts[] | select(.expired == false) | .id')
             else
-              artifact_id=$(gh api --method GET "$artifacts_path" -f per_page=100 \
+              artifact_id=$(gh api --method GET "$run_path/artifacts" -f per_page=100 \
                 --jq '[.artifacts[] | select(.expired == false and (.name | test("^sonar-coverage-[0-9]+$")))] | max_by(.created_at).id // empty')
             fi
             if [[ -n "$artifact_id" ]]; then
