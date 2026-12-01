@@ -35,6 +35,41 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
     public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease sharedLease,
         CancellationToken cancellationToken) => GenerateCoreAsync(source, size, sharedLease, cancellationToken);
 
+    public async Task<DownloadFile> GenerateAsync(Func<CancellationToken, Task<DownloadFile>> openOriginal,
+        int maximumDimension, CancellationToken token)
+    {
+        if (maximumDimension is not (2048 or 4096)) throw new ArgumentOutOfRangeException(nameof(maximumDimension));
+        if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), token))
+            throw new DownloadBusyException();
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
+            DownloadFile file = await openOriginal(deadline.Token);
+            await using Stream original = file.Content;
+            if (file.Length > MaximumInputBytes) throw new DownloadSizeException();
+            if (file.Length <= 0) throw new InvalidDataException("Empty JPEG source.");
+            await using var seekable = await SeekableMediaStream.OpenAsync(original, file.Length, MaximumInputBytes, workspace, quota, deadline.Token);
+            PreviewSize display = ValidateJpegDimensions(seekable.Stream, orient: true);
+            int longSide = Math.Min(maximumDimension, Math.Max(display.Width, display.Height));
+            string axis = display.Width >= display.Height ? "width" : "height";
+            // Imaginary /fit embeds a rotated source in its pre-rotation canvas. A single displayed edge preserves aspect.
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                $"thumbnail?{axis}={longSide}&type=jpeg&stripmeta=true&quality=90&nocrop=true");
+            request.Content = new OriginalUpload(new BoundedReadStream(seekable.Stream, MaximumInputBytes), original);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            using var response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new DownloadBusyException();
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge) throw new DownloadSizeException();
+            if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout) throw new TimeoutException();
+            var buffer = await ReadOutputAsync(response, MaximumJpegOutputBytes, deadline.Token);
+            ValidateOutput(buffer, display, longSide);
+            return new(file.Source, buffer, buffer.Length);
+        }
+        catch (MediaSizeLimitException) { throw new DownloadSizeException(); }
+        finally { generationGate.Release(); }
+    }
+
     private async Task<byte[]> GenerateCoreAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
         CancellationToken cancellationToken)
     {
@@ -88,49 +123,17 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         }
     }
 
-    public async Task<DownloadFile> GenerateAsync(Func<CancellationToken, Task<DownloadFile>> openOriginal,
-        int maximumDimension, CancellationToken token)
-    {
-        if (maximumDimension is not (2048 or 4096)) throw new ArgumentOutOfRangeException(nameof(maximumDimension));
-        if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), token))
-            throw new DownloadBusyException();
-        try
-        {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
-            DownloadFile file = await openOriginal(deadline.Token);
-            await using Stream original = file.Content;
-            if (file.Length > MaximumInputBytes) throw new DownloadSizeException();
-            if (file.Length <= 0) throw new InvalidDataException("Empty JPEG source.");
-            await using var seekable = await SeekableMediaStream.OpenAsync(original, file.Length, MaximumInputBytes, workspace, quota, deadline.Token);
-            PreviewSize display = ValidateJpegDimensions(seekable.Stream, orient: true);
-            int longSide = Math.Min(maximumDimension, Math.Max(display.Width, display.Height));
-            string axis = display.Width >= display.Height ? "width" : "height";
-            // Imaginary /fit embeds a rotated source in its pre-rotation canvas. A single displayed edge preserves aspect.
-            using var request = new HttpRequestMessage(HttpMethod.Post,
-                $"thumbnail?{axis}={longSide}&type=jpeg&stripmeta=true&quality=90&nocrop=true");
-            request.Content = new OriginalUpload(new BoundedReadStream(seekable.Stream, MaximumInputBytes), original);
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-            using var response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new DownloadBusyException();
-            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge) throw new DownloadSizeException();
-            if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout) throw new TimeoutException();
-            var buffer = await ReadOutputAsync(response, MaximumJpegOutputBytes, deadline.Token);
-            ValidateOutput(buffer, display, longSide);
-            return new(file.Source, buffer, buffer.Length);
-        }
-        catch (MediaSizeLimitException) { throw new DownloadSizeException(); }
-        finally { generationGate.Release(); }
-    }
-
     private static void ValidateOutput(MemoryStream output, PreviewSize display, int longSide)
     {
         var bytes = output.GetBuffer().AsSpan(0, (int)output.Length);
         if (!IsStrippedJpeg(bytes)) throw new InvalidDataException("Incomplete or unstripped generated JPEG.");
         PreviewSize actual = ValidateJpegDimensions(output);
-        double scale = (double)longSide / Math.Max(display.Width, display.Height);
-        if (Math.Max(actual.Width, actual.Height) != longSide || Math.Abs(actual.Width - display.Width * scale) > 1
-            || Math.Abs(actual.Height - display.Height * scale) > 1)
+        int sourceLongSide = Math.Max(display.Width, display.Height);
+        double scale = (double)longSide / sourceLongSide;
+        int roundingTolerance = longSide == sourceLongSide ? 0 : 1;
+        if (Math.Max(actual.Width, actual.Height) != longSide || actual.Width > display.Width || actual.Height > display.Height
+            || Math.Abs(actual.Width - display.Width * scale) > roundingTolerance
+            || Math.Abs(actual.Height - display.Height * scale) > roundingTolerance)
             throw new InvalidDataException("Unexpected generated JPEG dimensions.");
     }
 
@@ -145,28 +148,37 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
             byte marker = segments[1];
             int length = BinaryPrimitives.ReadUInt16BigEndian(segments[2..]);
             if (length < 2 || length > segments.Length - 2) return false;
-            if (marker == 0xe0 && (length != 16 || !segments[4..].StartsWith("JFIF\0"u8)
-                || segments[16] != 0 || segments[17] != 0)) return false;
-            if (marker is >= 0xe1 and <= 0xef or 0xfe) return false;
+            if (!IsAllowedJpegSegment(marker, segments.Slice(4, length - 2))) return false;
             segments = segments[(length + 2)..];
-            if (marker != 0xda) continue;
-            if (segments.IsEmpty) return false;
-            int prefix;
-            while ((prefix = segments.IndexOf((byte)0xff)) >= 0)
-            {
-                if (prefix + 1 >= segments.Length || segments[prefix + 1] is not (0 or >= 0xd0 and <= 0xd7)) return false;
-                segments = segments[(prefix + 2)..];
-            }
-            return true;
+            if (marker == 0xda) return IsSingleJpegScan(segments);
         }
         return false;
     }
 
+    private static bool IsAllowedJpegSegment(byte marker, ReadOnlySpan<byte> payload) => marker switch
+    {
+        0xe0 => payload.Length == 14 && payload.StartsWith("JFIF\0"u8) && payload[12] == 0 && payload[13] == 0,
+        >= 0xe1 and <= 0xef or 0xfe => false,
+        _ => true,
+    };
+
+    private static bool IsSingleJpegScan(ReadOnlySpan<byte> scan)
+    {
+        if (scan.IsEmpty) return false;
+        int prefix;
+        while ((prefix = scan.IndexOf((byte)0xff)) >= 0)
+        {
+            if (prefix + 1 >= scan.Length || scan[prefix + 1] is not (0 or >= 0xd0 and <= 0xd7)) return false;
+            scan = scan[(prefix + 2)..];
+        }
+        return true;
+    }
+
     private sealed class OriginalUpload(Stream upload, Stream original) : StreamContent(upload, 64 * 1024)
     {
-        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token)
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
         {
-            try { await base.SerializeToStreamAsync(stream, context, token); }
+            try { await base.SerializeToStreamAsync(stream, context, cancellationToken); }
             finally { await original.DisposeAsync(); }
         }
     }

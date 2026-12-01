@@ -6,6 +6,7 @@ using ShutterSpool.Application.Security;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Server.Security;
 using System.Data.Common;
+using System.Net.Mime;
 
 namespace ShutterSpool.Server.Api.Captures;
 
@@ -27,7 +28,7 @@ internal static class CaptureDownloadEndpoint
                 .ProducesProblem(403).ProducesProblem(404).ProducesProblem(413).ProducesProblem(422)
                 .ProducesProblem(429).ProducesProblem(503).ProducesProblem(504);
             if (method == HttpMethods.Head) builder.Produces(200);
-            else builder.Produces<byte[]>(200, "application/octet-stream", "image/jpeg", "image/tiff", "image/x-sony-arw")
+            else builder.Produces<byte[]>(200, "application/octet-stream", MediaTypeNames.Image.Jpeg, "image/tiff", "image/x-sony-arw")
                 .AddOpenApiOperationTransformer((operation, _, _) =>
                 {
                     foreach (var media in operation.Responses!["200"].Content!.Values.OfType<OpenApiMediaType>())
@@ -43,9 +44,14 @@ internal static class CaptureDownloadEndpoint
     {
         http.Response.Headers.CacheControl = "private, no-store";
         http.Response.Headers.XContentTypeOptions = "nosniff";
-        int dimension = choice switch { DefaultJpeg => 2048, HqJpeg => 4096, _ => 0 };
-        if ((choice == Asset) != assetId.HasValue || dimension == 0 && choice is not (Asset or OriginalJpeg))
-            return Failure(http, 404);
+        int? dimension = (choice, assetId.HasValue) switch
+        {
+            (Asset, true) or (OriginalJpeg, false) => 0,
+            (DefaultJpeg, false) => 2048,
+            (HqJpeg, false) => 4096,
+            _ => null,
+        };
+        if (dimension is not int maximumDimension) return Failure(http, 404);
         if (assetId.HasValue && !access.IsAdministrator) return Failure(http, 403, "permission-denied");
         Guid workspaceId = workspace.Required.Id;
         if (!slots.TryEnter(workspaceId)) return Failure(http, 429);
@@ -54,15 +60,15 @@ internal static class CaptureDownloadEndpoint
         try
         {
             bool head = HttpMethods.IsHead(http.Request.Method);
-            if (head && dimension > 0)
+            if (head && maximumDimension > 0)
             {
                 DownloadSource source = await downloads.DescribeAsync(captureId, null, deadline.Token);
                 SetAttachment(http.Response, source, choice, null);
                 return Results.Empty;
             }
 
-            DownloadFile file = dimension == 0 ? await OpenAsync(deadline.Token)
-                : await jpeg.GenerateAsync(OpenAsync, dimension, deadline.Token);
+            DownloadFile file = maximumDimension == 0 ? await OpenAsync(deadline.Token)
+                : await jpeg.GenerateAsync(OpenAsync, maximumDimension, deadline.Token);
             await using (file.Content)
             {
                 SetAttachment(http.Response, file.Source, choice, file.Length);
@@ -78,26 +84,31 @@ internal static class CaptureDownloadEndpoint
             or DownloadBusyException or DownloadSizeException or PreviewPermanentException or InvalidDataException
             or HttpRequestException or IOException or UnauthorizedAccessException or DbException or OperationCanceledException or TimeoutException)
         {
-            if (http.Response.HasStarted || http.RequestAborted.IsCancellationRequested)
-            {
-                http.Abort();
-                return Results.Empty;
-            }
-            if (error is DownloadAccessException denied)
-                return Failure(http, denied.Code == "authorization-unavailable" ? 503 : 403, denied.Code);
-            return Failure(http, error switch
-            {
-                FileNotFoundException or DirectoryNotFoundException => 404,
-                DownloadSizeException => 413,
-                InvalidDataException or PreviewPermanentException => 422,
-                DownloadBusyException => 429,
-                OperationCanceledException or TimeoutException => 504,
-                _ => 503,
-            });
+            return TransferFailure(http, error);
         }
         finally { slots.Release(workspaceId); }
 
         Task<DownloadFile> OpenAsync(CancellationToken token) => downloads.OpenAsync(captureId, assetId, token);
+    }
+
+    private static IResult TransferFailure(HttpContext http, Exception error)
+    {
+        if (http.Response.HasStarted || http.RequestAborted.IsCancellationRequested)
+        {
+            http.Abort();
+            return Results.Empty;
+        }
+        if (error is DownloadAccessException denied)
+            return Failure(http, denied.Code == "authorization-unavailable" ? 503 : 403, denied.Code);
+        return Failure(http, error switch
+        {
+            FileNotFoundException or DirectoryNotFoundException => 404,
+            DownloadSizeException => 413,
+            InvalidDataException or PreviewPermanentException => 422,
+            DownloadBusyException => 429,
+            OperationCanceledException or TimeoutException => 504,
+            _ => 503,
+        });
     }
 
     private static IResult Failure(HttpContext http, int status, string code = "download-unavailable")
@@ -119,9 +130,9 @@ internal static class CaptureDownloadEndpoint
 
     private static void SetAttachment(HttpResponse response, DownloadSource source, string choice, long? size)
     {
-        var (mediaType, extension) = (choice == Asset ? source.MediaType : "image/jpeg") switch
+        var (mediaType, extension) = (choice == Asset ? source.MediaType : MediaTypeNames.Image.Jpeg) switch
         {
-            "image/jpeg" => ("image/jpeg", ".jpg"),
+            MediaTypeNames.Image.Jpeg => (MediaTypeNames.Image.Jpeg, ".jpg"),
             "image/x-sony-arw" => ("image/x-sony-arw", ".arw"),
             "image/tiff" => ("image/tiff", ".tif"),
             _ => ("application/octet-stream", ".bin"),

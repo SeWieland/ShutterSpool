@@ -181,7 +181,7 @@ Set `ShutterSpool:Preview:GridWidth`, `GridHeight`, `DetailWidth`, and `DetailHe
 
 ## Private Capture downloads
 
-`GET /media/captures/{captureId}/downloads/{choice}` checks current workspace access and Active Capture availability for every file. `HEAD` checks the same selection and reports the authorized attachment name, plus the byte length for an original. GET opens the committed original under its shared lock. After any wait, the Server checks current permission and availability again before sending bytes. See the [Gallery guide](../../docs/gallery.md#download-photographs) for the file choices and roles.
+`GET /media/captures/{captureId}/downloads/{choice}` checks current workspace access and Active Capture availability for every file. `HEAD` checks the same selection and reports the authorized attachment name, plus the byte length for an original. GET opens the committed original under its shared lock. At admission, the Server rechecks permission and availability after waiting for generation capacity or the shared original lock. See the [Gallery guide](../../docs/gallery.md#download-photographs) for the file choices and roles.
 
 Each Server replica allows one active download request per workspace and four total. A full slot returns `429` with `Retry-After`. A ten-minute deadline covers opening and sending, and disconnecting releases the slot. Default and HQ JPEGs share Imaginary admission, input and generation limits with previews. They are generated on demand, with a separate 32 MiB JPEG output cap.
 

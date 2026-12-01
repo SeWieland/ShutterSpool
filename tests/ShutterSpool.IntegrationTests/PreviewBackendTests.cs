@@ -375,6 +375,13 @@ public sealed class PreviewBackendTests
         await Assert.ThrowsAsync<DownloadSizeException>(() => GenerateAsync(clean, 64L * 1024 * 1024 + 1));
         await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(clean[..^2], tagged.Length));
         await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(tagged, tagged.Length));
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync([.. clean, 0xff, 0xd9], tagged.Length));
+
+        byte[] enlarged = clean.ToArray();
+        int frame = enlarged.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xff, 0xc0]);
+        enlarged[frame + 6] = 3; // Grow the two-pixel height while keeping the three-pixel width.
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(enlarged, tagged.Length));
+
         var ready = await GenerateAsync(clean, tagged.Length);
         await using var saved = new MemoryStream();
         await using (ready.Content) await ready.Content.CopyToAsync(saved, TestContext.Current.CancellationToken);
