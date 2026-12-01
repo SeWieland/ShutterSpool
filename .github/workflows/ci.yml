@@ -263,12 +263,18 @@ jobs:
         run: |
           run_path="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           attempt_path="$run_path/attempts/$GITHUB_RUN_ATTEMPT"
-          attempt_started_at=$(gh api "$attempt_path" --jq '.run_started_at')
+          attempt_started_at=$(gh api "$attempt_path" --jq '.run_started_at // empty')
+          if [[ -z "$attempt_started_at" ]]; then
+            echo '::error::GitHub did not report when this workflow attempt started.'
+            exit 1
+          fi
           deadline=$((SECONDS + 900))
           while (( SECONDS < deadline )); do
             # Partial reruns can list carried-forward jobs with this attempt number and their original start time.
-            verify_status=$(gh api "$attempt_path/jobs" | jq -r --arg started "$attempt_started_at" \
-              '.jobs[] | select(.name == "verify" and (.started_at // $started) >= $started) | .status')
+            attempt_jobs=$(gh api "$attempt_path/jobs")
+            verify_status=$(jq -r --arg started "$attempt_started_at" \
+              '.jobs[] | select(.name == "verify" and (.started_at // $started) >= $started) | .status' \
+              <<< "$attempt_jobs")
             if [[ -n "$verify_status" ]]; then
               # Full reruns need fresh coverage. Analysis-only retries can reuse coverage for this run's commit.
               artifact_id=$(gh api --method GET "$run_path/artifacts" -f "name=sonar-coverage-$GITHUB_RUN_ATTEMPT" \
