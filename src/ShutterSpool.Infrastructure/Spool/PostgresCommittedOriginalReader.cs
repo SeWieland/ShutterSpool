@@ -23,12 +23,15 @@ internal sealed class PostgresCommittedOriginalReader(ISpool spool, IDbContextFa
             .SingleOrDefaultAsync(cancellationToken);
         if (assetId is null) throw new FileNotFoundException("The committed original is unavailable.");
 
-        IOriginalAssetLockLease lease = await locks.AcquireSharedAsync(assetId.Value, spoolKey, cancellationToken);
+        return await OpenReadAsync(assetId.Value, spoolKey, cancellationToken);
+    }
+
+    public async Task<Stream> OpenReadAsync(Guid assetId, string spoolKey, CancellationToken cancellationToken)
+    {
+        IOriginalAssetLockLease lease = await locks.AcquireSharedAsync(assetId, spoolKey, cancellationToken);
         try
         {
-            if (!await locks.IsAvailableAsync(lease, cancellationToken))
-                throw new FileNotFoundException("The committed original is unavailable.");
-            Stream original = await _files.OpenReadAsync(spoolKey, cancellationToken);
+            Stream original = await OpenReadAsync(assetId, spoolKey, lease, cancellationToken);
             return new LockedOriginalStream(original, lease);
         }
         catch

@@ -987,7 +987,7 @@ public sealed partial class ConfigurationApiTests
         public static async Task<ConfigurationApiFixture> CreateAsync(bool revokeBatchAuthorization = false,
             bool failBatchAuthorizationDependency = false, bool enableCameraIngress = false, bool invalidEncryptionKey = false,
             CameraIngressSettings? profileSettings = null, string? minimumPasswordLength = null,
-            ICameraIngressDirectories? directoriesOverride = null)
+            ICameraIngressDirectories? directoriesOverride = null, bool useKestrel = false)
         {
             var storage = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
             storage.Configuration["Logging:LogLevel:Default"] = "Warning";
@@ -1049,9 +1049,13 @@ public sealed partial class ConfigurationApiTests
                 services.AddHostedService(provider => provider.GetRequiredService<SourceAuthenticationObservationWorker>());
                 using var connectionContext = new ShutterSpoolDbContext(database.Options);
                 string testConnectionString = connectionContext.Database.GetConnectionString()!;
-                services.RemoveAll<PostgresOriginalAssetLock>();
-                services.AddSingleton(provider => new PostgresOriginalAssetLock(
-                    provider.GetRequiredService<WorkspaceDataSources>().Get(testConnectionString)));
+                // Kestrel transfer tests must share the production four-connection workspace pool with ordinary reads.
+                if (!useKestrel)
+                {
+                    services.RemoveAll<PostgresOriginalAssetLock>();
+                    services.AddSingleton(provider => new PostgresOriginalAssetLock(
+                        provider.GetRequiredService<WorkspaceDataSources>().Get(testConnectionString)));
+                }
                 services.RemoveAll<ShutterSpool.Application.Retention.IRetentionControllerLock>();
                 services.AddSingleton<ShutterSpool.Application.Retention.IRetentionControllerLock>(provider =>
                     new PostgresRetentionControllerLock(
@@ -1096,6 +1100,7 @@ public sealed partial class ConfigurationApiTests
                 });
             });
             HttpClient client;
+            if (useKestrel) server.UseKestrel(0);
             try { client = server.CreateClient(); }
             catch { await server.DisposeAsync(); await storage.DisposeAsync(); throw; }
             client.DefaultRequestHeaders.Add(WorkspaceSelection.Header, workspace.Id.ToString("D"));

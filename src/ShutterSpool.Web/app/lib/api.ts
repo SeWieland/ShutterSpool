@@ -6,7 +6,8 @@ import { withPreviewSlot } from "./preview-queue";
 import type { SourceActivity } from './source-activity';
 import { getPageWorkspaceId, workspaceRequestHeaders } from './workspace-context';
 import { authorizationFailure } from './workspace-permissions';
-import { closeWorkspaceAccess } from './workspace-access';
+import { closeWorkspaceAccess, refreshWorkspaceAccess } from './workspace-access';
+import type { DownloadChoice } from './gallery-download';
 
 const requests = new Set<AbortController>();
 onAccessLost(() => {
@@ -104,6 +105,30 @@ export function handleFailure(error: unknown) {
     if (failure === 'session') clearAccess();
     else if (failure === 'workspace') closeWorkspaceAccess(code === 'membership-revoked');
     return status;
+}
+
+export async function requestGalleryDownload(captureId: string, choice: DownloadChoice, assetId: string | undefined,
+    method: 'HEAD' | 'GET', signal: AbortSignal) {
+    const builder = api.media.captures.byCaptureId(captureId).downloads.byChoice(choice);
+    // Both methods share the URL. The pinned Kiota runtime only exposes the GET request builder.
+    const request = builder.toGetRequestInformation({ queryParameters: { assetId } });
+    const url = new URL(request.URL, adapter.baseUrl).href;
+    const headers = workspaceRequestHeaders(url, undefined, getPageWorkspaceId());
+    signal.throwIfAborted();
+    headers.set('Authorization', `Bearer ${await token()}`);
+    signal.throwIfAborted();
+    // Kiota's binary response handler buffers the full body. Gallery owns the response stream.
+    const response = await fetch(url, { method, headers, signal, cache: 'no-store', redirect: 'error' });
+    if (response.status === 401) handleFailure({ status: response.status });
+    if (response.status === 403 || response.status === 503) {
+        if (method === 'HEAD') {
+            void refreshWorkspaceAccess();
+        } else {
+            const problem = await response.clone().json().catch(() => ({}));
+            handleFailure({ status: response.status, errorCode: problem.errorCode });
+        }
+    }
+    return response;
 }
 
 export async function derivative(

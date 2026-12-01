@@ -62,6 +62,7 @@ internal static class ServerComposition
             : builder.Configuration.GetSection("ShutterSpool:CameraIngress").Get<CameraIngressSettings>() ?? new();
         cameraIngress.Validate();
         builder.Services.AddSingleton(cameraIngress);
+        builder.Services.AddSingleton<DownloadSlots>();
         string? configuredMinimum = builder.Configuration["ShutterSpool:CameraCredentials:MinimumPasswordLength"];
         var cameraCredentialPolicy = new CameraCredentialPolicy();
         if (configuredMinimum is not null)
@@ -223,6 +224,7 @@ internal static class ServerComposition
         management.MapRoutingEndpoints();
         management.MapDeliveryEndpoints();
         app.MapPreviewEndpoints();
+        app.MapCaptureDownloads();
         app.MapGet("/media/originals/{id}", (string id) => Results.NotFound()).RequireAuthorization(WorkspacePolicies.Member);
         app.MapGet("/live/status", LiveStatusEndpoint.StreamAsync)
             .RequireAuthorization(WorkspacePolicies.Member)

@@ -11,7 +11,7 @@ import type { WorkspaceRole } from '../../app/lib/workspace-permissions';
 
 const transport = vi.hoisted(() => ({
     access: vi.fn(), sources: vi.fn(), page: vi.fn(), waiting: vi.fn(), detail: vi.fn(), save: vi.fn(),
-    trash: vi.fn(), favorite: vi.fn(), batch: vi.fn(), failure: vi.fn(), tags: vi.fn(),
+    trash: vi.fn(), favorite: vi.fn(), batch: vi.fn(), failure: vi.fn(), tags: vi.fn(), download: vi.fn(),
 }));
 export { transport };
 const sessionCreated = vi.hoisted(() => vi.fn());
@@ -30,6 +30,7 @@ vi.mock('../../app/lib/api', async importOriginal => {
     const batch = (action: string) => ({ post: (body: unknown) => transport.batch(action, body) });
     return { ...original,
         handleFailure: (error: unknown) => { transport.failure(error); return original.handleFailure(error); },
+        requestGalleryDownload: transport.download,
         api: { management: {
             access: { get: transport.access }, sources: { get: transport.sources }, tags: { get: transport.tags },
             captures: {

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Captures;
 using ShutterSpool.Application.Retention;
 using ShutterSpool.Application.Spool;
 using ShutterSpool.Infrastructure.Preview;
@@ -344,6 +345,50 @@ public sealed class PreviewBackendTests
         Assert.Equal(0, handler.Requests);
     }
 
+    [Fact]
+    public async Task JPEG_download_checks_limits_completeness_and_stripping_before_releasing_any_output()
+    {
+        byte[] clean = Convert.FromBase64String("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAACAAMBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z");
+        byte[] tagged = [.. clean[..2], 0xff, 0xfe, 0, 9, .. "private"u8, .. clean[2..]];
+        var source = new DownloadSource(Guid.NewGuid(), "spool/synthetic", tagged.Length, "sample.jpg", "image/jpeg");
+        var settings = new PreviewSettings { MaxConcurrentGenerations = 1 };
+        using var gate = new PreviewGenerationGate(settings);
+
+        async Task<DownloadFile> GenerateAsync(byte[] response, long inputSize)
+        {
+            var contents = new MemoryStream(tagged);
+            var handler = new CountingHandler(body: response, afterUpload: () => Assert.False(contents.CanRead));
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("http://imaginary.test/") };
+            var generator = new ImaginaryPreviewGenerator(new MemoryOriginal(tagged), client, settings, gate);
+            try
+            {
+                return await generator.GenerateAsync(_ => Task.FromResult(new DownloadFile(source, contents, inputSize)), 4096,
+                    TestContext.Current.CancellationToken);
+            }
+            finally
+            {
+                Assert.False(contents.CanRead);
+                Assert.Equal(inputSize <= 64 * 1024 * 1024 ? 1 : 0, handler.Requests);
+            }
+        }
+
+        await Assert.ThrowsAsync<DownloadSizeException>(() => GenerateAsync(clean, 64L * 1024 * 1024 + 1));
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(clean[..^2], tagged.Length));
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(tagged, tagged.Length));
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync([.. clean, 0xff, 0xd9], tagged.Length));
+
+        byte[] enlarged = clean.ToArray();
+        int frame = enlarged.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xff, 0xc0]);
+        enlarged[frame + 6] = 3; // Grow the two-pixel height while keeping the three-pixel width.
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(enlarged, tagged.Length));
+
+        var ready = await GenerateAsync(clean, tagged.Length);
+        await using var saved = new MemoryStream();
+        await using (ready.Content) await ready.Content.CopyToAsync(saved, TestContext.Current.CancellationToken);
+        Assert.Equal(clean.Length, ready.Length);
+        Assert.Equal(clean, saved.ToArray());
+    }
+
     private static byte[] JpegHeader(ushort width, ushort height) =>
         [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width,
             3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9];
@@ -409,7 +454,8 @@ public sealed class PreviewBackendTests
         public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
     }
 
-    private sealed class CountingHandler(System.Net.HttpStatusCode status = System.Net.HttpStatusCode.OK, byte[]? body = null) : HttpMessageHandler
+    private sealed class CountingHandler(System.Net.HttpStatusCode status = System.Net.HttpStatusCode.OK, byte[]? body = null,
+        Action? afterUpload = null) : HttpMessageHandler
     {
         public int Requests { get; private set; }
         public byte[]? UploadedContent { get; private set; }
@@ -417,6 +463,7 @@ public sealed class PreviewBackendTests
         {
             Requests++;
             UploadedContent = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            afterUpload?.Invoke();
             return new HttpResponseMessage(status) { Content = new ByteArrayContent(body ?? []) };
         }
     }

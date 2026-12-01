@@ -6,7 +6,7 @@ Choose the guide for the task you are doing. These pages describe the implemente
 
 - [Camera setup and compatibility](camera-compatibility.md): connect a camera, send a first photograph and understand tested hardware limits.
 - [Collections](collections.md): prepare an event, choose incoming defaults, move photographs and use Collection names in delivery folders.
-- [Gallery slideshow](gallery.md): play filtered photographs and resume after interruptions.
+- [Gallery](gallery.md): download photographs, play a slideshow and resume playback after interruptions.
 - [Retention and recovery](retention.md): understand lifetimes, Favorites and Trash before removing photographs.
 - [Workspaces and access](workspaces.md): join an invited workspace, understand roles, manage members and control Viewer visibility.
 

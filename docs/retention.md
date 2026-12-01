@@ -92,7 +92,7 @@ They guarantee retention against cleanup, not redundant storage or uptime.
 
 Trash is a logical state: originals remain in place and continue counting toward quota.
 Captures in Trash disappear from normal Curation and Gallery, and cannot receive new grouping/replay attachments, routing work, delivery claims or preview prewarming.
-Owners can still preview/download recoverable originals.
+Owners can still preview recoverable photographs. Restore the photograph before downloading its original from [Gallery](gallery.md#download-photographs).
 
 ```mermaid
 stateDiagram-v2

@@ -179,6 +179,12 @@ The Server resolves the current primary JPEG from PostgreSQL and sends only its 
 
 Set `ShutterSpool:Preview:GridWidth`, `GridHeight`, `DetailWidth`, and `DetailHeight` to change the WebP maximum dimensions. Defaults are 480×480 and 2048×2048; each dimension must be 64–4096 pixels. JPEG input is capped at 64 MiB and 60 megapixels, and output at 4 MiB. `MaxConcurrentGenerations` defaults to 32 per Server replica (valid range 1–128); `GenerationQueueTimeoutSeconds` and `GenerationTimeoutSeconds` default to 60 and 90 (valid range 1–600). The AppHost exposes corresponding parameters and separate Imaginary throttle, CPU and HTTP-timeout parameters. Preview faults never change Capture or Asset state.
 
+## Private Capture downloads
+
+`GET /media/captures/{captureId}/downloads/{choice}` checks current workspace access and Active Capture availability for every file. `HEAD` checks the same selection and reports the authorized attachment name, plus the byte length for an original. GET opens the committed original under its shared lock. At admission, the Server rechecks permission and availability after waiting for generation capacity or the shared original lock. See the [Gallery guide](../../docs/gallery.md#download-photographs) for the file choices and roles.
+
+Each Server replica allows one active download request per workspace and four total. A full slot returns `429` with `Retry-After`. A ten-minute deadline covers opening and sending, and disconnecting releases the slot. Default and HQ JPEGs share Imaginary admission, input and generation limits with previews. They are generated on demand, with a separate 32 MiB JPEG output cap.
+
 ## Capture inbox and live updates
 
 Gallery slideshow reads can pass `startAt=<Capture ID>` on the first inbox page to begin inclusively at a matching Active Capture.

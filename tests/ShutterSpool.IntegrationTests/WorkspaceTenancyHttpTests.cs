@@ -1,4 +1,5 @@
 using ShutterSpool.Domain.Security;
+using ShutterSpool.Application.Ingest;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -102,7 +103,8 @@ public sealed partial class WorkspaceTenancyHttpTests
         await fixture.SeedAsync(first, commonSource, (commonCapture, "first-only"));
         await fixture.SeedAsync(second, commonSource, (commonCapture, "second-only"), (Guid.NewGuid(), "second-extra"));
         using HttpClient client = fixture.Client(first.Name);
-        foreach (string path in new[] { "/management/captures", $"/media/previews/{commonCapture}", "/live/changes/negotiate?negotiateVersion=1" })
+        foreach (string path in new[] { "/management/captures", $"/media/previews/{commonCapture}",
+            $"/media/captures/{commonCapture}/downloads/original-jpeg", "/live/changes/negotiate?negotiateVersion=1" })
         {
             HttpMethod method = path.StartsWith("/live", StringComparison.Ordinal) ? HttpMethod.Post : HttpMethod.Get;
             using HttpResponseMessage missing = await SendAsync(client, method, path, null);
@@ -126,6 +128,22 @@ public sealed partial class WorkspaceTenancyHttpTests
         using HttpResponseMessage secondRead = await SendAsync(client, HttpMethod.Get, $"/management/captures/{commonCapture}", second.Id);
         Assert.Equal(HttpStatusCode.OK, secondRead.StatusCode);
         Assert.Equal(second.Name, (await secondRead.Content.ReadFromJsonAsync<CaptureDetailResponse>(Token))!.Source.Name);
+        await using (var scope = WorkspaceFixture.Scope(fixture.Server.Services, second))
+        {
+            var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
+            var accepted = await scope.ServiceProvider.GetRequiredService<IngestService>()
+                .AcceptAsync(new(commonSource, "second-private.jpg", new MemoryStream([1, 2]), 2), Token);
+            database.CaptureAssets.Add(new() { CaptureId = commonCapture, AssetId = accepted.Asset.Id,
+                IsPrimary = true, Role = "JPEG", GroupingReason = "synthetic" });
+            await database.SaveChangesAsync(Token);
+        }
+        string downloadPath = $"/media/captures/{commonCapture}/downloads/original-jpeg";
+        using var firstDownload = await SendAsync(client, HttpMethod.Get, downloadPath, first.Id);
+        Assert.Equal(HttpStatusCode.NotFound, firstDownload.StatusCode);
+        Assert.Null(firstDownload.Content.Headers.ContentDisposition);
+        using var secondDownload = await SendAsync(client, HttpMethod.Get, downloadPath, second.Id);
+        Assert.Equal(HttpStatusCode.OK, secondDownload.StatusCode);
+        Assert.Equal(new byte[] { 1, 2 }, await secondDownload.Content.ReadAsByteArrayAsync(Token));
         using HttpResponseMessage firstList = await SendAsync(client, HttpMethod.Get, "/management/captures?limit=1", first.Id);
         CaptureInboxResponse firstPage = (await firstList.Content.ReadFromJsonAsync<CaptureInboxResponse>(Token))!;
         Assert.Single(firstPage.Items);
