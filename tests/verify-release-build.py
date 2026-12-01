@@ -25,6 +25,48 @@ NOTICES = "Synthetic notices for SFTPGo v9.8.7\n" + ATTRIBUTION["source"] + "\n"
 
 
 class ReleasePackageTests(unittest.TestCase):
+    def test_alpha2_package_names_only_the_qualified_published_predecessor(self):
+        fingerprint = Path(build_release.__file__).with_name("alpha2-qualification.sha256").read_text().strip()
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(build_release, "release_inputs_fingerprint", return_value=fingerprint), \
+                patch.object(build_release, "run", side_effect=self.generate_compose):
+            root = build_release.prepare(self.args(Path(temp) / "release", version="0.1.0-alpha.2"))
+            with zipfile.ZipFile(root / ARCHIVE_NAME) as bundle:
+                manifest = json.loads(bundle.read("release-manifest.json"))
+            self.assertEqual({
+                "kind": "published-release", "publishedRelease": "v0.1.0-alpha.1",
+                "tenantMigrations": False, "controlSchema": "unchanged",
+            }, manifest["upgradeBaseline"])
+            self.assertEqual({"kind": "fresh-install-only", "publishedRelease": None},
+                             build_release.upgrade_baseline("0.1.0-alpha.3"))
+
+    def test_alpha2_refuses_changed_release_inputs_before_packaging(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(build_release, "release_inputs_fingerprint", return_value="0" * 64), \
+                patch.object(build_release, "run", side_effect=self.generate_compose):
+            output = Path(temp) / "release"
+            with self.assertRaises(build_release.BuildError):
+                build_release.prepare(self.args(output, version="0.1.0-alpha.2"))
+            self.assertFalse(output.exists())
+
+    def test_alpha2_refuses_dirty_release_inputs(self):
+        with patch.object(build_release, "run", return_value=" M src/example.cs"):
+            with self.assertRaisesRegex(build_release.BuildError, "clean release inputs"):
+                build_release.upgrade_baseline("0.1.0-alpha.2")
+
+    def test_alpha2_refuses_ignored_files_in_copied_package_directories(self):
+        run = build_release.run
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run(["git", "init", "--quiet"], cwd=root)
+            (root / ".gitignore").write_text("*.log\n")
+            directory = root / "deploy/package/traefik"
+            directory.mkdir(parents=True)
+            (directory / "synthetic.log").write_text("Synthetic data that must not enter the ZIP.")
+            with patch.object(build_release, "run", side_effect=lambda command: run(command, cwd=root)):
+                with self.assertRaisesRegex(build_release.BuildError, "extra local inputs"):
+                    build_release.upgrade_baseline("0.1.0-alpha.2")
+
     def test_versions_classify_experimental_and_stable_releases(self):
         for version, experimental in (("0.1.0", True), ("0.1.0-alpha.1", True),
                                       ("1.0.0-rc.1", True), ("1.0.0", False), ("2.3.4", False),

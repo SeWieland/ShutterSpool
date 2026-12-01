@@ -22,7 +22,9 @@ Do not create separate frontend, .NET project or package release sequences.
 
 Derive artifact versions from one selected version and commit.
 The compact release manifest records version, source commit, platform, server image reference/digest, upstream images, generated SFTPGo attribution, database compatibility, upgrade baseline and distributed file inventory.
-The current database baseline is `initial-create` (`20261025211318_InitialCreate`). Packages declare `fresh-install-only` with no historical upgrade support. Do not claim an upgrade path until that baseline is qualified.
+The current database baseline is `initial-create` (`20261025211318_InitialCreate`). Packages declare `fresh-install-only` unless their manifest identifies a qualified predecessor.
+Use the package manifest and release notes to confirm the supported predecessor, platform and migration requirements. Follow the [stopped-writer upgrade and recovery procedure](../deploy/operations/README.md#upgrade-and-rollback) in the extracted package.
+Older pre-alpha database layouts remain outside the supported upgrade paths.
 Never move a published tag or replace its artifacts with different bytes; packaging fixes receive a new shared version.
 Development builds identify their commit and unreleased status.
 

@@ -25,6 +25,22 @@ DATABASE_COMPATIBILITY = {
     "historicalUpgradeSupported": False,
 }
 UPGRADE_BASELINE = {"kind": "fresh-install-only", "publishedRelease": None}
+RELEASE_INPUTS = (
+    ".dockerignore", ".gitattributes", ".github/.config/dotnet-tools.json",
+    "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Packages.targets",
+    "LICENSE", "THIRD-PARTY-NOTICES.md", "deploy/.env.example", "deploy/Server.Dockerfile",
+    "deploy/config", "deploy/images", "deploy/package", "global.json", "src", "tools/collect-dotnet-notices.cs",
+    "tools/dotnet-notices", "tools/generate-attribution.mjs",
+)
+DIRECT_COPY_INPUTS = (
+    "deploy/package/traefik", "src/ShutterSpool.AppHost/Realms",
+    "src/ShutterSpool.AppHost/Themes/shutterspool", "src/ShutterSpool.Web/.nuxtrc",
+)
+ASSEMBLY_INPUTS = (
+    "tools/build-release.py", ".github/workflows/release.yml",
+    "deploy/README.md", "deploy/operations/README.md", "deploy/certificates/README.md",
+)
+ALPHA2_QUALIFICATION = "tools/alpha2-qualification.sha256"
 COMPOSE_VARIABLES = {
     "BACKEND_SUBNET", "COMPOSE_PROJECT_NAME", "HTTPS_LISTEN_ADDRESS", "HTTPS_PORT",
     "IDENTITY_PROXY_SUBNET", "INGEST_ADVERTISED_ADDRESS", "INGEST_HOSTNAME", "INGEST_LISTEN_ADDRESS",
@@ -57,6 +73,31 @@ def validate_version(version: str) -> None:
 def is_prerelease(version: str) -> bool:
     validate_version(version)
     return version.startswith("0.") or "-" in version
+
+
+def release_inputs_fingerprint() -> str:
+    if run(["git", "status", "--porcelain", "--untracked-files=normal", "--",
+            *RELEASE_INPUTS, *ASSEMBLY_INPUTS, ALPHA2_QUALIFICATION]):
+        raise BuildError("Check out clean release inputs before asserting alpha.2 upgrade compatibility.")
+    if run(["git", "status", "--ignored=matching", "--porcelain", "--untracked-files=normal", "--",
+            *DIRECT_COPY_INPUTS]):
+        raise BuildError("Remove extra local inputs before asserting alpha.2 upgrade compatibility.")
+    run(["git", "ls-files", "--error-unmatch", "--", *ASSEMBLY_INPUTS, ALPHA2_QUALIFICATION])
+    tree = run(["git", "ls-tree", "HEAD", "--", *RELEASE_INPUTS])
+    evidence = "\0".join([tree, *((ROOT / path).read_text(encoding="utf-8") for path in ASSEMBLY_INPUTS)])
+    return hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+
+
+def upgrade_baseline(version: str) -> dict:
+    if version != "0.1.0-alpha.2":
+        return UPGRADE_BASELINE
+    qualified = (ROOT / ALPHA2_QUALIFICATION).read_text(encoding="ascii").strip()
+    if release_inputs_fingerprint() != qualified:
+        raise BuildError("The alpha.2 release inputs differ from the qualified upgrade candidate.")
+    return {
+        "kind": "published-release", "publishedRelease": "v0.1.0-alpha.1",
+        "tenantMigrations": False, "controlSchema": "unchanged",
+    }
 
 
 def sha256_file(path: Path) -> str:
@@ -147,6 +188,7 @@ def prepare(args: argparse.Namespace) -> Path:
         raise BuildError("Selected revision does not match checkout HEAD.")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image_digest):
         raise BuildError("Image digest must be a SHA-256 registry manifest digest.")
+    baseline = upgrade_baseline(args.version)
     stage = args.output.resolve()
     stage.mkdir(parents=True)  # Refuse existing output; failed packages remain available for inspection.
     run(["node", str(ROOT / "tools/generate-attribution.mjs"), "--output", str(stage)])
@@ -206,7 +248,7 @@ def prepare(args: argparse.Namespace) -> Path:
         "upstreamImages": sorted(upstream_images),
         "sftpgo": attribution,
         "databaseCompatibility": DATABASE_COMPATIBILITY,
-        "upgradeBaseline": UPGRADE_BASELINE,
+        "upgradeBaseline": baseline,
         "files": files,
     }
     (stage / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
