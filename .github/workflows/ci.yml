@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
@@ -34,8 +35,6 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    outputs:
-      coverage-artifact-id: ${{ steps.coverage.outputs.artifact-id }}
     env:
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
       SHUTTERSPOOL_REQUIRE_POSTGRES_TESTS: "true"
@@ -134,6 +133,27 @@ jobs:
       - name: Fail CI if frontend tests failed
         if: ${{ !cancelled() && steps.frontend-tests.outcome == 'failure' }}
         run: exit 1
+      - name: Check coverage reports
+        id: coverage-reports
+        continue-on-error: true
+        run: |
+          for report in dotnet.xml lcov.info python.xml; do
+            if [[ ! -s "$RUNNER_TEMP/ci-coverage/$report" ]]; then
+              echo "::warning::Missing or empty coverage report $report."
+              exit 1
+            fi
+          done
+      - name: Upload coverage reports
+        if: steps.coverage-reports.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-coverage-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ci-coverage/dotnet.xml
+            ${{ runner.temp }}/ci-coverage/lcov.info
+            ${{ runner.temp }}/ci-coverage/python.xml
+          if-no-files-found: error
+          retention-days: 7
       - name: Restore .NET tools
         run: dotnet tool restore
       - name: Check for missing database migrations
@@ -157,42 +177,33 @@ jobs:
           name: dotnet-test-output
           path: ${{ runner.temp }}/ci/dotnet-tests.log
           retention-days: 7
-      - name: Upload coverage reports
-        id: coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sonar-coverage
-          path: |
-            ${{ runner.temp }}/ci-coverage/dotnet.xml
-            ${{ runner.temp }}/ci-coverage/lcov.info
-            ${{ runner.temp }}/ci-coverage/python.xml
-          if-no-files-found: ignore
-          overwrite: true
-          retention-days: 7
-
   analyze:
     name: SonarQube analysis
-    needs: verify
     # Fork and Dependabot pull requests do not receive the analysis credential.
     if: >-
-      !cancelled() && vars.SONAR_ORGANIZATION != '' && vars.SONAR_PROJECT_KEY != '' &&
       github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'pull_request' || (vars.SONAR_ORGANIZATION != '' && vars.SONAR_PROJECT_KEY != '')) &&
       (github.event_name != 'pull_request' ||
-      (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
+      (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      task-id: ${{ steps.upload.outputs.task-id }}
     env:
       SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
       SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
-      - name: Check analysis credential
+      - name: Check SonarQube configuration
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          if [ -z "$SONAR_TOKEN" ]; then
-            echo '::error::Set the SONAR_TOKEN Actions secret before enabling SonarQube analysis.'
+          if [[ -z "$SONAR_TOKEN" || -z "$SONAR_ORGANIZATION" || -z "$SONAR_PROJECT_KEY" ]]; then
+            echo '::error::Set SONAR_TOKEN, SONAR_ORGANIZATION, and SONAR_PROJECT_KEY before running SonarQube analysis.'
             exit 1
           fi
       - name: Check out source
@@ -222,35 +233,11 @@ jobs:
           dotnet tool install dotnet-sonarscanner --version "$version" --tool-path "$RUNNER_TEMP/sonar"
       - name: Restore solution
         run: dotnet restore ShutterSpool.slnx --locked-mode
-      - name: Download coverage reports
-        if: needs.verify.outputs.coverage-artifact-id != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.verify.outputs.coverage-artifact-id }}
-          path: ${{ runner.temp }}/ci-coverage
       - name: Begin analysis
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          coverage_args=()
-          dotnet_report="$RUNNER_TEMP/ci-coverage/dotnet.xml"
-          if [ -s "$dotnet_report" ]; then
-            coverage_args+=("/d:sonar.cs.vscoveragexml.reportsPaths=$dotnet_report")
-          else
-            echo '::warning::.NET coverage report missing. SonarQube coverage will be incomplete.'
-          fi
-          frontend_report="$RUNNER_TEMP/ci-coverage/lcov.info"
-          if [ -s "$frontend_report" ]; then
-            coverage_args+=("/d:sonar.javascript.lcov.reportPaths=$frontend_report")
-          else
-            echo '::warning::Frontend coverage report missing. SonarQube coverage will be incomplete.'
-          fi
-          python_report="$RUNNER_TEMP/ci-coverage/python.xml"
-          if [ -s "$python_report" ]; then
-            coverage_args+=("/d:sonar.python.coverage.reportPaths=$python_report")
-          else
-            echo '::warning::Python coverage report missing. SonarQube coverage will be incomplete.'
-          fi
+          # The scanner reads these reports at end, after verify has uploaded them.
           # The scanner classifies shared Vitest fixtures and standalone Python test scripts as source.
           # Keep them in static analysis and out of production coverage.
           # The PostgreSQL bootstrap script uses psql syntax outside Sonar's Oracle PL/SQL dialect.
@@ -264,10 +251,135 @@ jobs:
             /d:sonar.python.version=3.10,3.11,3.12 \
             /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py" \
             /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql" \
-            "${coverage_args[@]}"
+            /d:sonar.cs.vscoveragexml.reportsPaths="$RUNNER_TEMP/ci-coverage/dotnet.xml" \
+            /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info" \
+            /d:sonar.python.coverage.reportPaths="$RUNNER_TEMP/ci-coverage/python.xml"
       - name: Build for analysis
         run: dotnet build ShutterSpool.slnx --no-restore --no-incremental --disable-build-servers
+      - name: Wait for coverage reports
+        id: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_path="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          attempt_path="$run_path/attempts/$GITHUB_RUN_ATTEMPT"
+          attempt_started_at=$(gh api "$attempt_path" --jq '.run_started_at // empty')
+          if [[ -z "$attempt_started_at" ]]; then
+            echo '::error::GitHub did not report when this workflow attempt started.'
+            exit 1
+          fi
+          deadline=$((SECONDS + 900))
+          while (( SECONDS < deadline )); do
+            # Partial reruns can list carried-forward jobs with this attempt number and their original start time.
+            attempt_jobs=$(gh api "$attempt_path/jobs")
+            verify_status=$(jq -r --arg started "$attempt_started_at" \
+              '.jobs[] | select(.name == "verify" and (.started_at // $started) >= $started) | .status' \
+              <<< "$attempt_jobs")
+            if [[ -n "$verify_status" ]]; then
+              # Full reruns need fresh coverage. Analysis-only retries can reuse coverage for this run's commit.
+              artifact_id=$(gh api --method GET "$run_path/artifacts" -f "name=sonar-coverage-$GITHUB_RUN_ATTEMPT" \
+                --jq '.artifacts[] | select(.expired == false) | .id')
+            else
+              artifact_id=$(gh api --method GET "$run_path/artifacts" -f per_page=100 \
+                --jq '[.artifacts[] | select(.expired == false and (.name | test("^sonar-coverage-[0-9]+$")))] | max_by(.created_at).id // empty')
+            fi
+            if [[ -n "$artifact_id" ]]; then
+              printf 'artifact-id=%s\n' "$artifact_id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$verify_status" == completed ]]; then
+              echo '::error::Verify finished without publishing coverage for this attempt.'
+              exit 1
+            fi
+            sleep 5
+          done
+          echo '::error::Timed out waiting for coverage from verify. Check the verify job in this run.'
+          exit 1
+        timeout-minutes: 16
+      - name: Download coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.coverage.outputs.artifact-id }}
+          path: ${{ runner.temp }}/ci-coverage
       - name: Upload analysis
+        id: upload
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: '"$RUNNER_TEMP/sonar/dotnet-sonarscanner" end /d:sonar.token="$SONAR_TOKEN"'
+        run: |
+          "$RUNNER_TEMP/sonar/dotnet-sonarscanner" end /d:sonar.token="$SONAR_TOKEN"
+          task_id=$(sed -n 's/^ceTaskId=//p' .sonarqube/out/.sonar/report-task.txt)
+          if [[ -z "$task_id" ]]; then
+            echo '::error::The scanner did not report a SonarQube analysis task ID.'
+            exit 1
+          fi
+          printf 'task-id=%s\n' "$task_id" >> "$GITHUB_OUTPUT"
+
+  sonar-gate:
+    name: SonarQube Quality Gate
+    needs: analyze
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' && github.event.pull_request.user.login != 'dependabot[bot]'
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Check live SonarQube Quality Gate
+        env:
+          ANALYSIS_RESULT: ${{ needs.analyze.result }}
+          SONAR_TASK_ID: ${{ needs.analyze.outputs.task-id }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$ANALYSIS_RESULT" != success || -z "$SONAR_TASK_ID" ]]; then
+            echo '::error::This pull request needs a successful SonarQube analysis before checking the gate.'
+            exit 1
+          fi
+
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            task=$(curl --silent --show-error --max-time 15 --write-out $'\n%{http_code}' \
+              --header "Authorization: Bearer $SONAR_TOKEN" --get \
+              --data-urlencode "id=$SONAR_TASK_ID" https://sonarcloud.io/api/ce/task)
+            task_http_status="${task##*$'\n'}"
+            case "$task_http_status" in
+              200)
+                task_status=$(jq -er '.task.status' <<< "${task%$'\n'*}")
+                ;;
+              404)
+                # SonarQube Cloud can hide a PR task's direct endpoint while exposing it under the PR.
+                processing=$(curl --fail --silent --show-error --max-time 15 \
+                  --header "Authorization: Bearer $SONAR_TOKEN" --get \
+                  --data-urlencode "component=$SONAR_PROJECT_KEY" --data-urlencode "pullRequest=$PR_NUMBER" \
+                  https://sonarcloud.io/api/ce/component)
+                task_status=$(jq -r --arg id "$SONAR_TASK_ID" \
+                  '[(.current // empty), .queue[]?] | map(select(.id == $id)) | first | .status // empty' \
+                  <<< "$processing")
+                ;;
+              *) echo "::error::SonarQube analysis task lookup returned HTTP $task_http_status."; exit 1 ;;
+            esac
+            case "$task_status" in
+              SUCCESS) break ;;
+              ''|PENDING|IN_PROGRESS) sleep 5 ;;
+              *) echo "::error::SonarQube analysis task finished with status $task_status."; exit 1 ;;
+            esac
+          done
+          if [[ "${task_status:-}" != SUCCESS ]]; then
+            echo '::error::Timed out waiting for SonarQube to process the analysis.'
+            exit 1
+          fi
+
+          # Sonar reports the analyzed commit together with the live gate, including issue status edits.
+          pull_requests=$(curl --fail --silent --show-error --max-time 15 \
+            --header "Authorization: Bearer $SONAR_TOKEN" --get \
+            --data-urlencode "project=$SONAR_PROJECT_KEY" https://sonarcloud.io/api/project_pull_requests/list)
+          gate_status=$(jq -r --arg pr "$PR_NUMBER" --arg sha "$PR_HEAD_SHA" \
+            '.pullRequests[] | select(.key == $pr and .commit.sha == $sha) | .status.qualityGateStatus // empty' \
+            <<< "$pull_requests")
+          if [[ "$gate_status" != OK ]]; then
+            echo "::error::SonarQube Quality Gate for this commit is ${gate_status:-unavailable}."
+            exit 1
+          fi
+          echo 'SonarQube Quality Gate passed.'

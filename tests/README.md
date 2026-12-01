@@ -9,10 +9,10 @@ All pull requests, including stacked changes targeting another feature branch, r
 Dependabot checks GitHub Actions, npm, NuGet and Docker images weekly; updates still require the normal checks and maintainer review.
 Docker scans the literal build-stage references in `deploy/Server.Dockerfile`, the shared `deploy/images/compose.yaml` pins, and the packaged component/proxy YAML files. Tags identify the update stream; digests remain the executable identity. SDK updates must still satisfy `global.json`, and database major-version changes need a supported migration path.
 GitHub-managed CodeQL scans Actions, C#, JavaScript/TypeScript and Python on supported pushes and pull requests and on its scheduled runs. Static analysis complements the checks below; it does not qualify camera or recovery behavior.
-The [CI workflow](../.github/workflows/ci.yml) runs SonarQube analysis on `main` pushes and same-repository pull requests targeting `main`. Fork and Dependabot changes are scanned after merge.
-On noncancelled runs, CI uploads available coverage even when tests fail. Eligible SonarQube analysis imports the .NET XML report and a single frontend `lcov.info` when available.
+The [CI workflow](../.github/workflows/ci.yml) runs SonarQube analysis on `main` pushes, same-repository pull requests targeting `main`, and configured manual runs. Changes from fork and Dependabot PRs are scanned as part of `main` after merge.
+Analysis starts alongside `verify` and waits up to 15 minutes after its build for coverage from that run. `verify` publishes nonempty .NET XML, frontend LCOV, and Python XML reports once the tests that generate them pass.
 Vitest maps coverage to the original TypeScript and Vue files. SonarQube keeps Web test fixtures and standalone Python test scripts in static analysis and excludes them from production coverage. Generated clients and build output are excluded.
-SonarQube Cloud reports an advisory quality gate separately.
+See the [contribution guide](../CONTRIBUTING.md#submit-a-reviewable-change) for rerunning the separate SonarQube Quality Gate check.
 
 Pushes to `main` and all pull requests run the .NET suites with PostgreSQL, frontend type/test/build checks, migration and generated-client consistency checks, camera-client security, edge certificate validation and release-builder checks.
 The release-builder tests use temporary fixtures and perform no application builds or registry writes.
