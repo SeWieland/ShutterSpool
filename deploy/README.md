@@ -227,7 +227,8 @@ Upgrade only from the named compatible baseline. Rollback restores complete matc
 
 ### Fresh setup and key custody
 
-This pre-alpha package requires fresh workspace/control state; it does not convert older installation layouts.
+Use fresh workspace and control state if the package manifest declares `fresh-install-only`.
+For an existing installation, use only a predecessor named by the manifest. Older installation layouts have no automatic conversion.
 Provisioning enrolls a protected key check before activation. Normal startup validates the retained key before recovery.
 Keep each previous installation's databases, media, keys and configuration intact; never erase them to bypass an incompatible-schema error.
 The [maintenance guide](operations/README.md) explains complete recovery and compatible upgrades.

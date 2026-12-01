@@ -28,6 +28,7 @@ jobs:
       version: ${{ steps.source.outputs.version }}
       commit: ${{ steps.source.outputs.commit }}
       prerelease: ${{ steps.source.outputs.prerelease }}
+      upgrade_from: ${{ steps.source.outputs.upgrade_from }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,12 +45,14 @@ jobs:
           commit=$(git rev-parse HEAD)
           version=${RELEASE_TAG#v}
           prerelease=$(python -c 'import runpy,sys; print(str(runpy.run_path("tools/build-release.py")["is_prerelease"](sys.argv[1])).lower())' "$version")
+          upgrade_from=$(python -c 'import runpy,sys; print(runpy.run_path("tools/build-release.py")["upgrade_baseline"](sys.argv[1])["publishedRelease"] or "")' "$version")
           for workflow in CI CodeQL; do
             test "$(gh run list --repo "$REPOSITORY" --workflow "$workflow" --commit "$commit" --branch main --limit 1 --json conclusion --jq '.[0].conclusion')" = success
           done
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "upgrade_from=$upgrade_from" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: preflight
@@ -62,6 +65,7 @@ jobs:
       VERSION: ${{ needs.preflight.outputs.version }}
       COMMIT: ${{ needs.preflight.outputs.commit }}
       PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+      UPGRADE_FROM: ${{ needs.preflight.outputs.upgrade_from }}
     steps:
       - name: Check out the verified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,8 +92,12 @@ jobs:
             echo 'Container version already exists; refusing replacement.' >&2; exit 1
           fi
           grep -Fxq -e "no such manifest: $IMAGE:$VERSION" -e 'manifest unknown' "$RUNNER_TEMP/registry-error" || { cat "$RUNNER_TEMP/registry-error" >&2; exit 1; }
+          notes='Fresh installations only. Keep a verified recovery set before replacing an existing installation.'
+          if [[ -n "$UPGRADE_FROM" ]]; then
+            notes="Supports a stopped-writer upgrade from $UPGRADE_FROM on Linux amd64 Compose. Follow the packaged upgrade instructions and verify a recovery set before replacement."
+          fi
           gh release create "$RELEASE_TAG" --repo "$REPOSITORY" --verify-tag --draft --prerelease="$PRERELEASE" --generate-notes \
-            --notes 'Fresh installations only. Upgrades from earlier releases are not supported; back up existing data before replacing an installation.'
+            --notes "$notes"
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and push Server image

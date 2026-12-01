@@ -396,9 +396,9 @@ Open traffic only after validation and deliberate operator cutover. Stop isolate
 ## Upgrade and rollback
 
 Use only the release's explicitly named compatible predecessor.
-Drain, capture a verified recovery set, replace package/image/configuration and complete migrations/recovery before reopening traffic.
+Drain writers, capture a verified recovery set, replace the package and complete its required recovery checks before reopening traffic.
 If the selected compatible predecessor used HTTP callbacks, prepare the [dedicated HTTPS callback certificate and trust file](../certificates/README.md#required-files) before starting the new package.
-Use the explicit [workspace upgrade command](#upgrade-databases) with operator migration credentials; ordinary startup never migrates tenant databases.
+When the release manifest specifies `tenantMigrations: true`, use the explicit [workspace upgrade command](#upgrade-databases) with operator migration credentials. A manifest specifying `tenantMigrations: false` skips that step.
 Keep the whole instance closed until all registered databases, storage identities, keys, allocation limits and recovery checks pass. A maintenance page alone does not stop writers.
 Never run old and new Servers concurrently against one database/spool.
 Failed initialization leaves the installation closed; preserve diagnostics and the pre-upgrade set.
