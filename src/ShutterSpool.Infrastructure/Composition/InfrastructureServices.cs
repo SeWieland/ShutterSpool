@@ -245,6 +245,9 @@ public static class InfrastructureServices
             client.BaseAddress = new Uri(configuration["ShutterSpool:Preview:ImaginaryUrl"] ?? "http://localhost:9000/");
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
+        services.AddScoped<IDownloadSourceResolver, EfDownloadSourceResolver>();
+        services.AddScoped<CaptureDownloadService>();
+        services.AddScoped<IDownloadJpegGenerator>(provider => provider.GetRequiredService<ImaginaryPreviewGenerator>());
         services.AddScoped<IPreviewGenerator>(provider => provider.GetRequiredService<ImaginaryPreviewGenerator>());
     }
 }

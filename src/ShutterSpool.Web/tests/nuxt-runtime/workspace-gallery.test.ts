@@ -113,6 +113,57 @@ test('Viewer rendered inspection hides Favorite, Collection moves, Trash and adm
     }
 });
 
+test('Gallery bulk Trash confirms the selected originals and sends their reviewed revisions', async () => {
+    const second = photo('b');
+    second.retention.captureRevision = 8;
+    transport.page.mockResolvedValue({ items: [photo('a'), second] });
+    const { view, select, click, btn } = await mountWorkspace();
+    await view.get('[data-id="a"] .photo-select-action').trigger('click');
+    await select('b');
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    await click('Move selected to Trash');
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Move 2 selected photographs to Trash'));
+    expect(transport.trash).not.toHaveBeenCalled();
+    live.online.value = false;
+    await flushPromises();
+    expect(btn('Move selected to Trash').element.disabled).toBe(true);
+    live.online.value = true;
+    await flushPromises();
+    await click('Move selected to Trash');
+    expect(transport.trash.mock.calls).toEqual([['a', { expectedRevision: 7 }], ['b', { expectedRevision: 8 }]]);
+    expect(view.text()).toContain('2 selected photographs moved to Trash.');
+});
+
+test('Gallery stops dispatching unsent Trash moves when the user leaves Photos', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    transport.trash.mockReturnValueOnce(pending.promise);
+    const { view, select, click, btn } = await mountWorkspace();
+    await view.get('[data-id="a"] .photo-select-action').trigger('click');
+    await select('b');
+    await click('Move selected to Trash');
+    expect(transport.trash.mock.calls).toEqual([['a', { expectedRevision: 7 }]]);
+    await click('Trash');
+    pending.resolve(undefined);
+    await flushPromises();
+    await click('Photos');
+    expect(transport.trash.mock.calls).toEqual([['a', { expectedRevision: 7 }]]);
+    expect(btn('Move selected to Trash').element.disabled).toBe(true);
+    expect(btn('Refresh and verify').exists()).toBe(true);
+});
+
+test('Gallery removes a targeted trashed photograph from the selection even when the following page fails', async () => {
+    const { view, tiles, select, btn } = await mountWorkspace();
+    await view.get('[data-id="a"] .photo-select-action').trigger('click');
+    await select('b');
+    transport.detail.mockResolvedValueOnce(photo('a', { retention: { disposition: 'trash' } }));
+    transport.page.mockRejectedValueOnce({ responseStatusCode: 503 });
+    await refresh(['a']);
+    expect(tiles()).toEqual(['b']);
+    expect(view.get('.bulk-bar').text()).toContain('1 selected');
+    expect(btn('Download selected').element.disabled).toBe(false);
+    expect(btn('Move selected to Trash').element.disabled).toBe(false);
+});
+
 test('leaving the photo browser aborts its pending page transport and fences the late response', async () => {
     const { view, nav } = await mountWorkspace();
     const pending = Promise.withResolvers<unknown>();

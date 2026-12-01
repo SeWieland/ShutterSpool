@@ -1,4 +1,31 @@
-# Watch a Gallery slideshow
+# Use the Gallery
+
+## Download photographs
+
+Open a photograph in **Gallery → Photos** and choose **Download photograph**. To download several, select photographs in the grid and choose **Download selected**. You can select up to 100 loaded photographs. For a group, choose one JPEG option for every photograph or select individual original files where your role allows it.
+
+| File | What you get |
+| --- | --- |
+| Default JPEG | Up to 2,048 pixels on the longest side, with the displayed orientation and original proportions. Embedded original metadata is removed. |
+| HQ JPEG | The same sharing copy at up to 4,096 pixels on the longest side. |
+| Original JPEG | The primary JPEG exactly as received. It may include camera or location metadata. |
+| Original file | The exact retained file you select, such as a RAW file from a RAW/JPEG pair. It keeps its embedded metadata. |
+
+Default and HQ keep smaller photographs at their original dimensions. Owners, Administrators and Curators can download the three primary JPEG options. Owners and Administrators can also choose individual originals, even when a photograph has no available primary JPEG. Viewer access covers browsing and playback.
+
+Choose a JPEG option or a single original filename to start the first download. For exact originals from several photographs, use **Choose original files**, select the files, then use **Save [number] original files**.
+
+In desktop Chrome over HTTPS, confirm the destination in the browser’s save picker. **Saved** appears after Gallery writes the complete file. Browsers without a streaming picker can receive a file with a known size up to 64 MiB. Check the browser’s Downloads list for the outcome. Use desktop Chrome over HTTPS for larger files or files with an unknown size.
+
+If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
+
+Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Move selected photographs to Trash
+
+In **Gallery → Photos**, select photographs in the grid and choose **Move selected to Trash**. Review the listed originals and confirm. Read the recovery window and Restore instructions before moving your only copy. [Trash and recovery](retention.md#trash-restore-and-resume)
+
+## Watch a Gallery slideshow
 
 Sign in and [open your workspace](workspaces.md#choose-a-workspace) to watch photographs available to you in Gallery.
 If your role is Viewer, the [workspace's Viewer visibility setting](workspaces.md#control-what-viewers-can-see) determines which photographs you can see.

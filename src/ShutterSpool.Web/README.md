@@ -47,7 +47,7 @@ The [workspace guide](../../docs/workspaces.md) explains the fixed roles and acc
 Gallery has a separate recoverable Trash view; its **Storage settings** action opens Storage directly.
 The [retention guide](../../docs/retention.md) explains Favorites, recovery windows and paused work after Restore.
 The [Collection guide](../../docs/collections.md) covers incoming defaults, independent photo filters, management and single/bulk moves within these workspaces.
-The [Gallery guide](../../docs/gallery.md) explains fullscreen slideshow playback, intervals and interruption recovery.
+The [Gallery guide](../../docs/gallery.md) explains file choices, download recovery and fullscreen slideshow playback.
 
 Keep photographs and curation controls prominent; disclose operational evidence when it helps someone act.
 [PRODUCT.md](../../PRODUCT.md) explains the intended experience, [DESIGN.md](../../DESIGN.md) the established visual system.
@@ -67,7 +67,7 @@ An ordinary `permission-denied` response preserves a valid sign-in; reconciliati
 Viewer refreshes replace their cached media window and recheck the active photograph so policy or current-Reject changes cannot leave forbidden photographs in an old loaded page.
 Curator/Viewer live hints contain no media or operational IDs; the existing reconciliation path rereads authorized state.
 Paged Capture reads and a bounded tile window keep browsing independent of original media size.
-Original downloads are not offered by this workspace; selection does not fetch originals.
+Gallery checks each chosen file individually using an authenticated HEAD request. Each save reauthorizes through GET. On browsers with a streaming file picker, the Web app commits the write after receiving the complete response. On other browsers it can hand off one bounded file at a time and reports the handoff to the browser. Closing the download dialog or losing workspace access aborts outstanding work.
 
 ### State ownership and lifetimes
 

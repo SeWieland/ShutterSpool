@@ -27,7 +27,10 @@ public sealed class OriginalStorageLockPostgresTests
             new PostgresOriginalAssetLock(lockSource));
         var removalLocks = new PostgresOriginalAssetLock(lockSource);
 
-        await using Stream original = await reader.OpenReadAsync(spoolKey, token);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => reader.OpenReadAsync(Guid.NewGuid(), spoolKey, token));
+        await using Stream original = disposeSynchronously
+            ? await reader.OpenReadAsync(spoolKey, token)
+            : await reader.OpenReadAsync(assetId, spoolKey, token);
         byte[] sample = new byte[1];
         Assert.Equal(1, await original.ReadAsync(sample, token));
         Assert.Equal((byte)1, sample[0]);
@@ -163,7 +166,7 @@ public sealed class OriginalStorageLockPostgresTests
         }.ConnectionString;
     }
 
-    private static async Task WaitForBlockedAdvisoryLockAsync(ShutterSpoolDbContext database, CancellationToken cancellationToken)
+    internal static async Task WaitForBlockedAdvisoryLockAsync(ShutterSpoolDbContext database, CancellationToken cancellationToken)
     {
         DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(5);
         while (DateTimeOffset.UtcNow < deadline)

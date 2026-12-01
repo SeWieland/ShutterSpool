@@ -1,8 +1,12 @@
 using MetadataExtractor;
 using MetadataExtractor.Formats.Jpeg;
+using MetadataExtractor.Formats.Exif;
+using ShutterSpool.Application.Captures;
 using ShutterSpool.Application.Preview;
 using ShutterSpool.Application.Spool;
 using ShutterSpool.Infrastructure.Media;
+using System.Buffers.Binary;
+using System.Net;
 using System.Net.Http.Headers;
 
 namespace ShutterSpool.Infrastructure.Preview;
@@ -19,10 +23,11 @@ internal sealed class PreviewGenerationGate(PreviewSettings settings) : IDisposa
 internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader originals, HttpClient imaginary,
     PreviewSettings settings, PreviewGenerationGate generationGate,
     ShutterSpool.Application.Workspaces.WorkspaceContext? workspace = null,
-    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null) : IPreviewGenerator
+    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null) : IPreviewGenerator, IDownloadJpegGenerator
 {
     private const long MaximumInputBytes = 64L * 1024 * 1024;
-    private const int MaximumOutputBytes = 4 * 1024 * 1024;
+    private const int MaximumWebPOutputBytes = 4 * 1024 * 1024;
+    private const int MaximumJpegOutputBytes = 32 * 1024 * 1024;
 
     public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, CancellationToken cancellationToken) =>
         GenerateCoreAsync(source, size, null, cancellationToken);
@@ -52,7 +57,10 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
             await using (seekable)
             {
                 try { ValidateJpegDimensions(seekable.Stream); }
-                catch (InvalidDataException error) { throw new PreviewPermanentException("Invalid JPEG preview source.", error); }
+                catch (Exception error) when (error is InvalidDataException or MediaSizeLimitException)
+                {
+                    throw new PreviewPermanentException("Invalid or oversized JPEG preview source.", error);
+                }
 
                 return await RequestWebPAsync(seekable.Stream, size, deadline.Token);
             }
@@ -69,44 +77,143 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         request.Content = new StreamContent(new BoundedReadStream(jpeg, MaximumInputBytes), 64 * 1024);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         using HttpResponseMessage response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if ((int)response.StatusCode >= 500 || response.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.RequestTimeout)
-            throw new HttpRequestException("Preview generator is temporarily unavailable.");
-        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumOutputBytes)
-            throw new PreviewPermanentException("Preview generator rejected the source or exceeded its output limit.");
-
-        await using Stream output = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var buffer = new MemoryStream();
-        byte[] chunk = new byte[64 * 1024];
-        int count;
-        while ((count = await output.ReadAsync(chunk, cancellationToken)) != 0)
+        MemoryStream buffer;
+        try { buffer = await ReadOutputAsync(response, MaximumWebPOutputBytes, cancellationToken); }
+        catch (MediaSizeLimitException error) { throw new PreviewPermanentException("Preview output exceeds its limit.", error); }
+        using (buffer)
         {
-            if (buffer.Length > MaximumOutputBytes - count) throw new PreviewPermanentException("Preview output exceeds its limit.");
-            buffer.Write(chunk, 0, count);
+            byte[] bytes = buffer.ToArray();
+            if (!PreviewMediaValidation.IsWebP(bytes, size)) throw new InvalidDataException("Preview generator returned invalid WebP.");
+            return bytes;
         }
-        byte[] bytes = buffer.ToArray();
-        if (!PreviewMediaValidation.IsWebP(bytes, size)) throw new InvalidDataException("Preview generator returned invalid WebP.");
-        return bytes;
     }
 
-    private static void ValidateJpegDimensions(Stream jpeg)
+    public async Task<DownloadFile> GenerateAsync(Func<CancellationToken, Task<DownloadFile>> openOriginal,
+        int maximumDimension, CancellationToken token)
     {
-        // Imaginary has no decoded-resolution limit. Keep header parsing bounded and reject >60 MP/non-8-bit input.
+        if (maximumDimension is not (2048 or 4096)) throw new ArgumentOutOfRangeException(nameof(maximumDimension));
+        if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), token))
+            throw new DownloadBusyException();
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
+            DownloadFile file = await openOriginal(deadline.Token);
+            await using Stream original = file.Content;
+            if (file.Length > MaximumInputBytes) throw new DownloadSizeException();
+            if (file.Length <= 0) throw new InvalidDataException("Empty JPEG source.");
+            await using var seekable = await SeekableMediaStream.OpenAsync(original, file.Length, MaximumInputBytes, workspace, quota, deadline.Token);
+            PreviewSize display = ValidateJpegDimensions(seekable.Stream, orient: true);
+            int longSide = Math.Min(maximumDimension, Math.Max(display.Width, display.Height));
+            string axis = display.Width >= display.Height ? "width" : "height";
+            // Imaginary /fit embeds a rotated source in its pre-rotation canvas. A single displayed edge preserves aspect.
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                $"thumbnail?{axis}={longSide}&type=jpeg&stripmeta=true&quality=90&nocrop=true");
+            request.Content = new OriginalUpload(new BoundedReadStream(seekable.Stream, MaximumInputBytes), original);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            using var response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new DownloadBusyException();
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge) throw new DownloadSizeException();
+            if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout) throw new TimeoutException();
+            var buffer = await ReadOutputAsync(response, MaximumJpegOutputBytes, deadline.Token);
+            ValidateOutput(buffer, display, longSide);
+            return new(file.Source, buffer, buffer.Length);
+        }
+        catch (MediaSizeLimitException) { throw new DownloadSizeException(); }
+        finally { generationGate.Release(); }
+    }
+
+    private static void ValidateOutput(MemoryStream output, PreviewSize display, int longSide)
+    {
+        var bytes = output.GetBuffer().AsSpan(0, (int)output.Length);
+        if (!IsStrippedJpeg(bytes)) throw new InvalidDataException("Incomplete or unstripped generated JPEG.");
+        PreviewSize actual = ValidateJpegDimensions(output);
+        double scale = (double)longSide / Math.Max(display.Width, display.Height);
+        if (Math.Max(actual.Width, actual.Height) != longSide || Math.Abs(actual.Width - display.Width * scale) > 1
+            || Math.Abs(actual.Height - display.Height * scale) > 1)
+            throw new InvalidDataException("Unexpected generated JPEG dimensions.");
+    }
+
+    // The pinned encoder emits a single scan. Reject private APP/comment segments and data after its end marker.
+    private static bool IsStrippedJpeg(ReadOnlySpan<byte> bytes)
+    {
+        if (!bytes.StartsWith((ReadOnlySpan<byte>)[0xff, 0xd8]) || !bytes.EndsWith((ReadOnlySpan<byte>)[0xff, 0xd9]))
+            return false;
+        ReadOnlySpan<byte> segments = bytes[2..^2];
+        while (segments.Length >= 4 && segments[0] == 0xff)
+        {
+            byte marker = segments[1];
+            int length = BinaryPrimitives.ReadUInt16BigEndian(segments[2..]);
+            if (length < 2 || length > segments.Length - 2) return false;
+            if (marker == 0xe0 && (length != 16 || !segments[4..].StartsWith("JFIF\0"u8)
+                || segments[16] != 0 || segments[17] != 0)) return false;
+            if (marker is >= 0xe1 and <= 0xef or 0xfe) return false;
+            segments = segments[(length + 2)..];
+            if (marker != 0xda) continue;
+            if (segments.IsEmpty) return false;
+            int prefix;
+            while ((prefix = segments.IndexOf((byte)0xff)) >= 0)
+            {
+                if (prefix + 1 >= segments.Length || segments[prefix + 1] is not (0 or >= 0xd0 and <= 0xd7)) return false;
+                segments = segments[(prefix + 2)..];
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private sealed class OriginalUpload(Stream upload, Stream original) : StreamContent(upload, 64 * 1024)
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token)
+        {
+            try { await base.SerializeToStreamAsync(stream, context, token); }
+            finally { await original.DisposeAsync(); }
+        }
+    }
+
+    private static async Task<MemoryStream> ReadOutputAsync(HttpResponseMessage response, int maximumBytes, CancellationToken token)
+    {
+        if ((int)response.StatusCode >= 500 || response.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.RequestTimeout)
+            throw new HttpRequestException("Image service is temporarily unavailable.");
+        if (!response.IsSuccessStatusCode) throw new PreviewPermanentException("Image service rejected the source.");
+        long? length = response.Content.Headers.ContentLength;
+        if (length > maximumBytes) throw new MediaSizeLimitException();
+        await using Stream output = await response.Content.ReadAsStreamAsync(token);
+        var buffer = new MemoryStream((int)(length ?? 0));
+        byte[] chunk = new byte[64 * 1024];
+        int count;
+        while ((count = await output.ReadAsync(chunk, token)) != 0)
+        {
+            if (buffer.Length > maximumBytes - count) throw new MediaSizeLimitException();
+            buffer.Write(chunk, 0, count);
+        }
+        if (length.HasValue && length != buffer.Length) throw new EndOfStreamException("Image service response was incomplete.");
+        buffer.Position = 0;
+        return buffer;
+    }
+
+    private static PreviewSize ValidateJpegDimensions(Stream jpeg, bool orient = false)
+    {
+        // Imaginary has no decoded-resolution limit. Read only bounded headers before sending any bytes.
         jpeg.Position = 0;
         try
         {
             using var headers = new BoundedReadStream(jpeg, 1024 * 1024);
-            JpegDirectory? dimensions = JpegMetadataReader.ReadMetadata(headers, [new JpegReader()])
-                .OfType<JpegDirectory>().FirstOrDefault();
+            var metadata = JpegMetadataReader.ReadMetadata(headers, orient ? [new JpegReader(), new ExifReader()] : [new JpegReader()]);
+            JpegDirectory? dimensions = metadata.OfType<JpegDirectory>().FirstOrDefault();
             if (dimensions is null
                 || !dimensions.TryGetInt32(JpegDirectory.TagDataPrecision, out int precision) || precision != 8
                 || !dimensions.TryGetInt32(JpegDirectory.TagImageWidth, out int width) || width <= 0
-                || !dimensions.TryGetInt32(JpegDirectory.TagImageHeight, out int height) || height <= 0
-                || (long)width * height > 60_000_000)
-                throw new InvalidDataException("JPEG dimensions are unavailable or exceed the preview limit.");
+                || !dimensions.TryGetInt32(JpegDirectory.TagImageHeight, out int height) || height <= 0)
+                throw new InvalidDataException("Invalid JPEG dimensions.");
+            if ((long)width * height > 60_000_000) throw new MediaSizeLimitException();
+            return metadata.OfType<ExifIfd0Directory>().FirstOrDefault() is { } exif
+                && exif.TryGetInt32(ExifDirectoryBase.TagOrientation, out int rotation) && rotation is >= 5 and <= 8
+                ? new(height, width) : new(width, height);
         }
         catch (Exception error) when (error is ImageProcessingException or IOException)
         {
-            throw new InvalidDataException("Invalid JPEG preview source.", error);
+            throw new InvalidDataException("Invalid JPEG source.", error);
         }
         finally { jpeg.Position = 0; }
     }

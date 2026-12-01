@@ -8,6 +8,14 @@ namespace ShutterSpool.Infrastructure.Persistence;
 
 internal static class WorkspaceCaptureVisibility
 {
+    internal static IQueryable<CaptureEntity> VisibleCaptures(ShutterSpoolDbContext database, WorkspaceAccessContext? access)
+    {
+        IQueryable<Guid> visibleCaptureIds = VisibleCaptureIds(database.Captures.AsNoTracking(), access);
+        return database.Captures.AsNoTracking().Where(capture => visibleCaptureIds.Contains(capture.Id)
+            && !database.PrivacyErasureAssets.Any(erased => database.CaptureAssets.Any(member =>
+                member.CaptureId == capture.Id && member.AssetId == erased.AssetId)));
+    }
+
     internal static IQueryable<Guid> VisibleCaptureIds(IQueryable<CaptureEntity> captures, WorkspaceAccessContext? access) =>
         captures.Select(item => new CaptureVisibilityFacts
         {
@@ -22,14 +30,8 @@ internal static class WorkspaceCaptureVisibility
 
 internal sealed class WorkspaceMediaScope(ShutterSpoolDbContext database, WorkspaceAccessContext access) : IWorkspaceMediaScope
 {
-    public Task<bool> CanReadCaptureAsync(Guid captureId, CancellationToken token)
-    {
-        IQueryable<Guid> visibleCaptureIds = WorkspaceCaptureVisibility.VisibleCaptureIds(database.Captures.AsNoTracking(), access);
-        return database.Captures.AsNoTracking().Where(item => visibleCaptureIds.Contains(item.Id))
-            .AnyAsync(item => item.Id == captureId
-                && !database.PrivacyErasureAssets.Any(erased => database.CaptureAssets.Any(member =>
-                    member.CaptureId == item.Id && member.AssetId == erased.AssetId)), token);
-    }
+    public Task<bool> CanReadCaptureAsync(Guid captureId, CancellationToken token) =>
+        WorkspaceCaptureVisibility.VisibleCaptures(database, access).AnyAsync(item => item.Id == captureId, token);
 
     public async Task<SafeDelivery[]?> GetDeliveriesAsync(Guid captureId, CancellationToken token)
     {

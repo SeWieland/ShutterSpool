@@ -152,6 +152,10 @@ const photoViewer = usePhotoViewer(fullElement, computed(() => view.value === 'C
 const { zoom, offset, setZoom, boundOffset, reset: resetZoom, wheel, pointerDown, pointerMove, pointerUp } = photoViewer;
 const galleryInspectionId = ref('');
 const galleryInspectionOpen = ref(false);
+const galleryDownloads = ref<{ id: string; name: string; detail?: CaptureDetailResponse }[]>();
+watch([view, retentionSurface, mayCurate, () => props.inactive], ([currentView, surface, mayDownload, inactive]) => {
+    if (currentView !== 'Gallery' || surface !== 'photos' || !mayDownload || inactive) galleryDownloads.value = undefined;
+});
 const inspectionDeliveryState = ref('');
 const inspectionMode = ref<'details' | 'delivery'>('details');
 const inspectionCapture = computed(() => String(capture.value?.id) === galleryInspectionId.value && activeId.value === galleryInspectionId.value ? capture.value : undefined);
@@ -435,6 +439,12 @@ function viewerPageAnchor(next: boolean) {
     if (galleryInspectionId.value || full.value) return activeId.value;
     return gridElement.value?.querySelector<HTMLElement>('.gallery-tile')?.dataset.id ?? String(rows.value[0]?.id);
 }
+function keepLoadedSelection(selected: string[]) {
+    if (!selected.length) return;
+    const loaded = new Set(rows.value.map(row => String(row.id)));
+    const remaining = selected.filter(id => loaded.has(id));
+    if (remaining.length !== selection.value.length) selection.value = remaining;
+}
 function acceptCapturePage(page: CaptureInboxResponse | undefined, next: boolean, retained?: Capture[]) {
     const incoming = page?.items ?? [];
     const oldestFirst = appearance.value.sort === 'oldest';
@@ -445,11 +455,8 @@ function acceptCapturePage(page: CaptureInboxResponse | undefined, next: boolean
     if (!mayCurate.value && !next) playback.reconcilePage(page ?? { items: [] });
     captureBrowser.acceptPage(page);
     if (!mayCurate.value) captureBrowser.save('Gallery');
-    if (orderSelection) {
-        const loaded = new Set(rows.value.map(row => String(row.id)));
-        selection.value = orderSelection.filter(id => loaded.has(id));
-        orderSelection = undefined;
-    }
+    if (orderSelection || view.value === 'Gallery' && !next) keepLoadedSelection(orderSelection ?? selection.value);
+    orderSelection = undefined;
     evidenceGeneration.value++;
 }
 function capturePageScrollAnchor(reconcile: boolean) {
@@ -630,6 +637,7 @@ async function refreshCapturePage(ids: Set<string> | undefined, isCurrent: () =>
         if (!isCurrent()) return;
         for (const row of rows.value) if (unavailableInViewer(row)) invalidateSlide(String(row.id));
         rows.value = rows.value.filter(matchesFilter);
+        if (view.value === 'Gallery') keepLoadedSelection(selection.value);
         evidenceGeneration.value++;
     }
     await loadPage(false, mayCurate.value && rows.value.length > 0, signal);
@@ -712,12 +720,14 @@ const curationActions = useCaptureCurationActions({
     refresh: ids => refresh(ids),
     confirm: message => window.confirm(message),
 });
+watch(retentionSurface, () => { photoVisit++; curationActions.cancelReads(); }, { flush: 'sync' });
 const {
     busy: bulkBusy, result: bulkResult, rating: bulkRating, label: bulkLabel,
     tag: bulkTag, removedTag: bulkRemovedTag, selectedValues, valuesSummary: bulkValues,
     uncertainTrashIds, pendingTrashIds, trashVerificationBusy, trashVerificationMessage,
 } = curationActions;
 const bulkTrashUncertain = computed(() => selection.value.some(id => uncertainTrashIds.value.includes(id)));
+const bulkTrashDisabled = computed(() => bulkBusy.value || bulkTrashUncertain.value || !selection.value.length || !live.online.value);
 watch(unloadRisk, risk => {
     if (risk) window.addEventListener('beforeunload', beforeUnload);
     else window.removeEventListener('beforeunload', beforeUnload);
@@ -878,6 +888,7 @@ async function switchView(next: View) {
     loading.value = false;
     const leavingScroll = view.value === 'Gallery' && galleryInspectionId.value ? inspectionScroll : window.scrollY;
     galleryInspectionId.value = '';
+    galleryDownloads.value = undefined;
     inspectionFocus = undefined;
     inspectionReturnId = '';
     detailSequence.value++;
@@ -1051,6 +1062,15 @@ function selectLoaded() {
     selection.value = loaded;
     if (rows.value.length > 100)
         error.value = 'Selected the first 100 loaded Captures. The remaining loaded Captures are unselected.';
+}
+function downloadSelected() {
+    galleryDownloads.value = rows.value.flatMap(row => row.id && selection.value.includes(String(row.id))
+        ? [{ id: String(row.id), name: row.displayName ?? 'Photograph' }]
+        : []);
+}
+function downloadInspected() {
+    const photo = inspectionCapture.value;
+    if (photo?.id) galleryDownloads.value = [{ id: String(photo.id), name: photo.displayName ?? 'Photograph', detail: photo }];
 }
 function toggleCompare() {
     compare.value = !compare.value;
@@ -1490,8 +1510,9 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 <strong>{{ selection.length }} selected · maximum 100</strong>
                 <button :disabled="bulkBusy" @click="selectLoaded">Select all loaded</button>
                 <button :disabled="bulkBusy" @click="selection = []; selecting = false">Select none</button>
-                <span class="muted">Downloads are not available in this alpha.</span>
+                <button v-if="mayCurate" type="button" :disabled="bulkBusy || !selection.length || !live.online.value" @click="downloadSelected"><UIcon name="i-lucide-download" />Download selected</button>
                 <CollectionMove v-if="mayCurate" :ids="selection" :online="live.online.value" :disabled="bulkBusy || unresolved" @busy="bulkBusy = $event" @refresh="refresh(new Set($event))" @completed="selection = selection.filter(id => !$event.includes(id))" />
+                <button v-if="mayCurate" type="button" :disabled="bulkTrashDisabled" @click="bulkTrash">Move selected to Trash</button>
             </section>
             <p v-if="view === 'Gallery' && bulkResult" class="notice" role="status">{{ bulkResult }}</p>
             <p v-if="pendingTrashIds.length || uncertainTrashIds.length" class="notice error" role="status">
@@ -1686,6 +1707,9 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         </div>
                         <div class="photo-actions">
                             <span>{{ inspectionCapture?.displayName ?? 'Loading photograph…' }}</span>
+                            <button v-if="mayCurate && inspectionCapture" type="button" :disabled="!live.online.value" aria-label="Download photograph" title="Download photograph" @click="downloadInspected">
+                                <UIcon name="i-lucide-download" />
+                            </button>
                             <button aria-label="Fullscreen" title="Fullscreen" @click="enterFull">
                                 <UIcon name="i-lucide-maximize" />
                             </button>
@@ -1784,7 +1808,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         <button :disabled="bulkBusy" @click="selectLoaded">Select all loaded</button>
                         <button :disabled="bulkBusy" @click="selection = []">Select none</button>
                     </div>
-                    <div class="actions"><button :disabled="bulkBusy || !selection.length || !live.online.value" @click="bulkFavorite(true)">Mark Favorite</button><button :disabled="bulkBusy || !selection.length || !live.online.value" @click="bulkFavorite(false)">Remove Favorite</button><button :disabled="bulkBusy || bulkTrashUncertain || !selection.length || !live.online.value" @click="bulkTrash">Move selected to Trash</button></div>
+                    <div class="actions"><button :disabled="bulkBusy || !selection.length || !live.online.value" @click="bulkFavorite(true)">Mark Favorite</button><button :disabled="bulkBusy || !selection.length || !live.online.value" @click="bulkFavorite(false)">Remove Favorite</button><button :disabled="bulkTrashDisabled" @click="bulkTrash">Move selected to Trash</button></div>
                     <CurationControls
                         :rating="bulkValues.rating" :label="bulkValues.label" :tags="bulkValues.tags" :mixed="bulkValues.mixed"
                         v-model:tag="bulkTag" :disabled="!selection.length || !live.online.value" :busy="bulkBusy"
@@ -1816,6 +1840,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
 
             </div>
         </template>
+        <GalleryDownloadDialog v-if="galleryDownloads?.length" :captures="galleryDownloads" :may-choose-originals="mayAdminister" :online="live.online.value" @close="galleryDownloads = undefined" />
     </main>
     <nav class="phone-nav" aria-label="Workspace">
         <button

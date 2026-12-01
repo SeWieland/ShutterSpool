@@ -115,6 +115,28 @@ function transportReads() {
     return requests;
 }
 
+test('download HEAD and GET use the generated media URL and current auth headers without buffering the body', async () => {
+    const body = new Response(new Uint8Array([5]));
+    const requests: { url: string; method?: string; bearer: string | null; workspace: string | null }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        const headers = new Headers(init.headers);
+        requests.push({ url, method: init.method, bearer: headers.get('Authorization'), workspace: headers.get('X-ShutterSpool-Workspace') });
+        return init.method === 'HEAD' ? new Response() : body;
+    }));
+    const { auth, scope, transport } = await client();
+    assert.equal(scope.bindInitialWorkspace([{ id: workspaceId, name: 'Synthetic studio' }], false), true);
+    const signal = new AbortController().signal;
+    const url = `${location.origin}/media/captures/${member}/downloads/asset?assetId=${member}`;
+    await transport.requestGalleryDownload(member, 'asset', member, 'HEAD', signal);
+    auth.session.value = { ...sessionUser, access_token: 'fresh' } as User;
+    assert.equal(await transport.requestGalleryDownload(member, 'asset', member, 'GET', signal), body);
+    assert.equal(body.bodyUsed, false);
+    assert.deepEqual(requests, [
+        { url, method: 'HEAD', bearer: 'Bearer synthetic', workspace: workspaceId },
+        { url, method: 'GET', bearer: 'Bearer fresh', workspace: workspaceId },
+    ]);
+});
+
 test('access reads coalesce, revision changes clear private state once and keep the shared login', async () => {
     const requests = transportReads();
     const { auth, workspace } = await client();

@@ -16,7 +16,7 @@ internal sealed class CaptureReadStore(ShutterSpoolDbContext database, TimeProvi
     public async Task<CaptureInboxPage> GetInboxAsync(int limit, DateTimeOffset? before, Guid? beforeId,
         CaptureReadFilter filter, CancellationToken cancellationToken)
     {
-        IQueryable<CaptureEntity> inbox = VisibleCaptures().Where(capture => capture.RetentionDisposition == "Active");
+        IQueryable<CaptureEntity> inbox = WorkspaceCaptureVisibility.VisibleCaptures(database, access).Where(capture => capture.RetentionDisposition == "Active");
         IQueryable<CaptureEntity> query = ApplyInboxFilters(inbox, filter);
         query = await ApplyPageBoundaryAsync(query, filter, before, beforeId, cancellationToken);
         IOrderedQueryable<CaptureEntity> ordered = filter.OldestFirst
@@ -38,7 +38,7 @@ internal sealed class CaptureReadStore(ShutterSpoolDbContext database, TimeProvi
 
     public async Task<CaptureRead?> GetAsync(Guid captureId, CancellationToken cancellationToken)
     {
-        CaptureEntity? capture = await VisibleCaptures().SingleOrDefaultAsync(item => item.Id == captureId, cancellationToken);
+        CaptureEntity? capture = await WorkspaceCaptureVisibility.VisibleCaptures(database, access).SingleOrDefaultAsync(item => item.Id == captureId, cancellationToken);
         return capture is null ? null : (await LoadReadsAsync([capture], compactAssets: false, cancellationToken))[0];
     }
 
@@ -61,14 +61,6 @@ internal sealed class CaptureReadStore(ShutterSpoolDbContext database, TimeProvi
             LIMIT 12
             """).ToArrayAsync(cancellationToken);
         return tags;
-    }
-
-    private IQueryable<CaptureEntity> VisibleCaptures()
-    {
-        IQueryable<Guid> visibleCaptureIds = WorkspaceCaptureVisibility.VisibleCaptureIds(database.Captures.AsNoTracking(), access);
-        return database.Captures.AsNoTracking().Where(capture => visibleCaptureIds.Contains(capture.Id)
-            && !database.PrivacyErasureAssets.Any(erased => database.CaptureAssets.Any(member =>
-                member.CaptureId == capture.Id && member.AssetId == erased.AssetId)));
     }
 
     private IQueryable<CaptureEntity> ApplyInboxFilters(IQueryable<CaptureEntity> query, CaptureReadFilter filter)
