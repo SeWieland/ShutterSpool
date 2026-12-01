@@ -42,6 +42,8 @@ Describe the concrete behavior, checks performed and material limits in the pull
 Changes to `main` require a pull request, verified commit signatures, a merge commit, passing `verify` and `Dependency review` checks, and resolved review conversations.
 Maintainers can [enable GitHub auto-merge on individual pull requests](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request) to merge once all requirements are met.
 CodeQL merge protection requires completed analysis and blocks qualifying new high/critical security findings or errors in changed code. GitHub exempts Dependabot PRs analyzed by default setup from this gate; `verify` and `Dependency review` remain required.
+CI reports a separate `SonarQube Quality Gate` check on pull requests to `main`. Dependabot PRs skip it. For fork contributions that need Sonar analysis, a maintainer can review the change and open a PR from a branch in this repository.
+After accepting an issue in SonarQube Cloud, a maintainer can open the Actions run with the latest successful SonarQube analysis for the current PR head and rerun only `SonarQube Quality Gate`. If analysis or its coverage handoff failed, recover the analysis first.
 Force-pushing or deleting `main` is blocked. There is no required approval count while the project has one maintainer; this does not replace the review expectations below.
 Workflows from external contributors require maintainer approval before running. Keep actions pinned to full commit SHAs and request only the token permissions each job needs.
 Substantive changes need review of behavior, code quality and documentation; visible changes also need desktop/phone and keyboard inspection.
