@@ -39,12 +39,14 @@ void main() {
   late String access;
   late Map<String, dynamic> accessOverrides;
   late DateTime clock;
-  String sign(Map<String, dynamic> claims) =>
-      (JsonWebSignatureBuilder()
-            ..jsonContent = claims
-            ..addRecipient(signingKey, algorithm: 'RS256'))
-          .build()
-          .toCompactSerialization();
+  late Map<String, dynamic> protectedHeaders;
+  String sign(Map<String, dynamic> claims) {
+    final builder = JsonWebSignatureBuilder()
+      ..jsonContent = claims
+      ..addRecipient(signingKey, algorithm: 'RS256');
+    protectedHeaders.forEach(builder.setProtectedHeader);
+    return builder.build().toCompactSerialization();
+  }
 
   late Map<String, String> callbackOverrides;
   late int exchanges;
@@ -75,6 +77,7 @@ void main() {
     tokenWait = () async {};
     contacted = [];
     signingKey = key;
+    protectedHeaders = {};
     publishRotated = false;
     corruptSignature = false;
     session = () => AuthSession(
@@ -272,6 +275,32 @@ void main() {
       },
     );
   }
+
+  test(
+    'a token-supplied key cannot replace the trusted issuer signing key',
+    () async {
+      signingKey = JsonWebKey.fromJson({...otherKey.toJson(), 'kid': 'active'});
+      protectedHeaders = {
+        'jwk': {
+          for (final field in ['kty', 'n', 'e', 'kid'])
+            field: signingKey[field],
+        },
+      };
+      final auth = session();
+      await expectLater(auth.signIn(origin), throwsA(isA<AuthFailure>()));
+      expect(keyReads, greaterThan(0));
+      expect(auth.subject, isNull);
+      expect(await session().restore(), isFalse);
+      expect(
+        contacted.every(
+          (url) =>
+              url.origin == Uri.parse(origin).origin ||
+              url.origin == Uri.parse(issuer).origin,
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test('rejects an invalid ID token nonce', () async {
     idOverrides = {'nonce': 'foreign'};
