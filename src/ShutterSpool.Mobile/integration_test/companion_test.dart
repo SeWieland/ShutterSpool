@@ -1,0 +1,189 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shutterspool_mobile/main.dart';
+
+import 'synthetic_workspace.dart';
+
+Future<void> tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> pullToRefresh(WidgetTester tester) async {
+  await tester.drag(find.byType(ListView), const Offset(0, 420));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'Viewer sees authorized photos, export choices and policy changes',
+    (tester) async {
+      final workspace = SyntheticWorkspace(curator: false, pairedPhoto: true);
+      await tester.pumpWidget(
+        MainApp(auth: FixtureSession(), apiFactory: workspace.connect),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gallery'), findsOneWidget);
+      expect(find.text('Select'), findsNothing);
+      expect(find.text('Preview pending'), findsOneWidget);
+      await binding.convertFlutterSurfaceToImage();
+      await tester.pump();
+      await binding.takeScreenshot('synthetic-viewer-gallery');
+
+      await tap(tester, find.text(pairedCaptureName));
+      expect(find.text('Download JPEG'), findsNothing);
+      expect(find.text('Share JPEG'), findsNothing);
+      expect(find.text('JPEG'), findsOneWidget);
+      expect(find.text('RAW'), findsOneWidget);
+      expect(find.text(pairedRawName), findsOneWidget);
+      await binding.takeScreenshot('synthetic-paired-detail');
+      workspace.allowExport = true;
+      await pullToRefresh(tester);
+      await tap(tester, find.text('Download JPEG'));
+      expect(find.text('HQ JPEG'), findsOneWidget);
+      expect(
+        find.text('Includes any embedded camera or location metadata.'),
+        findsOneWidget,
+      );
+      await binding.takeScreenshot('synthetic-jpeg-choices');
+      await tap(tester, find.text('Cancel'));
+      expect(workspace.downloads, isEmpty);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Calibration.raw'));
+      expect(
+        find.text(
+          'JPEG export unavailable. This photograph has no primary JPEG.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text(pairedCaptureName));
+      expect(find.text('Share JPEG'), findsOneWidget);
+
+      workspace.allowExport = false;
+      await pullToRefresh(tester);
+      expect(find.text('Download JPEG'), findsNothing);
+      expect(find.text('Share JPEG'), findsNothing);
+      workspace.member = false;
+      await pullToRefresh(tester);
+      expect(find.text(pairedCaptureName), findsNothing);
+      expect(find.text('Released'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Workspace access is unavailable.'), findsOneWidget);
+      expect(find.text('Calibration.raw'), findsNothing);
+      expect(workspace.writes, isEmpty);
+      expect(workspace.unexpected, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Curator reviews a partial batch, retries one edit and confirms release',
+    (tester) async {
+      final workspace = SyntheticWorkspace(curator: true);
+      await tester.pumpWidget(
+        MainApp(auth: FixtureSession(), apiFactory: workspace.connect),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Curation'), findsOneWidget);
+      await tap(tester, find.text('Checkerboard.jpg'));
+      expect(find.text('Automatic release pending'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tap(tester, find.text('Select'));
+      await tap(tester, find.text('Checkerboard.jpg'));
+      await tap(tester, find.text('Calibration.raw'));
+      await tap(tester, find.text('Curate selected (2)'));
+      await tap(tester, find.byTooltip('Rate 4 stars'));
+      expect(find.text('Picked · 4 stars'), findsOneWidget);
+      await binding.convertFlutterSurfaceToImage();
+      await tester.pump();
+      await binding.takeScreenshot('synthetic-bulk-rating');
+      await tester.enterText(find.byType(TextField), 'calibration');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final releaseButton = find.widgetWithText(FilledButton, 'Release now');
+      expect(tester.widget<FilledButton>(releaseButton).onPressed, isNull);
+      // Another curator committed this capture after our last read.
+      workspace.state[photoId]!.addAll({
+        'revision': 2,
+        'rating': 2,
+        'selection': 'Picked',
+        'tags': ['other'],
+      });
+      await tap(tester, find.text('Save edits'));
+
+      expect(workspace.writes.map((w) => (w.id, w.expectedRevision)), [
+        (photoId, 1),
+        (rawId, 1),
+      ]);
+      expect(find.text('Current: Picked · 2 stars · other'), findsOneWidget);
+      expect(
+        find.text('Pending: Picked · 4 stars · calibration'),
+        findsOneWidget,
+      );
+      expect(workspace.state[rawId]!['tags'], ['calibration']);
+      await tester.ensureVisible(find.text('Review current values'));
+      await tester.pump();
+      await binding.takeScreenshot('synthetic-curation-conflict');
+      await tap(tester, find.text('Retry pending edits'));
+      expect(workspace.writes.length, 3);
+      expect(workspace.writes.last, (
+        operation: 'curation',
+        id: photoId,
+        expectedRevision: 2,
+      ));
+      expect(workspace.state[photoId]!['tags'], ['calibration']);
+
+      await tap(tester, find.text('Hold'));
+      expect(
+        workspace.state.values.every((item) => item['held'] == true),
+        isTrue,
+      );
+      // Another curator wrote this photograph after the hold was acknowledged.
+      final changed = workspace.state[photoId]!;
+      changed['revision'] = (changed['revision'] as int) + 1;
+      await tap(tester, find.text('Restore release policy'));
+      final heldState = find.text('Current workflow: Held');
+      expect(heldState, findsOneWidget);
+      await tester.ensureVisible(find.text('Review current values'));
+      await tester.pump();
+      await binding.takeScreenshot('synthetic-workflow-conflict');
+      await tap(tester, find.text('Retry restore'));
+      expect(
+        workspace.state.values.every((item) => item['held'] == false),
+        isTrue,
+      );
+      await tap(tester, find.text('Release now'));
+      expect(find.text('Release 2 photographs now?'), findsOneWidget);
+      expect(
+        workspace.writes.where((write) => write.operation == 'release'),
+        isEmpty,
+      );
+      await tap(tester, find.text('Confirm release'));
+      expect(
+        workspace.writes
+            .where((write) => write.operation == 'release')
+            .map((write) => write.id),
+        [photoId, rawId],
+      );
+      expect(
+        workspace.state.values.every((item) => item['releasedAt'] != null),
+        isTrue,
+      );
+      expect(workspace.unexpected, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

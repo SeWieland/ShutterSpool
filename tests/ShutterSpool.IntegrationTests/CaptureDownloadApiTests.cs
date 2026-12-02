@@ -13,6 +13,87 @@ namespace ShutterSpool.IntegrationTests;
 public sealed partial class ConfigurationApiTests
 {
     [Fact]
+    public async Task Viewer_jpeg_downloads_require_current_policy_and_visible_primary_media()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        CancellationToken token = timeout.Token;
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        Guid[] captures = await SeedMetadataCapturesAsync(fixture, 2);
+        await using var database = new ShutterSpoolDbContext(fixture.Database.Options);
+        Guid sourceId = await database.Sources.Select(item => item.Id).SingleAsync(token);
+        await AddDownloadAssetAsync(fixture, database, sourceId, captures[0], "visible.jpg", "JPEG", "image/jpeg", [4, 5], token);
+        Guid raw = await AddDownloadAssetAsync(fixture, database, sourceId, captures[0], "visible.arw", "RAW", "image/x-sony-arw", [1, 2, 3], token);
+        Guid unreleased = await AddDownloadAssetAsync(fixture, database, sourceId, captures[1], "unreleased.jpg", "JPEG", "image/jpeg", [5, 6], token);
+        var visible = await database.Captures.SingleAsync(item => item.Id == captures[0], token);
+        visible.ReleasedAt = DateTimeOffset.UtcNow;
+        var member = await database.AuthorizationGrants.SingleAsync(token);
+        member.Role = WorkspaceRole.Viewer;
+        await database.SaveChangesAsync(token);
+
+        const string policyPath = "/management/viewer-policy";
+        string visiblePath = $"/media/captures/{captures[0]}/downloads";
+        string hiddenPath = $"/media/captures/{captures[1]}/downloads";
+        string[] choices = ["default-jpeg", "hq-jpeg", "original-jpeg"];
+        foreach (string choice in choices)
+            await AssertStatusAsync(HttpMethod.Get, $"{visiblePath}/{choice}", HttpStatusCode.Forbidden);
+
+        await EditPolicyAsync(new { operationId = Guid.NewGuid(), expectedRevision = 0, allowViewerJpegDownloadsAndSharing = true });
+        foreach (string choice in choices)
+        {
+            await AssertStatusAsync(HttpMethod.Head, $"{visiblePath}/{choice}", HttpStatusCode.OK);
+            await AssertStatusAsync(HttpMethod.Get, $"{hiddenPath}/{choice}", HttpStatusCode.NotFound);
+        }
+        Assert.Equal(new byte[] { 4, 5 }, await fixture.Client.GetByteArrayAsync($"{visiblePath}/original-jpeg", token));
+        await AssertStatusAsync(HttpMethod.Get, $"{visiblePath}/asset?assetId={raw}", HttpStatusCode.Forbidden);
+        await AssertStatusAsync(HttpMethod.Put, $"/management/captures/{captures[0]}/curation", HttpStatusCode.Forbidden);
+
+        visible.Rating = -1;
+        await database.SaveChangesAsync(token);
+        await AssertStatusAsync(HttpMethod.Get, $"{visiblePath}/original-jpeg", HttpStatusCode.NotFound);
+        await EditPolicyAsync(new { operationId = Guid.NewGuid(), expectedRevision = 1, includeUnreleased = true });
+        await AssertStatusAsync(HttpMethod.Get, $"{visiblePath}/original-jpeg", HttpStatusCode.OK);
+        await AssertStatusAsync(HttpMethod.Get, $"{hiddenPath}/original-jpeg", HttpStatusCode.OK);
+
+        var unreleasedAsset = await database.Assets.SingleAsync(item => item.Id == unreleased, token);
+        var locks = fixture.Services.GetRequiredService<IOriginalAssetLock>();
+        Task<HttpResponseMessage> pending;
+        await using (await locks.AcquireExclusiveAsync(unreleased, unreleasedAsset.SpoolKey, token))
+        {
+            pending = fixture.Client.GetAsync($"{hiddenPath}/original-jpeg", token);
+            await OriginalStorageLockPostgresTests.WaitForBlockedAdvisoryLockAsync(database, token);
+            await EditPolicyAsync(new { operationId = Guid.NewGuid(), expectedRevision = 2, includeUnreleased = false });
+        }
+        using var tightened = await pending;
+        Assert.Equal(HttpStatusCode.NotFound, tightened.StatusCode);
+        Assert.Null(tightened.Content.Headers.ContentDisposition);
+        await AssertStatusAsync(HttpMethod.Get, $"{hiddenPath}/original-jpeg", HttpStatusCode.NotFound);
+        visible.Rating = 0;
+        await database.SaveChangesAsync(token);
+        await EditPolicyAsync(new { operationId = Guid.NewGuid(), expectedRevision = 3, allowViewerJpegDownloadsAndSharing = false });
+        await AssertStatusAsync(HttpMethod.Get, $"{visiblePath}/original-jpeg", HttpStatusCode.Forbidden);
+        await AssertStatusAsync(HttpMethod.Get, $"/management/captures/{captures[0]}", HttpStatusCode.OK);
+
+        async Task EditPolicyAsync(object edit)
+        {
+            member.Role = WorkspaceRole.Owner;
+            await database.SaveChangesAsync(token);
+            using var response = await fixture.Client.PutAsJsonAsync(policyPath, edit, token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            member.Role = WorkspaceRole.Viewer;
+            await database.SaveChangesAsync(token);
+        }
+
+        async Task AssertStatusAsync(HttpMethod method, string path, HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            using var response = await fixture.Client.SendAsync(request, token);
+            Assert.Equal(expected, response.StatusCode);
+            if (expected != HttpStatusCode.OK) Assert.Null(response.Content.Headers.ContentDisposition);
+        }
+    }
+
+    [Fact]
     public async Task Download_admission_checks_exact_asset_role_and_active_capture_on_every_request()
     {
         CancellationToken token = TestContext.Current.CancellationToken;

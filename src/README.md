@@ -1,6 +1,6 @@
 # Source layout
 
-ShutterSpool is a modular monolith with six .NET projects and one Nuxt application. Feature folders describe implemented code.
+ShutterSpool is a modular monolith with six .NET projects, a Nuxt application and an Android Flutter companion under development. Feature folders describe implemented code.
 
 | Project | Owns |
 | --- | --- |
@@ -11,6 +11,7 @@ ShutterSpool is a modular monolith with six .NET projects and one Nuxt applicati
 | [AppHost](ShutterSpool.AppHost/README.md) | Development resources and configuration. |
 | [ServiceDefaults](ShutterSpool.ServiceDefaults/README.md) | Health and telemetry defaults. |
 | [Web](ShutterSpool.Web/README.md) | Nuxt presentation and the generated Kiota client. |
+| [Mobile](ShutterSpool.Mobile/README.md) | Android presentation, system-browser authentication and native JPEG handoff. |
 
 Domain has no adapter dependencies. Application references Domain; Infrastructure implements Application ports. Server uses Infrastructure only from Composition. HTTP DTOs live beside their endpoints in Server/Api; there is no separate Contracts project or automatic serialization of core models.
 

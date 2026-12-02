@@ -41,6 +41,8 @@ An unavailable invitation check is not proof that no invitation exists.
 | Curator | Browse and curate media, release Captures, move them between existing Collections, retry unfinished delivery to its recorded target, and use recoverable Trash/Restore. | Cannot manage configuration, policies or members; request purge/privacy erasure; or create new delivery intent through Resend/Reevaluate. |
 | Viewer | Browse eligible photographs, previews, Collections and safe delivery outcomes. | Cannot change media or configuration, or browse Trash. |
 
+Viewers can also save or share eligible JPEGs in the Android companion when an Owner or Administrator [enables Viewer JPEG export](#allow-viewer-jpeg-downloads-and-sharing).
+
 Owner and Administrator access does not include installation settings, storage allocations, keys or host administration.
 They can configure deployment-enabled Sources and destinations and set workspace quotas within the operator's allocation.
 All roles retain the existing [media protection and retention rules](retention.md); ownership does not override them.
@@ -55,6 +57,18 @@ Release can be automatic or manual; a failed delivery does not hide an otherwise
 The broader setting also includes Active unreleased and rejected Captures. Neither setting grants access to Trash or unavailable originals.
 Personal filters can narrow the authorized photographs but cannot reveal more; direct URLs and previews follow the same policy.
 Individual Viewer restrictions by tag, Collection or rating are unavailable.
+
+## Allow Viewer JPEG downloads and sharing
+
+Owners and Administrators can open web **Settings → Members** and turn on **Allow Viewer JPEG downloads and sharing**.
+It starts off for new and existing workspaces. The switch saves independently of **Viewer visibility**.
+If another administrator changes the policy while you are editing, review the refreshed settings before retrying.
+If the outcome is uncertain, use **Check previous change**.
+
+The switch gives all Viewers access to Default, HQ and Original JPEG for photographs already visible to them.
+Original JPEG can include embedded camera or location metadata. Other original files remain restricted to Owners and Administrators.
+Viewers use these choices from [Android photograph detail](gallery.md#save-or-share-a-jpeg-on-android).
+Turning the switch off leaves browsing available and stops new export requests and retries. An admitted transfer may finish, and copies already saved or shared cannot be recalled.
 
 ## Invite a member
 
@@ -98,5 +112,5 @@ Visibility changes apply to new reads; a response already in progress may finish
 Live connections recheck access within 60 seconds and on reconnect. Previously delivered bytes cannot be recalled.
 Removing membership does not cancel already authorized durable delivery work.
 
-Membership, Owner and visibility-policy changes check current authority again inside their atomic, audited update.
+Membership, Owner and Viewer-policy changes check current authority again inside their atomic, audited update.
 A stale administration screen cannot bypass a newer role change or the last-Owner safeguard.

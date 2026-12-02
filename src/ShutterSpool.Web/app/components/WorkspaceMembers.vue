@@ -9,6 +9,7 @@ const members = ref<Member[]>([]);
 const roles = reactive<Record<string, Exclude<WorkspaceRole, 'Owner'>>>({});
 const includeUnreleased = ref(false);
 const savedIncludeUnreleased = ref(false);
+const allowJpegSharing = ref(false);
 const policyRevision = ref<number>();
 const loading = ref(false);
 const busy = ref(false);
@@ -16,8 +17,10 @@ const feedback = ref('');
 const error = ref('');
 const loaded = ref(false);
 const hasDraft = computed(() => includeUnreleased.value !== savedIncludeUnreleased.value || members.value.some(member => roles[String(member.id)] !== roleChoice(member)));
-type Pending = { operationId: string; expectedRevision: number } & ({ kind: 'policy'; includeUnreleased: boolean } | { kind: 'role'; id: string; role: Exclude<WorkspaceRole, 'Owner'> } | { kind: 'promote' | 'remove'; id: string });
+type PolicyChange = { includeUnreleased: boolean } | { allowViewerJpegDownloadsAndSharing: boolean };
+type Pending = { operationId: string; expectedRevision: number } & ({ kind: 'policy'; change: PolicyChange } | { kind: 'role'; id: string; role: Exclude<WorkspaceRole, 'Owner'> } | { kind: 'promote' | 'remove'; id: string });
 const pending = shallowRef<Pending>();
+const controlsDisabled = computed(() => busy.value || loading.value || !!error.value || !!pending.value || !props.online);
 let sequence = 0;
 let disposed = false;
 let controller: AbortController | undefined;
@@ -74,17 +77,18 @@ async function read() {
             || page.items.some(member => !validMember(member))) throw new Error('Membership unavailable');
         const resetRoles = mergeRoleDrafts(page.items);
         const resetPolicy = mergeViewerVisibility(policy.includeUnreleased, policy.revision!);
+        allowJpegSharing.value = policy.allowViewerJpegDownloadsAndSharing === true;
         members.value = page.items;
         if (resetRoles) feedback.value += `${feedback.value ? ' ' : ''}Some unsaved role choices were reset because those memberships changed or are no longer editable.`;
         if (resetPolicy) feedback.value += `${feedback.value ? ' ' : ''}Your unsaved Viewer visibility choice was reset because the policy changed elsewhere.`;
         loaded.value = true;
     } catch (failure) {
-        if (!disposed && !signal.aborted && request === sequence && access === accessGeneration()) { handleFailure(failure); error.value = 'Members and Viewer visibility could not be loaded. Refresh to try again.'; }
+        if (!disposed && !signal.aborted && request === sequence && access === accessGeneration()) { handleFailure(failure); error.value = 'Members and Viewer policy could not be loaded. Refresh to try again.'; }
     } finally { if (request === sequence) loading.value = false; }
 }
 function requestChange(operation: Pending) {
     const body = { operationId: operation.operationId, expectedRevision: operation.expectedRevision };
-    if (operation.kind === 'policy') return api.management.viewerPolicy.put({ ...body, includeUnreleased: operation.includeUnreleased });
+    if (operation.kind === 'policy') return api.management.viewerPolicy.put({ ...body, ...operation.change });
 
     const member = api.management.members.byId(operation.id);
     switch (operation.kind) {
@@ -111,7 +115,16 @@ async function submit(change?: Pending) {
         if (!isCurrent()) return;
         if (result?.status !== 'applied') throw new Error('Membership outcome unavailable');
         pending.value = undefined;
-        feedback.value = operation.kind === 'policy' ? 'Viewer visibility saved.' : 'Membership change saved.';
+        if (operation.kind === 'policy' && 'allowViewerJpegDownloadsAndSharing' in operation.change) {
+            feedback.value = 'Viewer JPEG download and sharing setting saved.';
+            const policy = result.viewerPolicy;
+            // Keep a visibility draft if the reread confirms this tab's policy revision.
+            if (policyRevision.value === operation.expectedRevision && policy?.includeUnreleased === savedIncludeUnreleased.value && typeof policy.revision === 'number') {
+                policyRevision.value = policy.revision;
+            }
+        } else {
+            feedback.value = operation.kind === 'policy' ? 'Viewer visibility saved.' : 'Membership change saved.';
+        }
         await refreshMembership(isCurrent);
     } catch (failure) {
         if (!isCurrent()) return;
@@ -121,7 +134,7 @@ async function submit(change?: Pending) {
             return;
         }
         pending.value = undefined;
-        feedback.value = workspaceChangeError(failure) ?? 'This change is no longer permitted. Review the refreshed membership and Viewer visibility.';
+        feedback.value = workspaceChangeError(failure) ?? 'This change is no longer permitted. Review the refreshed membership and Viewer policy.';
         await refreshMembership(isCurrent);
     } finally { if (isCurrent()) busy.value = false; }
 }
@@ -138,9 +151,9 @@ function remove(member: Member) {
     if (!editable(member) || member.revision == null || !window.confirm(`Remove ${identity(member)} from this workspace? Their future access will end. Work already admitted may finish. Another Owner must remain.`)) return;
     void submit({ kind: 'remove', id: String(member.id), operationId: crypto.randomUUID(), expectedRevision: member.revision });
 }
-function savePolicy() {
+function savePolicy(change: PolicyChange) {
     if (policyRevision.value == null) return;
-    void submit({ kind: 'policy', operationId: crypto.randomUUID(), expectedRevision: policyRevision.value, includeUnreleased: includeUnreleased.value });
+    void submit({ kind: 'policy', operationId: crypto.randomUUID(), expectedRevision: policyRevision.value, change });
 }
 watch(() => props.generation, () => { if (!busy.value && !pending.value && !hasDraft.value) void read(); });
 onMounted(() => { void read(); });
@@ -154,13 +167,21 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
         <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
         <button v-if="pending" type="button" :disabled="busy || !online" @click="submit()">Check previous change</button>
-        <p v-if="loading && !loaded" role="status">Loading members and Viewer visibility…</p>
+        <p v-if="loading && !loaded" role="status">Loading members and Viewer policy…</p>
         <template v-if="loaded">
             <section class="member-policy" aria-labelledby="viewer-visibility-title">
                 <h3 id="viewer-visibility-title">Viewer visibility</h3>
                 <p>Released only shows active, released photographs that are not currently rejected. The broader setting also shows unreleased and rejected active photographs. This applies to every Viewer in this workspace; neither setting includes Trash.</p>
-                <label>Photographs visible to Viewers<select v-model="includeUnreleased" :disabled="busy || loading || !!error || !!pending || !online"><option :value="false">Released only</option><option :value="true">Also unreleased and rejected</option></select></label>
-                <button type="button" :disabled="busy || loading || !!error || !!pending || !online" @click="savePolicy">Save Viewer visibility</button>
+                <label>Photographs visible to Viewers<select v-model="includeUnreleased" :disabled="controlsDisabled"><option :value="false">Released only</option><option :value="true">Also unreleased and rejected</option></select></label>
+                <button type="button" :disabled="controlsDisabled" @click="savePolicy({ includeUnreleased })">Save Viewer visibility</button>
+                <div class="viewer-jpeg-policy">
+                    <button type="button" role="switch" class="viewer-jpeg-toggle" :aria-checked="allowJpegSharing" aria-describedby="viewer-jpeg-description"
+                        :aria-disabled="controlsDisabled" @click="savePolicy({ allowViewerJpegDownloadsAndSharing: !allowJpegSharing })">
+                        <span class="viewer-jpeg-track" aria-hidden="true"></span>
+                        Allow Viewer JPEG downloads and sharing
+                    </button>
+                    <p id="viewer-jpeg-description" class="muted">This includes the Original JPEG and any embedded camera or location metadata.</p>
+                </div>
             </section>
             <h3>Members</h3>
             <ul class="member-list">

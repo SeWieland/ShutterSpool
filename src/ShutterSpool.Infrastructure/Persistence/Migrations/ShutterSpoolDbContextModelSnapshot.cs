@@ -13,11 +13,13 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
+        public override string LastMigrationId => "20261201221920_ViewerJpegDownloads";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.4")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2075,6 +2077,11 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowViewerJpegDownloadsAndSharing")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IncludeUnreleased")
                         .HasColumnType("boolean");
 
@@ -2089,6 +2096,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = 1,
+                            AllowViewerJpegDownloadsAndSharing = false,
                             IncludeUnreleased = false,
                             Revision = 0L
                         });

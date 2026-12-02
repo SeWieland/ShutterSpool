@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
 namespace ShutterSpool.Server.Security;
@@ -11,7 +14,7 @@ public static class SecurityExtensions
     {
         SecurityOptions options = configuration.GetSection(SecurityOptions.SectionName).Get<SecurityOptions>() ?? new SecurityOptions();
         options.Validate();
-        services.Configure<SecurityOptions>(configuration.GetSection(SecurityOptions.SectionName));
+        services.AddSingleton(Options.Create(options));
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(jwt => ConfigureJwtBearer(jwt, options));
         services.AddScoped<IAuthorizationHandler, LocalGrantAuthorizationHandler>();
@@ -57,6 +60,9 @@ public static class SecurityExtensions
             jwt.TokenValidationParameters.ClockSkew = TimeSpan.Zero;
             jwt.TokenValidationParameters.ValidateIssuer = true;
             jwt.TokenValidationParameters.ValidIssuer = publicIssuer;
+            var webAudience = new TokenValidationParameters { ValidAudience = options.Audience };
+            jwt.TokenValidationParameters.AudienceValidator = (audiences, token, _) =>
+                ValidateRecipient(audiences, token, webAudience, options.MobileOrigin);
             jwt.TokenValidationParameters.IssuerValidator = (issuer, _, _) =>
                 string.Equals(issuer, publicIssuer, StringComparison.Ordinal)
                     ? issuer
@@ -73,6 +79,28 @@ public static class SecurityExtensions
                 ClockSkew = TimeSpan.Zero,
             };
         }
+    }
+
+    private static bool ValidateRecipient(IEnumerable<string> audiences, SecurityToken token,
+        TokenValidationParameters webAudience, string? mobileOrigin)
+    {
+        // Inspect signed payload claims before inbound claim-name mapping.
+        JsonWebToken jwt = token switch
+        {
+            JsonWebToken current => current,
+            JwtSecurityToken legacy => new JsonWebToken(legacy.RawData),
+            _ => throw new SecurityTokenInvalidAudienceException("Unsupported bearer token format."),
+        };
+        if (jwt.TryGetClaim("azp", out Claim client) && client.ValueType != ClaimValueTypes.String) return false;
+        if (client?.Value == SecurityOptions.MobileClientId)
+            return mobileOrigin is not null && audiences.SequenceEqual([mobileOrigin])
+                && jwt.Alg == SecurityAlgorithms.RsaSha256
+                && jwt.TryGetClaim("typ", out Claim type) && type.Value == "Bearer"
+                && jwt.TryGetClaim("sub", out Claim subject) && subject.ValueType == ClaimValueTypes.String
+                && !string.IsNullOrWhiteSpace(subject.Value);
+
+        Validators.ValidateAudience(audiences, token, webAudience);
+        return true;
     }
 
     private static Task ReceiveLiveHubTokenAsync(MessageReceivedContext context)

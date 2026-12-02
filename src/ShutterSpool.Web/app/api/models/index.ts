@@ -4,6 +4,24 @@
 // @ts-ignore
 import { createUntypedNodeFromDiscriminatorValue, type AdditionalDataHolder, type ApiError, type Guid, type Parsable, type ParseNode, type SerializationWriter, type UntypedNode } from '@microsoft/kiota-abstractions';
 
+export interface AuthConfigResponse extends Parsable {
+    /**
+     * The audience property
+     */
+    audience?: string | null;
+    /**
+     * The authority property
+     */
+    authority?: string | null;
+    /**
+     * The clientId property
+     */
+    clientId?: string | null;
+    /**
+     * The mobile property
+     */
+    mobile?: MobileAuthConfigResponse | null;
+}
 export interface BulkMoveCaptureCollectionRequest extends Parsable {
     /**
      * The items property
@@ -763,6 +781,15 @@ export interface ContinuePrivacyErasureRequest extends Parsable {
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {AuthConfigResponse}
+ */
+// @ts-ignore
+export function createAuthConfigResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoAuthConfigResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {BulkMoveCaptureCollectionRequest}
  */
 // @ts-ignore
@@ -1270,6 +1297,15 @@ export function createLocalDirectoryListingResponseFromDiscriminatorValue(parseN
 // @ts-ignore
 export function createLocalDirectoryResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoLocalDirectoryResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MobileAuthConfigResponse}
+ */
+// @ts-ignore
+export function createMobileAuthConfigResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMobileAuthConfigResponse;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -2256,6 +2292,20 @@ export function createWorkspaceViewerPolicyResponseFromDiscriminatorValue(parseN
 }
 /**
  * The deserialization information for the current model
+ * @param AuthConfigResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoAuthConfigResponse(authConfigResponse: Partial<AuthConfigResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "audience": n => { authConfigResponse.audience = n.getStringValue(); },
+        "authority": n => { authConfigResponse.authority = n.getStringValue(); },
+        "clientId": n => { authConfigResponse.clientId = n.getStringValue(); },
+        "mobile": n => { authConfigResponse.mobile = n.getObjectValue<MobileAuthConfigResponse>(createMobileAuthConfigResponseFromDiscriminatorValue); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param BulkMoveCaptureCollectionRequest The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -3028,6 +3078,17 @@ export function deserializeIntoLocalDirectoryResponse(localDirectoryResponse: Pa
     return {
         "name": n => { localDirectoryResponse.name = n.getStringValue(); },
         "path": n => { localDirectoryResponse.path = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MobileAuthConfigResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMobileAuthConfigResponse(mobileAuthConfigResponse: Partial<MobileAuthConfigResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "clientId": n => { mobileAuthConfigResponse.clientId = n.getStringValue(); },
     }
 }
 /**
@@ -4542,6 +4603,7 @@ export function deserializeIntoWorkspaceSummaryResponse(workspaceSummaryResponse
 // @ts-ignore
 export function deserializeIntoWorkspaceViewerPolicyRequest(workspaceViewerPolicyRequest: Partial<WorkspaceViewerPolicyRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "allowViewerJpegDownloadsAndSharing": n => { workspaceViewerPolicyRequest.allowViewerJpegDownloadsAndSharing = n.getBooleanValue(); },
         "expectedRevision": n => { workspaceViewerPolicyRequest.expectedRevision = n.getNumberValue(); },
         "includeUnreleased": n => { workspaceViewerPolicyRequest.includeUnreleased = n.getBooleanValue(); },
         "operationId": n => { workspaceViewerPolicyRequest.operationId = n.getGuidValue(); },
@@ -4555,6 +4617,7 @@ export function deserializeIntoWorkspaceViewerPolicyRequest(workspaceViewerPolic
 // @ts-ignore
 export function deserializeIntoWorkspaceViewerPolicyResponse(workspaceViewerPolicyResponse: Partial<WorkspaceViewerPolicyResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "allowViewerJpegDownloadsAndSharing": n => { workspaceViewerPolicyResponse.allowViewerJpegDownloadsAndSharing = n.getBooleanValue(); },
         "includeUnreleased": n => { workspaceViewerPolicyResponse.includeUnreleased = n.getBooleanValue(); },
         "revision": n => { workspaceViewerPolicyResponse.revision = n.getNumberValue(); },
     }
@@ -4860,6 +4923,12 @@ export interface LocalDirectoryResponse extends Parsable {
      * The path property
      */
     path?: string | null;
+}
+export interface MobileAuthConfigResponse extends Parsable {
+    /**
+     * The clientId property
+     */
+    clientId?: string | null;
 }
 export interface MoveCaptureCollectionRequest extends Parsable {
     /**
@@ -6003,6 +6072,20 @@ export interface SafeDeliverySummaryResponse extends Parsable {
 }
 /**
  * Serializes information the current object
+ * @param AuthConfigResponse The instance to serialize from.
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeAuthConfigResponse(writer: SerializationWriter, authConfigResponse: Partial<AuthConfigResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!authConfigResponse || isSerializingDerivedType) { return; }
+    writer.writeStringValue("audience", authConfigResponse.audience);
+    writer.writeStringValue("authority", authConfigResponse.authority);
+    writer.writeStringValue("clientId", authConfigResponse.clientId);
+    writer.writeObjectValue<MobileAuthConfigResponse>("mobile", authConfigResponse.mobile, serializeMobileAuthConfigResponse);
+}
+/**
+ * Serializes information the current object
  * @param BulkMoveCaptureCollectionRequest The instance to serialize from.
  * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
  * @param writer Serialization writer to use to serialize this model
@@ -6777,6 +6860,17 @@ export function serializeLocalDirectoryResponse(writer: SerializationWriter, loc
     if (!localDirectoryResponse || isSerializingDerivedType) { return; }
     writer.writeStringValue("name", localDirectoryResponse.name);
     writer.writeStringValue("path", localDirectoryResponse.path);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MobileAuthConfigResponse The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMobileAuthConfigResponse(writer: SerializationWriter, mobileAuthConfigResponse: Partial<MobileAuthConfigResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!mobileAuthConfigResponse || isSerializingDerivedType) { return; }
+    writer.writeStringValue("clientId", mobileAuthConfigResponse.clientId);
 }
 /**
  * Serializes information the current object
@@ -8291,6 +8385,7 @@ export function serializeWorkspaceSummaryResponse(writer: SerializationWriter, w
 // @ts-ignore
 export function serializeWorkspaceViewerPolicyRequest(writer: SerializationWriter, workspaceViewerPolicyRequest: Partial<WorkspaceViewerPolicyRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!workspaceViewerPolicyRequest || isSerializingDerivedType) { return; }
+    writer.writeBooleanValue("allowViewerJpegDownloadsAndSharing", workspaceViewerPolicyRequest.allowViewerJpegDownloadsAndSharing);
     writer.writeNumberValue("expectedRevision", workspaceViewerPolicyRequest.expectedRevision);
     writer.writeBooleanValue("includeUnreleased", workspaceViewerPolicyRequest.includeUnreleased);
     writer.writeGuidValue("operationId", workspaceViewerPolicyRequest.operationId);
@@ -8304,6 +8399,7 @@ export function serializeWorkspaceViewerPolicyRequest(writer: SerializationWrite
 // @ts-ignore
 export function serializeWorkspaceViewerPolicyResponse(writer: SerializationWriter, workspaceViewerPolicyResponse: Partial<WorkspaceViewerPolicyResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!workspaceViewerPolicyResponse || isSerializingDerivedType) { return; }
+    writer.writeBooleanValue("allowViewerJpegDownloadsAndSharing", workspaceViewerPolicyResponse.allowViewerJpegDownloadsAndSharing);
     writer.writeBooleanValue("includeUnreleased", workspaceViewerPolicyResponse.includeUnreleased);
     writer.writeNumberValue("revision", workspaceViewerPolicyResponse.revision);
 }
@@ -9347,6 +9443,10 @@ export interface WorkspaceSummaryResponse extends Parsable {
 }
 export interface WorkspaceViewerPolicyRequest extends Parsable {
     /**
+     * The allowViewerJpegDownloadsAndSharing property
+     */
+    allowViewerJpegDownloadsAndSharing?: boolean | null;
+    /**
      * The expectedRevision property
      */
     expectedRevision?: number | null;
@@ -9360,6 +9460,10 @@ export interface WorkspaceViewerPolicyRequest extends Parsable {
     operationId?: Guid | null;
 }
 export interface WorkspaceViewerPolicyResponse extends Parsable {
+    /**
+     * The allowViewerJpegDownloadsAndSharing property
+     */
+    allowViewerJpegDownloadsAndSharing?: boolean | null;
     /**
      * The includeUnreleased property
      */

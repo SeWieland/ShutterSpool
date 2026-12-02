@@ -8,7 +8,12 @@ using System.Security.Claims;
 namespace ShutterSpool.Server.Api.Workspaces;
 
 public sealed record WorkspaceCapabilitiesResponse(bool CanCurate, bool CanAdminister, bool CanManageMembers, bool CanManageOwners);
-public sealed record WorkspaceViewerPolicyResponse(bool IncludeUnreleased, long Revision);
+/// <summary>Current Viewer visibility and JPEG download permissions for the workspace.</summary>
+public sealed record WorkspaceViewerPolicyResponse(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing)
+{
+    internal static WorkspaceViewerPolicyResponse From(WorkspaceViewerPolicy policy) =>
+        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing);
+}
 public sealed record WorkspaceAccessResponse(Guid MembershipId, string Role, long Revision,
     WorkspaceCapabilitiesResponse Capabilities, WorkspaceViewerPolicyResponse ViewerPolicy);
 public sealed record WorkspaceMemberResponse(Guid Id, string Issuer, string Subject, string Role, long Revision, bool IsActive, string? DisplayName)
@@ -22,7 +27,9 @@ public sealed record SafeDeliverySummaryResponse(SafeDeliveryResponse[] Items, b
 public sealed record WorkspaceMemberChangeRequest(Guid OperationId, long ExpectedRevision);
 public sealed record WorkspaceMemberRoleRequest(Guid OperationId, long ExpectedRevision, string Role);
 public sealed record WorkspaceOwnerPromotionRequest(Guid OperationId, long ExpectedRevision, bool Confirmed);
-public sealed record WorkspaceViewerPolicyRequest(Guid OperationId, long ExpectedRevision, bool IncludeUnreleased);
+/// <summary>Updates the supplied Viewer policy fields while preserving fields omitted from the request.</summary>
+public sealed record WorkspaceViewerPolicyRequest(Guid OperationId, long ExpectedRevision, bool? IncludeUnreleased = null,
+    bool? AllowViewerJpegDownloadsAndSharing = null);
 public sealed record WorkspaceAccessChangeResponse(Guid OperationId, string Status, WorkspaceMemberResponse? Membership,
     WorkspaceViewerPolicyResponse? ViewerPolicy, string? ErrorCode);
 public sealed class WorkspaceAccessProblemDetails : Microsoft.AspNetCore.Mvc.ProblemDetails
@@ -54,18 +61,23 @@ public static class WorkspaceAccessEndpoints
                 await store.UpdateDisplayNameAsync(member.Issuer, member.Subject, displayName, token);
             return Results.Ok(new WorkspaceAccessResponse(member.Id, member.Role.ToString(), member.Revision,
                 new(member.Role != WorkspaceRole.Viewer, access.IsAdministrator, access.IsAdministrator,
-                    member.Role == WorkspaceRole.Owner), new(policy.IncludeUnreleased, policy.Revision)));
+                    member.Role == WorkspaceRole.Owner), WorkspaceViewerPolicyResponse.From(policy)));
         }).RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceAccessResponse>();
         management.MapGet("/members", async (IAccessGrantStore store, CancellationToken token) =>
             Results.Ok(new WorkspaceMembersResponse([.. (await store.ListAsync(token)).Select(WorkspaceMemberResponse.From)])))
             .RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceMembersResponse>();
         management.MapGet("/viewer-policy", (WorkspaceAccessContext access) => Results.Ok(
-            new WorkspaceViewerPolicyResponse(access.ViewerPolicy!.IncludeUnreleased, access.ViewerPolicy.Revision)))
+            WorkspaceViewerPolicyResponse.From(access.ViewerPolicy!)))
             .RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceViewerPolicyResponse>();
         management.MapPut("/viewer-policy", (WorkspaceViewerPolicyRequest request, HttpContext http,
-            IAccessGrantStore store, LiveChangeNotifier changes) => ChangeAsync(
-                new(request.OperationId, ActorIssuer(http), ActorSubject(http), Guid.Empty, request.ExpectedRevision,
-                    AccessChangeKind.ViewerPolicy, IncludeUnreleased: request.IncludeUnreleased), store, changes, http.RequestAborted))
+            IAccessGrantStore store, LiveChangeNotifier changes) =>
+        {
+            if (request.IncludeUnreleased is null && request.AllowViewerJpegDownloadsAndSharing is null)
+                return Task.FromResult<IResult>(Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Provide a Viewer policy field to update."] }));
+            return ChangeAsync(new(request.OperationId, ActorIssuer(http), ActorSubject(http), Guid.Empty, request.ExpectedRevision,
+                AccessChangeKind.ViewerPolicy, IncludeUnreleased: request.IncludeUnreleased,
+                AllowViewerJpegDownloadsAndSharing: request.AllowViewerJpegDownloadsAndSharing), store, changes, http.RequestAborted);
+        })
             .RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceAccessChangeResponse>().Produces<WorkspaceAccessProblemDetails>(409, MediaTypeNames.Application.ProblemJson).Produces<WorkspaceAccessProblemDetails>(403, MediaTypeNames.Application.ProblemJson).Produces<WorkspaceAccessProblemDetails>(404, MediaTypeNames.Application.ProblemJson).ProducesValidationProblem();
         management.MapPost("/members/{id:guid}/role", (Guid id, WorkspaceMemberRoleRequest request, HttpContext http,
             IAccessGrantStore store, LiveChangeNotifier changes) =>
@@ -104,7 +116,7 @@ public static class WorkspaceAccessEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Provide an operation ID and current revision."] });
         AccessChangeResult result = await store.ChangeAsync(command, cancellationToken);
         WorkspaceMemberResponse? member = result.Membership is null ? null : WorkspaceMemberResponse.From(result.Membership);
-        WorkspaceViewerPolicyResponse? policy = result.ViewerPolicy is null ? null : new(result.ViewerPolicy.IncludeUnreleased, result.ViewerPolicy.Revision);
+        WorkspaceViewerPolicyResponse? policy = result.ViewerPolicy is null ? null : WorkspaceViewerPolicyResponse.From(result.ViewerPolicy);
         if (result.Status == "applied")
         {
             if (!result.WasReplayed()) changes.RetentionChanged();

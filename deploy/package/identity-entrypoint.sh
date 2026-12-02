@@ -14,6 +14,10 @@ if [ -n "${KC_HOSTNAME_ADMIN:-}" ]; then
 fi
 case "${KC_HOSTNAME_BACKCHANNEL_DYNAMIC:-false}" in true|false) ;; *) echo 'KC_HOSTNAME_BACKCHANNEL_DYNAMIC must be true or false.' >&2; exit 1;; esac
 if [ "$1" = serve ]; then
+  case ",${KC_FEATURES:-}," in
+    *,resource-indicators,*|*,resource-indicators:v1,*) ;;
+    *) export KC_FEATURES="${KC_FEATURES:+$KC_FEATURES,}resource-indicators" ;;
+  esac
   KC_BOOTSTRAP_ADMIN_PASSWORD=$(cat /run/secrets/keycloak-admin-password)
   : "${KC_BOOTSTRAP_ADMIN_PASSWORD:?The identity bootstrap password file is empty}"
   : "${KC_BOOTSTRAP_ADMIN_USERNAME:?Set the Keycloak bootstrap account}"
@@ -34,12 +38,4 @@ SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET=$(cat /run/secrets/keycloak-enrollment-cli
 : "${SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET:?The enrollment client secret file is empty}"
 export SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET
 : "${SHUTTERSPOOL_APP_ORIGIN:?Set the public HTTPS application origin}"
-case "$SHUTTERSPOOL_APP_ORIGIN" in https://*) ;; *) echo 'The application origin must use HTTPS.' >&2; exit 1;; esac
-case "${SHUTTERSPOOL_APP_ORIGIN#https://}" in ''|*[!a-zA-Z0-9.:-]*) echo 'The application origin must be a bare HTTPS origin.' >&2; exit 1;; esac
 /bin/sh /opt/shutterspool/reconcile.sh >/dev/null 2>&1 || { echo 'Identity reconciliation failed; Server remains closed. Verify endpoint, account subject and secret custody.' >&2; exit 1; }
-client=$(/opt/keycloak/bin/kcadm.sh get clients -r shutterspool -q clientId=shutterspool-web --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-[ -n "$client" ] || exit 1
-/opt/keycloak/bin/kcadm.sh update "clients/$client" -r shutterspool \
-  -s "redirectUris=[\"$SHUTTERSPOOL_APP_ORIGIN/auth/callback\",\"$SHUTTERSPOOL_APP_ORIGIN/auth/signout\"]" \
-  -s "webOrigins=[\"$SHUTTERSPOOL_APP_ORIGIN\"]" \
-  -s "attributes.\"post.logout.redirect.uris\"=$SHUTTERSPOOL_APP_ORIGIN/auth/signout" >/dev/null 2>&1 || { echo 'Identity redirect reconciliation failed.' >&2; exit 1; }

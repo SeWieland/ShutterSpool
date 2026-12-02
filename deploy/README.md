@@ -182,6 +182,30 @@ Do not infer another provider's compatibility from the Keycloak configuration; v
 Sign-out clears the local browser session and attempts the provider's end-session flow. A provider session may survive when that flow is unavailable or fails; logout does not revoke already issued access tokens by itself.
 When bundled Keycloak uses external PostgreSQL, configure `KC_DB_URL_HOST`, `KC_DB_URL_DATABASE` and `KC_DB_USERNAME` in `config/identity.env`, and supply its database password secret.
 
+### Android sign-in with bundled Keycloak
+
+Use these settings to prepare a test instance for the Android development build. Live sign-in requires a verified Android association for the installed build.
+
+1. Make the application and public Keycloak realm reachable from the phone over trusted HTTPS. Set `ShutterSpool:Security:Authority` to the exact public realm issuer without a trailing slash.
+2. In `config/appsettings.json`, set `ShutterSpool:Security:MobileOrigin` to the same canonical HTTPS origin as `SHUTTERSPOOL_APP_ORIGIN` in `config/identity.env`, for example `https://photos.example.invalid:8443`. Use lowercase DNS, retain a non-default port and omit a path or trailing slash. Keep the web API audience distinct from the mobile origin.
+3. After the identity reconciler and Server start, check that the application's `/auth/config` returns `mobile.clientId` alongside the web fields. Leave `MobileOrigin` absent for browser-only or external OIDC installations.
+
+The bundled configuration enables Resource Indicators and provisions the public `shutterspool-mobile` client with PKCE S256.
+The signed access token must carry the selected origin as its sole audience, including after refresh. Recheck that profile when upgrading Keycloak.
+
+Mobile-enabled installations use the exact callback `https://mobile-auth.shutterspool.com/oauth/callback`.
+The ShutterSpool domain operator serves two static HTTPS responses on that host.
+
+| Request path | Response |
+| --- | --- |
+| `/.well-known/assetlinks.json` | HTTP 200 with `Content-Type: application/json` and no redirect. Complete the [Android association template](config/assetlinks.json.example) with the SHA-256 fingerprint of the installed app's signing certificate. Play builds use the Play app-signing certificate. |
+| `/oauth/callback` | HTTP 200 with `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Serve the [retry page](config/mobile-callback.html.example) as fixed bytes for every query. |
+
+Exclude callback arguments from access and error logs, tracing, analytics, CDN records and upstream redirects at every hop. Keep the retry page free of third-party resources and scripts.
+Verify both the app identifier and signer before publishing the association. Qualify browser return on the signed build after the callback is available.
+
+### OIDC networking
+
 Public HTTPS discovery is default. For a private Keycloak backchannel, keep `Authority` and each `OwnerIssuer` on the exact public realm issuer, set `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`, and configure:
 
 ```json

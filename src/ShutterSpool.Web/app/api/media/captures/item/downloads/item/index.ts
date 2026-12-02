@@ -11,7 +11,7 @@ import { type BaseRequestBuilder, type Guid, type Parsable, type ParsableFactory
  */
 export interface WithChoiceItemRequestBuilder extends BaseRequestBuilder<WithChoiceItemRequestBuilder> {
     /**
-     * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+     * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      * @throws {ProblemDetails} error when the service returns a 403 status code
@@ -24,7 +24,7 @@ export interface WithChoiceItemRequestBuilder extends BaseRequestBuilder<WithCho
      */
      get(requestConfiguration?: RequestConfiguration<WithChoiceItemRequestBuilderGetQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
-     * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+     * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @throws {ProblemDetails} error when the service returns a 403 status code
      * @throws {ProblemDetails} error when the service returns a 404 status code
@@ -36,26 +36,26 @@ export interface WithChoiceItemRequestBuilder extends BaseRequestBuilder<WithCho
      */
      head(requestConfiguration?: RequestConfiguration<WithChoiceItemRequestBuilderHeadQueryParameters> | undefined) : Promise<void>;
     /**
-     * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+     * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<WithChoiceItemRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
     /**
-     * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+     * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toHeadRequestInformation(requestConfiguration?: RequestConfiguration<WithChoiceItemRequestBuilderHeadQueryParameters> | undefined) : RequestInformation;
 }
 /**
- * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+ * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
  */
 export interface WithChoiceItemRequestBuilderGetQueryParameters {
     assetId?: Guid;
 }
 /**
- * Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
+ * Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.
  */
 export interface WithChoiceItemRequestBuilderHeadQueryParameters {
     assetId?: Guid;

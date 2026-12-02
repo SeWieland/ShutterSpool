@@ -15,9 +15,10 @@ The Compose ZIP carries the notices for its own assets, including the sign-in th
 
 Copyright 2018 The Manrope Project Authors.
 The unmodified Manrope font is distributed under the SIL Open Font License 1.1.
-The complete copyright and license accompany both the [web font](https://github.com/SeWieland/ShutterSpool/blob/main/src/ShutterSpool.Web/public/Manrope-OFL.txt)
-and the [sign-in theme font](https://github.com/SeWieland/ShutterSpool/blob/main/src/ShutterSpool.AppHost/Themes/shutterspool/login/resources/fonts/Manrope-OFL.txt).
-In release artifacts these are `/app/wwwroot/Manrope-OFL.txt` in the Server image and `package/theme/login/resources/fonts/Manrope-OFL.txt` in the Compose ZIP.
+The complete copyright and license accompany the [web font](https://github.com/SeWieland/ShutterSpool/blob/main/src/ShutterSpool.Web/public/Manrope-OFL.txt),
+[sign-in theme font](https://github.com/SeWieland/ShutterSpool/blob/main/src/ShutterSpool.AppHost/Themes/shutterspool/login/resources/fonts/Manrope-OFL.txt)
+and [Android font](https://github.com/SeWieland/ShutterSpool/blob/main/src/ShutterSpool.Mobile/assets/Manrope-OFL.txt).
+The Server image includes `/app/wwwroot/Manrope-OFL.txt`, and the Compose ZIP includes `package/theme/login/resources/fonts/Manrope-OFL.txt`. Android source builds bundle their own license copy.
 See the [asset guide](https://github.com/SeWieland/ShutterSpool/blob/main/assets/workspace/README.md) for provenance.
 
 ## Lucide icons

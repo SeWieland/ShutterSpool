@@ -107,8 +107,9 @@ class ReleasePackageTests(unittest.TestCase):
                 files = set(bundle.namelist())
                 manifest = json.loads(bundle.read("release-manifest.json"))
                 self.assertEqual(files, set(manifest["files"]))
+                identity_entrypoint_path = "package/identity-entrypoint.sh"
                 required = {".env", ".env.example", COMPOSE_FILENAME, "profiles/all-camera-edges.yaml",
-                            "README.md", "package/edge-entrypoint.sh", "package/identity-entrypoint.sh",
+                            "README.md", "package/edge-entrypoint.sh", identity_entrypoint_path,
                             "package/postgres-init.sh", "package/workspace-databases.sql",
                             "package/realms/shutterspool-enrollment-client.json",
                             "config/appsettings.json", "config/appsettings.Production.json",
@@ -140,9 +141,19 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertCountEqual(enrollment["defaultClientScopes"], ["roles", "kc-admin-api"])
                 self.assertNotIn("secret", enrollment)
                 identity = bundle.read("components/keycloak.yaml").decode()
+                identity_entrypoint = bundle.read(identity_entrypoint_path).decode()
+                self.assertIn("resource-indicators", identity_entrypoint)
+                mobile = json.loads(bundle.read("package/realms/shutterspool-mobile-client.json"))
+                self.assertEqual(["https://mobile-auth.shutterspool.com/oauth/callback"], mobile["redirectUris"])
+                self.assertEqual("S256", mobile["attributes"]["pkce.code.challenge.method"])
+                self.assertTrue(mobile["publicClient"] and mobile["standardFlowEnabled"])
+                self.assertFalse(any(mobile[key] for key in ("implicitFlowEnabled", "directAccessGrantsEnabled", "serviceAccountsEnabled")))
+                association = json.loads(bundle.read("config/assetlinks.json.example"))
+                self.assertEqual("com.shutterspool.mobile", association[0]["target"]["package_name"])
+                self.assertIn("no-referrer", bundle.read("config/mobile-callback.html.example").decode())
                 self.assertIn("file: ./secrets/keycloak-enrollment-client-secret", identity)
                 self.assertIn("administrator-password, keycloak-enrollment-client-secret]", identity)
-                self.assertIn("/run/secrets/keycloak-enrollment-client-secret", bundle.read("package/identity-entrypoint.sh").decode())
+                self.assertIn("/run/secrets/keycloak-enrollment-client-secret", identity_entrypoint)
                 settings = json.loads(bundle.read("config/appsettings.Production.json"))
                 self.assertIn("REPLACE_WITH", settings["ShutterSpool"]["KeycloakEnrollment"]["ClientSecret"])
                 self.assertEqual(

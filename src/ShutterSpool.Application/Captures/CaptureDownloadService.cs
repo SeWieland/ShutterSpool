@@ -1,6 +1,5 @@
 using ShutterSpool.Application.Security;
 using ShutterSpool.Application.Spool;
-using ShutterSpool.Domain.Security;
 
 namespace ShutterSpool.Application.Captures;
 
@@ -10,7 +9,7 @@ public sealed record DownloadFile(DownloadSource Source, Stream Content, long Le
 public interface IDownloadSourceResolver
 {
     // A null assetId selects the Active Capture's current primary JPEG.
-    Task<DownloadSource?> ResolveAsync(Guid captureId, Guid? assetId, CancellationToken token);
+    Task<DownloadSource?> ResolveAsync(Guid captureId, Guid? assetId, WorkspaceAccessContext access, CancellationToken token);
 }
 
 public interface IDownloadJpegGenerator
@@ -31,13 +30,13 @@ public sealed class CaptureDownloadService(IDownloadSourceResolver sources, ICom
 {
     public async Task<DownloadSource> DescribeAsync(Guid captureId, Guid? assetId, CancellationToken token)
     {
-        await AuthorizeAsync(assetId, token);
-        return await sources.ResolveAsync(captureId, assetId, token) ?? throw new FileNotFoundException();
+        WorkspaceAccessContext current = await AuthorizeAsync(assetId, token);
+        return await sources.ResolveAsync(captureId, assetId, current, token) ?? throw new FileNotFoundException();
     }
 
     public async Task<DownloadFile> OpenAsync(Guid captureId, Guid? assetId, CancellationToken token)
     {
-        DownloadSource source = await sources.ResolveAsync(captureId, assetId, token) ?? throw new FileNotFoundException();
+        DownloadSource source = await sources.ResolveAsync(captureId, assetId, access, token) ?? throw new FileNotFoundException();
         Stream original = await originals.OpenReadAsync(source.AssetId, source.SpoolKey, token);
         try
         {
@@ -53,15 +52,20 @@ public sealed class CaptureDownloadService(IDownloadSourceResolver sources, ICom
         }
     }
 
-    private async Task AuthorizeAsync(Guid? assetId, CancellationToken token)
+    private async Task<WorkspaceAccessContext> AuthorizeAsync(Guid? assetId, CancellationToken token)
     {
         WorkspaceMembership prior = access.Membership ?? throw new DownloadAccessException("membership-revoked");
-        WorkspaceMembership? current;
-        try { current = await grants.GetAsync(prior.Issuer, prior.Subject, token); }
+        var current = new WorkspaceAccessContext();
+        try
+        {
+            current.Membership = await grants.GetAsync(prior.Issuer, prior.Subject, token);
+            if (current.Membership?.IsActive == true && current.IsViewer && assetId is null)
+                current.ViewerPolicy = await grants.GetViewerPolicyAsync(token);
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { throw new DownloadAccessException("authorization-unavailable"); }
-        if (current?.IsActive != true) throw new DownloadAccessException("membership-revoked");
-        if (!(WorkspaceAccessPolicy.CanAdminister(current.Role) || assetId is null && current.Role == WorkspaceRole.Curator))
-            throw new DownloadAccessException("permission-denied");
+        if (current.Membership?.IsActive != true) throw new DownloadAccessException("membership-revoked");
+        if (!current.CanDownload(assetId)) throw new DownloadAccessException("permission-denied");
+        return current;
     }
 }

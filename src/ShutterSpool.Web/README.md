@@ -42,7 +42,7 @@ One header contains the brand, permitted desktop workflow tabs and separate Sett
 Settings and workflow navigation appear only after workspace access is confirmed.
 Settings opens Workspace for personal width, motion and advanced preview-quality preferences; Storage holds shared policy and capacity.
 Profile shows the signed-in identity, workspace membership and role, workspace switching when several are available, received Invitations, About & licenses and Sign out.
-Owners and Administrators also have Settings → Members for membership, Viewer visibility and invitations by email with a non-Owner role; all members can leave through Settings → Workspace → Workspace membership, subject to the last-Owner safeguard.
+Owners and Administrators also have Settings → Members for membership, Viewer policy and invitations by email with a non-Owner role. The [Viewer JPEG setting](../../docs/workspaces.md#allow-viewer-jpeg-downloads-and-sharing) controls access from the Android companion. All members can leave through Settings → Workspace → Workspace membership, subject to the last-Owner safeguard.
 The [workspace guide](../../docs/workspaces.md) explains the fixed roles and access-change boundary.
 Gallery has a separate recoverable Trash view; its **Storage settings** action opens Storage directly.
 The [retention guide](../../docs/retention.md) explains Favorites, recovery windows and paused work after Restore.

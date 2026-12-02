@@ -1,0 +1,72 @@
+# Android companion
+
+The source build targets Android 12 (API 31) and later. Current development checks use an Android emulator.
+A Play tester release and signed-device qualification are pending.
+
+## Build and check
+
+Use Flutter stable 3.50.1 with its bundled Dart SDK and the Android toolchain. Check your SDK, JDK and Android licenses with `flutter doctor -v`.
+Start an Android emulator before running the app.
+Run these commands from this directory:
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter devices
+flutter run -d <android-device-id>
+```
+
+`flutter build apk --debug` builds an APK signed with your local debug certificate. Signed tester builds require separate release signing.
+Keep signing keys, credentials and generated build output outside Git.
+
+## Connect and sign in
+
+Enter your test instance's HTTPS address, including its non-default port if it uses one. The field starts at `https://demo.shutterspool.com`.
+Both the instance and its issuer must be reachable over trusted HTTPS, and the callback host must publish an Android association for `com.shutterspool.mobile` and the certificate that signed the installed APK.
+See the [bundled Keycloak and callback setup](../../deploy/README.md#android-sign-in-with-bundled-keycloak) or [AppHost setup](../ShutterSpool.AppHost/README.md#prepare-a-local-android-sign-in-test).
+
+Authentication uses the system browser, PKCE and protected operating-system session storage.
+The bundled identity profile uses RS256 and binds each bearer to one instance origin and the signed-in account.
+The API separately enforces workspace access and mobile token audience.
+If the app reports that mobile sign-in is unavailable, check the instance address or ask the operator whether the instance advertises `mobile.clientId` in `/auth/config`.
+If sign-in ends on the browser retry page, confirm the installed APK's association with the test operator before starting again.
+You can exercise the [synthetic emulator journeys](#verification-boundaries) before the live callback is ready.
+
+After sign-in, choose a workspace. If you have an invitation and no membership yet, select **Open Join workspace in browser**, then return to the app and select **Refresh workspaces**.
+For photograph export, follow the [Android Gallery instructions](../../docs/gallery.md#save-or-share-a-jpeg-on-android).
+
+## Verification boundaries
+
+Run the synthetic Viewer and Curator journeys on a connected Android emulator:
+
+```sh
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/companion_test.dart -d <android-device-id>
+```
+
+Screenshots are written to `build/screenshots`. The harness uses the production UI and API client
+with an in-memory transport, synthetic session and generated checkerboard media; it does not sign in.
+For a manual check of Android's actual folder picker and share sheet, run:
+
+```sh
+flutter run -t integration_test/native_export_probe.dart -d <android-device-id>
+```
+
+Open **Checkerboard.jpg** and save the same JPEG twice into a test folder. Compare the files with `jpegBytes` in the [synthetic fixture](integration_test/synthetic_workspace.dart) and confirm the first file stays intact.
+Cancel a third save and confirm the folder has no extra file. Open and dismiss the share sheet.
+Rerun the normal `lib/main.dart` build afterwards.
+
+Use JDK 17 or later to run the bounded native copy check without an emulator. It verifies byte equality and failure on write, flush and close errors.
+
+```sh
+javac --release 17 -d build/jpeg-copy-check android/app/src/main/java/com/shutterspool/mobile/JpegCopy.java test/native/JpegCopyCheck.java
+java -cp build/jpeg-copy-check com.shutterspool.mobile.JpegCopyCheck
+```
+
+Unit and widget tests use controlled responses and synthetic media.
+Emulator journeys can exercise app interactions and Android file handoff without the public callback service.
+Live OIDC, signed App Links, the API 31 floor, physical-phone performance and third-party recipients require separate qualification.
+Use the tester signing identity and a mobile-enabled instance when qualifying live browser return.
+
+The shared [product context](PRODUCT.md) defines the Android presentation conventions.
+The [source map](../README.md) describes the Server and persistence owners.

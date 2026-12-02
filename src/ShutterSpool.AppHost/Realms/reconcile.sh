@@ -3,6 +3,11 @@ set -eu
 
 /bin/sh /opt/shutterspool/select-login-theme.sh --check
 
+if [ -n "${SHUTTERSPOOL_APP_ORIGIN:-}" ]; then
+  case "$SHUTTERSPOOL_APP_ORIGIN" in https://*) ;; *) echo 'The application origin must use HTTPS.' >&2; exit 1;; esac
+  case "${SHUTTERSPOOL_APP_ORIGIN#https://}" in ''|*[!][a-zA-Z0-9.:-]*) echo 'The application origin must be a bare HTTPS origin.' >&2; exit 1;; esac
+fi
+
 if ! printf '%s\n' "$SHUTTERSPOOL_ADMIN_SUBJECT" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'; then
   printf '%s\n' 'ShutterSpool administrator subject must be a UUID.' >&2
   exit 1
@@ -56,10 +61,11 @@ mapper_id() {
 }
 
 reconcile_mapper() {
-  local client_uuid="$1" mapper_name="$2" config_file="$3" id
+  local client_uuid="$1" mapper_name="$2" id
+  shift 2
   id=$(mapper_id "$client_uuid" "$mapper_name")
   [ -z "$id" ] || /opt/keycloak/bin/kcadm.sh delete "clients/$client_uuid/protocol-mappers/models/$id" -r shutterspool
-  /opt/keycloak/bin/kcadm.sh create "clients/$client_uuid/protocol-mappers/models" -r shutterspool -f "/opt/shutterspool/$config_file"
+  /opt/keycloak/bin/kcadm.sh create "clients/$client_uuid/protocol-mappers/models" -r shutterspool "$@"
 }
 
 reconcile_client shutterspool-server shutterspool-server-client.json >/dev/null
@@ -85,8 +91,19 @@ if [ -n "${SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET:-}" ]; then
   /opt/keycloak/bin/kcadm.sh add-roles -r shutterspool --uusername service-account-shutterspool-enrollment --cclientid realm-management --rolename manage-users
 fi
 web_client=$(reconcile_client shutterspool-web shutterspool-web-client.json)
-reconcile_mapper "$web_client" shutterspool-server-audience shutterspool-server-audience-mapper.json
-reconcile_mapper "$web_client" shutterspool-email-verified shutterspool-email-verified-mapper.json
+reconcile_mapper "$web_client" shutterspool-server-audience -f /opt/shutterspool/shutterspool-server-audience-mapper.json
+reconcile_mapper "$web_client" shutterspool-email-verified -f /opt/shutterspool/shutterspool-email-verified-mapper.json
+
+if [ -n "${SHUTTERSPOOL_APP_ORIGIN:-}" ]; then
+  /opt/keycloak/bin/kcadm.sh update "clients/$web_client" -r shutterspool \
+    -s "redirectUris=[\"$SHUTTERSPOOL_APP_ORIGIN/auth/callback\",\"$SHUTTERSPOOL_APP_ORIGIN/auth/signout\"]" \
+    -s "webOrigins=[\"$SHUTTERSPOOL_APP_ORIGIN\"]" \
+    -s "attributes.\"post.logout.redirect.uris\"=$SHUTTERSPOOL_APP_ORIGIN/auth/signout"
+  mobile_client=$(reconcile_client shutterspool-mobile shutterspool-mobile-client.json)
+  reconcile_mapper "$mobile_client" shutterspool-mobile-resource \
+    -s name=shutterspool-mobile-resource -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper \
+    -s "config={\"included.custom.audience\":\"$SHUTTERSPOOL_APP_ORIGIN\",\"access.token.claim\":\"true\",\"id.token.claim\":\"false\"}"
+fi
 
 administrator_id() {
   /opt/keycloak/bin/kcadm.sh get users -r shutterspool -q username="$SHUTTERSPOOL_ADMIN_USERNAME" -q exact=true --fields id | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
