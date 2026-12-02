@@ -23,8 +23,8 @@ internal static class CaptureDownloadEndpoint
         foreach (var method in new[] { HttpMethods.Get, HttpMethods.Head })
         {
             var builder = endpoints.MapMethods(route, [method], DownloadAsync)
-                .RequireAuthorization(WorkspacePolicies.Curate)
-                .WithDescription($"Choose {Asset} (requires assetId), {OriginalJpeg}, {DefaultJpeg} or {HqJpeg}. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.")
+                .RequireAuthorization(WorkspacePolicies.Member)
+                .WithDescription($"Owners and Administrators may choose {Asset} with an assetId. They and Curators may choose {OriginalJpeg}, {DefaultJpeg} or {HqJpeg}. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.")
                 .ProducesProblem(403).ProducesProblem(404).ProducesProblem(413).ProducesProblem(422)
                 .ProducesProblem(429).ProducesProblem(503).ProducesProblem(504);
             if (method == HttpMethods.Head) builder.Produces(200);
@@ -52,7 +52,7 @@ internal static class CaptureDownloadEndpoint
             _ => null,
         };
         if (dimension is not int maximumDimension) return Failure(http, 404);
-        if (assetId.HasValue && !access.IsAdministrator) return Failure(http, 403, "permission-denied");
+        if (!access.CanDownload(assetId)) return Failure(http, 403, "permission-denied");
         Guid workspaceId = workspace.Required.Id;
         if (!slots.TryEnter(workspaceId)) return Failure(http, 429);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);

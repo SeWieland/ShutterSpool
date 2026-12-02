@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Npgsql;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Server.Api.Workspaces;
@@ -7,6 +6,7 @@ using System.Net;
 using ShutterSpool.Application.Preview;
 using ShutterSpool.Application.Sources;
 using ShutterSpool.Infrastructure.Composition;
+using ShutterSpool.Server.Api.Auth;
 using ShutterSpool.Server.Api.CameraIngress;
 using ShutterSpool.Server.Api.Captures;
 using ShutterSpool.Server.Api.Collections;
@@ -190,12 +190,7 @@ internal static class ServerComposition
         app.UseMiddleware<SecurityAuditMiddleware>();
         app.UseAuthorization();
 
-        app.MapGet("/auth/config", (IOptions<SecurityOptions> options) => Results.Ok(new
-        {
-            authority = options.Value.Authority,
-            clientId = options.Value.ClientId,
-            audience = options.Value.Audience,
-        }));
+        app.MapAuthConfig();
 
         app.MapWorkspaceEndpoints();
         var management = app.MapManagementGroup();

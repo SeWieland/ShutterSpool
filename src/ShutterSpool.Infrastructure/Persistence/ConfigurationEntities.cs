@@ -124,6 +124,7 @@ internal sealed class WorkspaceViewerPolicyEntity
 {
     public int Id { get; set; } = 1;
     public bool IncludeUnreleased { get; set; }
+    public bool AllowViewerJpegDownloadsAndSharing { get; set; }
     public long Revision { get; set; }
 }
 
@@ -269,6 +270,7 @@ internal sealed partial class ShutterSpoolDbContext
         {
             entity.ToTable("workspace_viewer_policy");
             entity.HasKey(item => item.Id);
+            entity.Property(item => item.AllowViewerJpegDownloadsAndSharing).HasDefaultValue(false);
             entity.HasData(new WorkspaceViewerPolicyEntity());
         });
         modelBuilder.Entity<WorkspaceAccessOperationEntity>(entity =>

@@ -48,6 +48,7 @@ var keycloak = builder.AddContainer("keycloak", keycloakPin.Image, keycloakPin.T
     .WithImageSHA256(keycloakPin.Sha256)
     .WithHttpEndpoint(port: identityPort, targetPort: 8080)
     .WithArgs("start", "--import-realm", "--http-enabled=true", "--hostname-strict=false")
+    .WithEnvironment("KC_FEATURES", "resource-indicators")
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", keycloakAdministrator)
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", keycloakAdministratorPassword)
     .WithEnvironment("KC_DB", "postgres")
@@ -74,6 +75,17 @@ var keycloakReconciler = builder.AddContainer("keycloak-reconciler", keycloakPin
     .WithBindMount("./Themes/shutterspool", "/opt/keycloak/themes/shutterspool", isReadOnly: true)
     .WaitFor(keycloak);
 var keycloakAuthority = ReferenceExpression.Create($"{keycloak.GetEndpoint("http").Property(EndpointProperty.Url)}/realms/shutterspool");
+string? mobileOrigin = builder.ExecutionContext.IsPublishMode ? null : builder.Configuration["ShutterSpool:Security:MobileOrigin"];
+if (mobileOrigin is not null)
+{
+    string? identityOrigin = builder.Configuration["ShutterSpool:Development:IdentityOrigin"];
+    if (!Uri.TryCreate(identityOrigin, UriKind.Absolute, out Uri? identity) || identity.Scheme != Uri.UriSchemeHttps
+        || identityOrigin != identity.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped))
+        throw new InvalidOperationException("Set Development:IdentityOrigin to the public HTTPS identity origin for mobile sign-in.");
+    keycloak.WithEnvironment("KC_HOSTNAME", identityOrigin);
+    keycloakAuthority = ReferenceExpression.Create($"{identityOrigin}/realms/shutterspool");
+    keycloakReconciler.WithEnvironment("SHUTTERSPOOL_APP_ORIGIN", mobileOrigin);
+}
 var imaginaryPin = imagePins["imaginary"];
 var imaginary = builder.AddContainer("imaginary", imaginaryPin.Image, imaginaryPin.Tag)
     .WithImageSHA256(imaginaryPin.Sha256)
@@ -116,6 +128,8 @@ var server = builder.AddDotnetProject("server", ServerProject, options => option
     .WithEnvironment("ShutterSpool__Preview__PrewarmMode", previewPrewarmMode);
 if (!builder.ExecutionContext.IsPublishMode)
 {
+    if (mobileOrigin is not null)
+        server.WithEnvironment("ShutterSpool__Security__MobileOrigin", mobileOrigin);
     string storageRoot = Path.GetFullPath(Path.Combine(
         builder.Configuration["ShutterSpool:Development:RootPath"] ?? "../../.data/workspaces-dev", "studio"));
     Directory.CreateDirectory(storageRoot);

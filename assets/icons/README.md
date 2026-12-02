@@ -25,7 +25,8 @@ They replace the older traced outlines for small contexts; the approved full-col
 The web favicon uses the blue outline on the supplied deep navy, and the SPA copies it to `/favicon.svg`.
 The obsolete cyan raster outline and contact sheet have been removed; the native SVGs are the current outline sources.
 
-These are source assets. This repository has no native mobile or desktop application project; the platform variants are artwork resources, not app availability claims.
+The [Android companion](../../src/ShutterSpool.Mobile/README.md) uses the Android launcher assets.
+Other platform variants remain artwork resources, not app availability claims.
 
 ## Origin and license
 

@@ -73,6 +73,7 @@ async function members() {
         wrapper, row,
         role: (id: string) => row(id).get<HTMLSelectElement>('select'),
         visibility: () => wrapper.get<HTMLSelectElement>('.member-policy select'),
+        jpegSharing: () => wrapper.get<HTMLButtonElement>('button[role="switch"]'),
         act: async (label: string, scope: SearchScope = wrapper) => {
             await button(scope, label).trigger('click');
             await flushPromises();
@@ -159,6 +160,71 @@ test('saving one membership or Viewer policy preserves the other unsaved choices
         [true, 4], [false, 5],
     ]);
     assert.match(view.wrapper.get('.notice[role="status"]').text(), /Viewer visibility saved/);
+});
+
+test('Viewer JPEG sharing defaults off and saves independently of Viewer visibility', async () => {
+    let policy: { includeUnreleased: boolean; allowViewerJpegDownloadsAndSharing?: boolean; revision: number } = { includeUnreleased: false, revision: 4 };
+    management.viewerPolicy.get.mockImplementation(async () => ({ ...policy }));
+    management.viewerPolicy.put.mockImplementation(async ({ expectedRevision, operationId, ...patch }) => {
+        assert.equal(expectedRevision, policy.revision);
+        assert.ok(operationId);
+        policy = { ...policy, ...patch, revision: policy.revision + 1 };
+        return { status: 'applied', viewerPolicy: { ...policy } };
+    });
+    const view = await members();
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'false');
+    assert.equal(view.jpegSharing().text(), 'Allow Viewer JPEG downloads and sharing');
+    const description = view.jpegSharing().attributes('aria-describedby');
+    assert.ok(description);
+    assert.match(view.wrapper.get(`#${description}`).text(), /Original JPEG.*embedded camera or location metadata/);
+
+    await view.visibility().setValue('true');
+    await view.jpegSharing().trigger('click');
+    await flushPromises();
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'true');
+    assert.equal(view.visibility().element.value, 'true');
+    assert.equal(policy.includeUnreleased, false);
+
+    await view.act('Save Viewer visibility');
+    const patches = management.viewerPolicy.put.mock.calls.map(([{ operationId, ...patch }]) => patch);
+    assert.deepEqual(patches, [
+        { expectedRevision: 4, allowViewerJpegDownloadsAndSharing: true },
+        { expectedRevision: 5, includeUnreleased: true },
+    ]);
+    assert.equal(policy.includeUnreleased, true);
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'true');
+});
+
+test('Viewer JPEG sharing waits for current policy on conflict and uses a new command for the next change', async () => {
+    const currentPolicy = Promise.withResolvers<{ includeUnreleased: boolean; allowViewerJpegDownloadsAndSharing: boolean; revision: number }>();
+    management.viewerPolicy.put.mockRejectedValueOnce({ status: 409, errorCode: 'membership-conflict' });
+    const view = await members();
+    management.viewerPolicy.get.mockReturnValueOnce(currentPolicy.promise);
+
+    await view.jpegSharing().trigger('click');
+    await flushPromises();
+    assert.equal(view.jpegSharing().attributes('aria-disabled'), 'true');
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'false');
+    assert.match(view.wrapper.text(), /changed elsewhere.*before trying again/);
+    await view.jpegSharing().trigger('click');
+    currentPolicy.resolve({ includeUnreleased: true, allowViewerJpegDownloadsAndSharing: true, revision: 5 });
+    await flushPromises();
+    assert.equal(view.visibility().element.value, 'true');
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'true');
+    assert.equal(view.jpegSharing().attributes('aria-disabled'), 'false');
+    assert.equal(management.viewerPolicy.put.mock.calls.length, 1);
+
+    management.viewerPolicy.get.mockResolvedValue({ includeUnreleased: true, allowViewerJpegDownloadsAndSharing: false, revision: 6 });
+    management.viewerPolicy.put.mockResolvedValue({ status: 'applied' });
+    await view.jpegSharing().trigger('click');
+    await flushPromises();
+    const [rejected, applied] = management.viewerPolicy.put.mock.calls.map(([body]) => body);
+    assert.equal(rejected.expectedRevision, 4);
+    assert.equal(applied.expectedRevision, 5);
+    assert.equal(applied.allowViewerJpegDownloadsAndSharing, false);
+    assert.notEqual(applied.operationId, rejected.operationId);
+    assert.equal(view.jpegSharing().attributes('aria-checked'), 'false');
+    assert.equal(view.visibility().element.value, 'true');
 });
 
 test('membership reads keep edits made during a delayed read and explain drafts invalidated by changed authority', async () => {

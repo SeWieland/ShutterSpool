@@ -1,0 +1,168 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shutterspool_mobile/data/api.dart';
+
+void main() {
+  test(
+    'private requests bind bearer and workspace and never follow redirects',
+    () async {
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (uri) async => 'synthetic',
+        client: MockClient((request) async {
+          expect(request.followRedirects, isFalse);
+          expect(request.headers['authorization'], 'Bearer synthetic');
+          expect(request.headers['X-ShutterSpool-Workspace'], 'workspace-a');
+          return http.Response(
+            '',
+            302,
+            headers: {'location': 'https://other.example'},
+          );
+        }),
+      );
+      await expectLater(
+        api.json('GET', '/management/access', workspace: 'workspace-a'),
+        throwsA(isA<ApiFailure>()),
+      );
+    },
+  );
+  test('a stale response cannot populate a new context', () async {
+    final api = CompanionApi(
+      Uri.parse('https://photos.example'),
+      (uri) async => 'synthetic',
+      client: MockClient((request) async {
+        return http.Response(
+          jsonEncode({'items': [], 'incomplete': true}),
+          200,
+        );
+      }),
+    );
+    final result = await api.json('GET', '/workspaces');
+    expect(result['incomplete'], true);
+    api.close();
+    await expectLater(
+      api.json('GET', '/workspaces'),
+      throwsA(isA<ApiFailure>()),
+    );
+  });
+
+  test(
+    'closing the client while its bearer is pending never sends a late request',
+    () async {
+      final bearer = Completer<String>();
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (_) => bearer.future,
+        client: MockClient(
+          (_) async => throw StateError('A closed client sent a request'),
+        ),
+      );
+      final failure = expectLater(
+        api.json('GET', '/management/access'),
+        throwsA(isA<ApiFailure>()),
+      );
+      api.close();
+      bearer.complete('synthetic');
+      await failure;
+    },
+  );
+
+  test(
+    'an authorization failure keeps its status even with a non-JSON body',
+    () async {
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (_) async => 'synthetic',
+        client: MockClient(
+          (_) async => http.Response('<html>denied</html>', 403),
+        ),
+      );
+      addTearDown(api.close);
+      await expectLater(
+        api.json('GET', '/management/access'),
+        throwsA(
+          isA<ApiFailure>().having((error) => error.status, 'status', 403),
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'a slowly dripping body reaches the total request deadline and is cancelled',
+    (tester) async {
+      var cancelled = false;
+      var listened = false;
+      final body = StreamController<List<int>>.broadcast(
+        onListen: () {
+          listened = true;
+        },
+        onCancel: () {
+          cancelled = true;
+        },
+      );
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (_) async => 'synthetic',
+        client: MockClient.streaming(
+          (request, _) async => http.StreamedResponse(body.stream, 200),
+        ),
+      );
+      addTearDown(api.close);
+      Object? failure;
+      unawaited(
+        api
+            .json('GET', '/management/access')
+            .then<void>(
+              (_) {},
+              onError: (Object error) {
+                failure = error;
+              },
+            ),
+      );
+      await tester.pump(Duration.zero);
+      expect(listened, isTrue);
+      for (var i = 0; i < 4; i++) {
+        body.add([32]);
+        await tester.pump(const Duration(seconds: 4));
+      }
+      expect(cancelled, isTrue);
+      expect(failure, isA<ApiFailure>());
+      unawaited(body.close());
+    },
+  );
+
+  test(
+    'a preview placeholder preserves the Server pending and missing states',
+    () async {
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (_) async => 'synthetic',
+        client: MockClient(
+          (request) async => request.url.path.contains('/pending/')
+              ? http.Response(
+                  '<svg/>',
+                  200,
+                  headers: {
+                    'content-type': 'image/svg+xml',
+                    'x-preview-state': 'pending',
+                  },
+                )
+              : http.Response('{}', 404),
+        ),
+      );
+      addTearDown(api.close);
+      expect(await api.preview('pending', 'workspace'), (
+        state: 'pending',
+        bytes: null,
+      ));
+      expect(await api.preview('missing', 'workspace'), (
+        state: 'missing',
+        bytes: null,
+      ));
+    },
+  );
+}

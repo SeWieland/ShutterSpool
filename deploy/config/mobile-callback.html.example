@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Return to ShutterSpool</title>
+</head>
+<body>
+  <main>
+    <h1>Return to ShutterSpool</h1>
+    <p>Open the ShutterSpool app and start sign-in again.</p>
+  </main>
+</body>
+</html>

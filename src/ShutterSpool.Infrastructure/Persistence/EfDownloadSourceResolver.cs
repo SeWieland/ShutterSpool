@@ -4,9 +4,9 @@ using ShutterSpool.Application.Security;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
-internal sealed class EfDownloadSourceResolver(ShutterSpoolDbContext database, WorkspaceAccessContext access) : IDownloadSourceResolver
+internal sealed class EfDownloadSourceResolver(ShutterSpoolDbContext database) : IDownloadSourceResolver
 {
-    public Task<DownloadSource?> ResolveAsync(Guid captureId, Guid? assetId, CancellationToken token) =>
+    public Task<DownloadSource?> ResolveAsync(Guid captureId, Guid? assetId, WorkspaceAccessContext access, CancellationToken token) =>
         (from capture in WorkspaceCaptureVisibility.VisibleCaptures(database, access)
          join member in database.CaptureAssets on capture.Id equals member.CaptureId
          join asset in database.Assets on member.AssetId equals asset.Id

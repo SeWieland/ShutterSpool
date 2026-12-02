@@ -1,0 +1,17 @@
+{
+  "clientId": "shutterspool-mobile",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "redirectUris": ["https://mobile-auth.shutterspool.com/oauth/callback"],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "exclude.issuer.from.auth.response": "false",
+    "id.token.signed.response.alg": "RS256",
+    "access.token.signed.response.alg": "RS256"
+  }
+}

@@ -1,0 +1,614 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shutterspool_mobile/auth/auth_session.dart';
+import 'package:shutterspool_mobile/data/api.dart';
+import 'package:shutterspool_mobile/data/media_export.dart';
+import 'package:shutterspool_mobile/inbox/inbox_model.dart';
+import 'package:shutterspool_mobile/main.dart';
+
+final _origin = Uri.parse('https://photos.example');
+
+class _Session extends AuthSession {
+  _Session({this.signedIn = true});
+
+  bool signedIn;
+  String? requestedInstance;
+  final attempt = Completer<void>();
+
+  @override
+  Uri? get origin => signedIn ? _origin : null;
+
+  @override
+  String? get subject => signedIn ? 'synthetic-photographer' : null;
+
+  @override
+  Future<bool> restore() async => signedIn;
+
+  @override
+  Future<void> signIn(String instance) {
+    requestedInstance = instance;
+    return attempt.future;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signedIn = false;
+  }
+}
+
+class _Exporter extends MediaExport {
+  final transfers = <(String, String, String, bool)>[];
+  Uri? joined;
+  Completer<void>? handoffGate;
+  bool Function()? pendingScope;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> join(Uri origin) async {
+    joined = origin;
+  }
+
+  @override
+  Future<String> transfer(
+    CompanionApi api,
+    String workspace,
+    String capture,
+    String choice,
+    bool share,
+    bool Function() current,
+  ) async {
+    expect(current(), isTrue);
+    transfers.add((workspace, capture, choice, share));
+    pendingScope = current;
+    if (handoffGate case final gate?) await gate.future;
+    if (!current()) return 'Transfer cancelled.';
+    return share ? 'JPEG handed to the share sheet.' : 'JPEG saved.';
+  }
+}
+
+Json _photo(String id, String name, {bool jpeg = true}) => {
+  'id': id,
+  'displayName': name,
+  'assets': [
+    {'id': '$id-asset', 'isPrimary': true, 'variant': jpeg ? 'JPEG' : 'Raw'},
+  ],
+  'previewAssetId': jpeg ? '$id-asset' : null,
+  'curation': <String, dynamic>{
+    'revision': 1,
+    'rating': 0,
+    'tags': <String>[],
+    'held': false,
+    'policy': 'Delay',
+    'releaseDueAt': '2026-12-01T22:00:00Z',
+  },
+};
+
+class _Api extends CompanionApi {
+  _Api({this.curator = false, this.allowExport = false})
+    : super(
+        _origin,
+        (_) async => 'synthetic',
+        client: MockClient((request) async {
+          expect(request.url.path, startsWith('/media/previews/'));
+          return http.Response(
+            '',
+            200,
+            headers: {
+              'content-type': 'image/svg+xml',
+              'x-preview-state': 'pending',
+            },
+          );
+        }),
+      );
+
+  bool curator;
+  bool allowExport;
+  bool workspaceAccess = true;
+  bool incomplete = false;
+  bool conflictOnce = false;
+  List<Json> workspaces = [
+    {'id': 'studio', 'name': 'Studio', 'role': 'Viewer'},
+  ];
+  final photos = [
+    _photo('amber', 'Amber.jpg'),
+    _photo('silver', 'Silver.raw', jpeg: false),
+  ];
+  final commands = <(String, Json)>[];
+  Completer<Json>? pageGate;
+
+  Json _current(Json photo) => {
+    ...photo,
+    'curation': {...photo['curation'] as Json},
+  };
+
+  @override
+  Future<Json> json(
+    String method,
+    String path, {
+    String? workspace,
+    Map<String, String>? query,
+    Json? body,
+    Future<void>? abortTrigger,
+  }) async {
+    if (workspace != null && !workspaceAccess) throw const ApiFailure(403);
+    if (path == '/workspaces') {
+      return {'items': workspaces, 'incomplete': incomplete};
+    }
+    if (path == '/management/access') {
+      return {
+        'membershipId': 'photographer',
+        'revision': 1,
+        'role': curator ? 'Curator' : 'Viewer',
+        'capabilities': {'canCurate': curator},
+        'viewerPolicy': {
+          'allowViewerJpegDownloadsAndSharing': allowExport,
+          'includeUnreleased': false,
+          'revision': 1,
+        },
+      };
+    }
+    if (path == '/management/captures') {
+      if (pageGate case final gate?) return await gate.future;
+      return {'items': photos.map(_current).toList(), 'nextCursor': null};
+    }
+    if (path.startsWith('/management/captures/batch/')) {
+      commands.add((path.split('/').last, body!));
+      final operation = commands.last.$1;
+      return {
+        'items': [
+          for (final item in (body['items'] as List).cast<Json>())
+            _apply(operation, item),
+        ],
+      };
+    }
+    for (final photo in photos) {
+      if (path == '/management/captures/${photo['id']}') return _current(photo);
+    }
+    throw const ApiFailure(503);
+  }
+
+  Json _apply(String operation, Json item) {
+    final photo = photos.singleWhere((photo) => photo['id'] == item['id']);
+    final current = photo['curation'] as Json;
+    current['revision'] = (current['revision'] as int) + 1;
+    if (conflictOnce) {
+      conflictOnce = false;
+      current['rating'] = 1;
+      current['tags'] = ['Server tag'];
+      return {
+        'id': item['id'],
+        'status': 'conflict',
+        'current': {...current},
+      };
+    }
+    if (operation == 'curation') {
+      current['rating'] = item['rating'];
+      current['tags'] = item['tags'];
+    } else if (operation == 'hold') {
+      current['held'] = true;
+    } else if (operation == 'release') {
+      current['releasedAt'] = '2026-12-01T22:00:00Z';
+    }
+    return {
+      'id': item['id'],
+      'status': 'committed',
+      'current': {...current},
+    };
+  }
+}
+
+Future<void> _launch(WidgetTester tester, _Api api, _Exporter exporter) async {
+  await tester.pumpWidget(
+    MainApp(auth: _Session(), exporter: exporter, apiFactory: (_, _) => api),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _exit(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+void _lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
+  for (final state in states) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+}
+
+const _background = [
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+const _foreground = [
+  AppLifecycleState.hidden,
+  AppLifecycleState.inactive,
+  AppLifecycleState.resumed,
+];
+
+void main() {
+  testWidgets(
+    'sign-in sends the edited instance to the browser flow and cancellation returns to that instance',
+    (tester) async {
+      final auth = _Session(signedIn: false);
+      await tester.pumpWidget(MainApp(auth: auth, exporter: _Exporter()));
+      await tester.pumpAndSettle();
+      expect(find.text('Instance URL'), findsOneWidget);
+      expect(find.text('https://demo.shutterspool.com'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'https://photos.example');
+      await _tap(tester, find.text('Sign in with browser'));
+      expect(auth.requestedInstance, 'https://photos.example');
+      expect(find.text('Waiting for browser…'), findsOneWidget);
+      await _tap(tester, find.text('Cancel sign-in'));
+      auth.attempt.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('https://photos.example'), findsOneWidget);
+      expect(find.text('Sign-in cancelled.'), findsOneWidget);
+      expect(find.text('Sign in with browser'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'incomplete workspace discovery is retryable and confirmed empty membership opens the browser',
+    (tester) async {
+      final api = _Api()..incomplete = true;
+      final exporter = _Exporter();
+      await _launch(tester, api, exporter);
+      expect(find.text('Retry workspace discovery'), findsOneWidget);
+      expect(find.text('Studio'), findsNothing);
+      expect(find.text('Open Join workspace in browser'), findsNothing);
+      api
+        ..incomplete = false
+        ..workspaces = [];
+      await _tap(tester, find.text('Retry workspace discovery'));
+      await _tap(tester, find.text('Open Join workspace in browser'));
+      expect(exporter.joined, _origin);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'authorized Viewer selects Original JPEG and never sees curation or RAW-only actions',
+    (tester) async {
+      final api = _Api(allowExport: true);
+      final exporter = _Exporter();
+      await _launch(tester, api, exporter);
+      expect(find.text('Gallery'), findsOneWidget);
+      expect(find.text('Select'), findsNothing);
+      await _tap(tester, find.text('Amber.jpg'));
+      expect(find.text('Curation'), findsNothing);
+      await _tap(tester, find.text('Share JPEG'));
+      expect(
+        find.text('Includes any embedded camera or location metadata.'),
+        findsOneWidget,
+      );
+      expect(find.text('Default JPEG'), findsOneWidget);
+      expect(find.text('HQ JPEG'), findsOneWidget);
+      await _tap(tester, find.text('Original JPEG'));
+      expect(exporter.transfers, [('studio', 'amber', 'original-jpeg', true)]);
+      expect(find.text('JPEG handed to the share sheet.'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Silver.raw'));
+      expect(
+        find.text(
+          'JPEG export unavailable. This photograph has no primary JPEG.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Share JPEG'), findsNothing);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'Viewer export disappears when current policy is disabled and can never submit from a stale choice',
+    (tester) async {
+      final api = _Api(allowExport: true);
+      final exporter = _Exporter();
+      await _launch(tester, api, exporter);
+      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, find.text('Download JPEG'));
+      api.allowExport = false;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('JPEG export is unavailable for this photograph.'),
+        findsOneWidget,
+      );
+      expect(find.text('Original JPEG'), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      expect(find.text('Download JPEG'), findsNothing);
+      expect(exporter.transfers, isEmpty);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'foreground return withholds previously loaded photographs until authorization is refreshed',
+    (tester) async {
+      final api = _Api();
+      await _launch(tester, api, _Exporter());
+      expect(find.text('Amber.jpg'), findsOneWidget);
+      _lifecycle(tester, _background);
+      final gate = api.pageGate = Completer<Json>();
+      _lifecycle(tester, _foreground);
+      await tester.pump();
+      expect(find.text('Amber.jpg'), findsNothing);
+      expect(find.text('Checking workspace access…'), findsOneWidget);
+      gate.complete({'items': [], 'nextCursor': null});
+      await tester.pumpAndSettle();
+      expect(find.text('Amber.jpg'), findsNothing);
+      expect(find.text('No photographs yet.'), findsOneWidget);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'a pending export survives a picker pause but cannot reuse restored workspace access',
+    (tester) async {
+      final api = _Api(allowExport: true);
+      final exporter = _Exporter()..handoffGate = Completer<void>();
+      await _launch(tester, api, exporter);
+      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, find.text('Download JPEG'));
+      await _tap(tester, find.text('Default JPEG'));
+      expect(exporter.transfers, [('studio', 'amber', 'default-jpeg', false)]);
+      final current = exporter.pendingScope!;
+
+      _lifecycle(tester, _background);
+      expect(current(), isTrue);
+      _lifecycle(tester, _foreground);
+      await tester.pumpAndSettle();
+      expect(current(), isTrue);
+
+      api.workspaceAccess = false;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(current(), isFalse);
+
+      api.workspaceAccess = true;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Amber.jpg'));
+      expect(find.text('Download JPEG'), findsOneWidget);
+      expect(current(), isFalse);
+      exporter.handoffGate!.complete();
+      await tester.pumpAndSettle();
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'curator reviews a stale rating and tag before retrying and confirming release',
+    (tester) async {
+      final api = _Api(curator: true)..conflictOnce = true;
+      await _launch(tester, api, _Exporter());
+      await _tap(tester, find.text('Amber.jpg'));
+      final tag = find.byType(TextField);
+      await tester.ensureVisible(tag);
+      await tester.enterText(tag, 'Pending tag');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Release now'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.text('Add tag'));
+      await _tap(tester, find.byTooltip('Rate 3 stars'));
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Release now'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.text('Save edits'));
+      expect(
+        find.text('Current: Picked · 1 star · Server tag'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Pending: Picked · 3 stars · Pending tag'),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Retry pending edits'));
+      expect(api.commands.map((command) => command.$1), [
+        'curation',
+        'curation',
+      ]);
+      final retry = (api.commands.last.$2['items'] as List).single as Json;
+      expect(
+        [retry['expectedRevision'], retry['rating'], retry['tags']],
+        [
+          2,
+          3,
+          ['Pending tag'],
+        ],
+      );
+      await _tap(tester, find.text('Release now'));
+      expect(api.commands.length, 2);
+      expect(
+        find.text(
+          'This records the release for routing. Destination delivery is tracked separately.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Confirm release'));
+      expect(api.commands.last.$1, 'release');
+      expect(
+        find.text('No destination delivery confirmed yet.'),
+        findsOneWidget,
+      );
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'typed tag survives Back and authorized refresh, then clears on discard and access loss',
+    (tester) async {
+      final api = _Api(curator: true);
+      await _launch(tester, api, _Exporter());
+      await _tap(tester, find.text('Amber.jpg'));
+      final input = find.byType(TextField);
+      await tester.ensureVisible(input);
+      await tester.enterText(input, 'Unfinished tag');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Amber.jpg'));
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Unfinished tag',
+      );
+
+      _lifecycle(tester, _background);
+      final gate = api.pageGate = Completer<Json>();
+      _lifecycle(tester, _foreground);
+      await tester.pump();
+      expect(input, findsNothing);
+      api.pageGate = null;
+      gate.complete({'items': api.photos, 'nextCursor': null});
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Unfinished tag',
+      );
+      await _tap(tester, find.text('Discard pending edits'));
+      await _tap(tester, find.text('Discard edits'));
+      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+
+      await tester.ensureVisible(input);
+      await tester.enterText(input, 'Discard on revoke');
+      api.workspaceAccess = false;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(input, findsNothing);
+      api.workspaceAccess = true;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Amber.jpg'));
+      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'workflow conflict presents the authoritative state before restoring release policy',
+    (tester) async {
+      final api = _Api(curator: true)..conflictOnce = true;
+      (api.photos.first['curation'] as Json)['held'] = true;
+      await _launch(tester, api, _Exporter());
+      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, find.text('Restore release policy'));
+      expect(find.text('Current workflow: Held'), findsOneWidget);
+      expect(find.text('Retry restore'), findsOneWidget);
+      expect(api.commands.single.$1, 'restore');
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'paired detail keeps the full name and labels both source files',
+    (tester) async {
+      const fullName =
+          'Extraordinarily long photograph filename at the riverside.jpg';
+      final api = _Api();
+      api.photos[0] = _photo('amber', fullName)
+        ..['assets'] = [
+          {
+            'id': 'amber-asset',
+            'displayName': 'Riverside JPEG.jpg',
+            'variant': 'JPEG',
+            'isPrimary': true,
+          },
+          {
+            'id': 'amber-raw',
+            'displayName': 'Riverside Original.NEF',
+            'variant': 'RAW',
+            'isPrimary': true,
+          },
+        ];
+      await _launch(tester, api, _Exporter());
+      await _tap(tester, find.text(fullName));
+      expect(tester.widget<Text>(find.text(fullName)).maxLines, isNull);
+      expect(find.text('Riverside JPEG.jpg'), findsOneWidget);
+      expect(find.text('Riverside Original.NEF'), findsOneWidget);
+      expect(find.text('JPEG'), findsOneWidget);
+      expect(find.text('RAW'), findsOneWidget);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets(
+    'bulk edits preserve existing tags and write only the selected photographs before hold',
+    (tester) async {
+      final api = _Api(curator: true);
+      (api.photos.first['curation'] as Json)
+        ..['tags'] = ['Keep']
+        ..['rating'] = 2;
+      (api.photos[1]['curation'] as Json)['rating'] = 4;
+      api.photos.add(_photo('blue', 'Blue.jpg'));
+      await _launch(tester, api, _Exporter());
+      await _tap(tester, find.text('Select'));
+      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, find.text('Silver.raw'));
+      await _tap(tester, find.text('Curate selected (2)'));
+      expect(find.text('Mixed ratings'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Rate 4 stars'));
+      expect(find.text('Picked · 4 stars'), findsOneWidget);
+      final selectedStar = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Rate 4 stars',
+      );
+      expect(tester.widget<IconButton>(selectedStar).isSelected, isTrue);
+      final tag = find.byType(TextField);
+      await tester.ensureVisible(tag);
+      await tester.enterText(tag, 'Bulk');
+      await _tap(tester, find.text('Add tag'));
+      await _tap(tester, find.text('Save edits'));
+      final items = (api.commands.single.$2['items'] as List).cast<Json>();
+      expect(items.map((item) => [item['id'], item['rating'], item['tags']]), [
+        [
+          'amber',
+          4,
+          ['Keep', 'Bulk'],
+        ],
+        [
+          'silver',
+          4,
+          ['Bulk'],
+        ],
+      ]);
+      await _tap(tester, find.text('Hold'));
+      expect(api.commands.last.$1, 'hold');
+      final held = (api.commands.last.$2['items'] as List).cast<Json>();
+      expect(held.map((item) => [item['id'], item['expectedRevision']]), [
+        ['amber', 2],
+        ['silver', 2],
+      ]);
+      expect(find.text('Hold'), findsNothing);
+      expect(find.text('Restore release policy'), findsOneWidget);
+      await _exit(tester);
+    },
+  );
+}

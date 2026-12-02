@@ -38,7 +38,7 @@ Management HTTP DTOs are finite and endpoint-local. The management group caps re
 
 ## Workspace permissions and membership
 
-The [workspace guide](../../docs/workspaces.md) owns the fixed role matrix and Viewer visibility behavior; the [authorization guide](../../docs/architecture/authentication-and-authorization.md#protected-request-and-revocation) explains admission and revocation.
+The [workspace guide](../../docs/workspaces.md) owns the fixed role matrix and Viewer policy. The [authorization guide](../../docs/architecture/authentication-and-authorization.md#protected-request-and-revocation) explains admission and revocation.
 Requests check current membership and permission before execution. Already admitted ordinary work may finish after revocation; membership, Owner and Viewer-policy mutations recheck authority inside their atomic tenant transaction.
 
 | Endpoint | Purpose |
@@ -49,13 +49,13 @@ Requests check current membership and permission before execution. Already admit
 | `POST /management/members/{id}/promote-owner` | Separately confirmed Owner promotion by an Owner. |
 | `POST /management/members/{id}/remove` | Remove a membership under role and last-Owner safeguards. |
 | `POST /management/membership/leave` | Leave the caller's own membership under the last-Owner safeguard. |
-| `GET /management/viewer-policy` | Read the workspace's `includeUnreleased` policy as any active member. |
-| `PUT /management/viewer-policy` | Change the workspace's policy as Owner or Administrator. |
+| `GET /management/viewer-policy` | Read `includeUnreleased`, `allowViewerJpegDownloadsAndSharing` and the current policy `revision` as any active member. |
+| `PUT /management/viewer-policy` | Update one or both policy fields as Owner or Administrator. Omitted fields keep their current values. |
 
 Capabilities are `canCurate`, `canAdminister`, `canManageMembers` and `canManageOwners`; clients use these returned flags for control availability, while Server authorization remains authoritative.
 Each endpoint selects a named ASP.NET workspace policy; unclassified management endpoints deny access.
 Authenticated `GET /management/access` caches the caller's IdP display name for member lists. Names are optional, display-only and fall back to the subject; no directory lookup is performed.
-Access mutations carry `operationId` and `expectedRevision`. Promotion also requires `confirmed: true`; policy updates use the current policy revision.
+Access mutations carry `operationId` and `expectedRevision`. Promotion also requires `confirmed: true`. Policy updates use the current policy revision and require at least one editable field.
 The store commits the change, operation result and audit together. Reuse the same operation identity and inputs to reconcile an uncertain result; use current revisions for a new decision.
 Problem Details distinguish `last-owner` and `membership-conflict` (409), `permission-denied` (403) and `membership-not-found` (404).
 A forbidden action differs from revoked membership: it does not by itself require discarding a still-valid sign-in or workspace membership.
@@ -64,7 +64,7 @@ Owner login recovery uses [native identity-provider facilities](../../deploy/ope
 
 `GET /management/captures/{id}/delivery-summary` returns authorized safe outcomes: delivery `id`, `assetId`, `state` and `canRetry`, with at most 1,000 items and an explicit `truncated` flag.
 It exposes no provider paths or diagnostics. Raw decisions, delivery/attempt history and operational configuration require Owner or Administrator authority.
-Viewer scope applies before private media lists, detail, counts, tags, Collection projections and previews; filters cannot broaden it.
+Viewer scope applies before private media lists, detail, counts, tags, Collection projections, previews and primary JPEG export. Filters cannot broaden it.
 
 ## Workspace invitations
 
@@ -181,7 +181,9 @@ Set `ShutterSpool:Preview:GridWidth`, `GridHeight`, `DetailWidth`, and `DetailHe
 
 ## Private Capture downloads
 
-`GET /media/captures/{captureId}/downloads/{choice}` checks current workspace access and Active Capture availability for every file. `HEAD` checks the same selection and reports the authorized attachment name, plus the byte length for an original. GET opens the committed original under its shared lock. At admission, the Server rechecks permission and availability after waiting for generation capacity or the shared original lock. See the [Gallery guide](../../docs/gallery.md#download-photographs) for the file choices and roles.
+`GET /media/captures/{captureId}/downloads/{choice}` checks current workspace access and Active Capture availability for every file. `HEAD` checks the same selection and reports the authorized attachment name, plus the byte length for an original. GET opens the committed original under its shared lock. At admission, the Server rechecks permission and availability after waiting for generation capacity or the shared original lock.
+
+Owners, Administrators and Curators can request `default-jpeg`, `hq-jpeg` and `original-jpeg`. Viewers can request those choices for visible Captures when the [workspace setting](../../docs/workspaces.md#allow-viewer-jpeg-downloads-and-sharing) allows it. The `asset` choice requires an `assetId` and Owner or Administrator authority.
 
 Each Server replica allows one active download request per workspace and four total. A full slot returns `429` with `Retry-After`. A ten-minute deadline covers opening and sending, and disconnecting releases the slot. Default and HQ JPEGs share Imaginary admission, input and generation limits with previews. They are generated on demand, with a separate 32 MiB JPEG output cap.
 
@@ -205,7 +207,7 @@ a web-workspace restriction; the existing server's versioned current-curation po
 
 `GET /management/captures?limit=30&cursor=...` returns at most 100 authorized grouped Captures, newest first by default. Optional `oldestFirst=true` reverses immutable first-acceptance timestamp/ID ordering before paging; cursors bind both direction and filters. Ungrouped Assets are never shown as Captures. `GET /management/captures/{id}` combines authorized curation, variant identities, the current JPEG preview Asset ID and compact delivery summaries. Raw decisions, deliveries, explicit actions and attempts have separate administrative history routes; decision and delivery rows include nullable destination display names, including archived configurations. Curator/Viewer clients use the safe delivery summary described above. Inbox responses contain no original paths, hashes or bytes; authorized preview endpoints remain the only browsing media reads.
 
-`GET /auth/config` exposes only the public OIDC `authority`, `clientId` and `audience` settings. Set `ShutterSpool:Security:ClientId` for a non-default public client. Configure exact browser origins in `ShutterSpool:Security:AllowedOrigins` when the SPA is cross-origin; same-origin needs no entry. HTTP origins are accepted only for loopback development. `/live/changes` is the authorized SignalR hub; bearer query authentication is accepted on its transport and negotiate paths only. It closes when the token expires and rechecks current access every 30 seconds. Browser origins must match the request origin or the configured exact list. Administrative hub hints carry scoped Capture/Asset IDs and change kinds; Curator/Viewer connections receive content-free `resyncRequired` hints and reread authorized HTTP state. Missing or dropped hints do not alter PostgreSQL workflow state.
+`GET /auth/config` exposes the public web OIDC `authority`, `clientId` and `audience` settings. When `ShutterSpool:Security:MobileOrigin` is configured, it also returns `mobile.clientId` for the public native client. Configure the exact canonical HTTPS app origin, including a non-default port. Native tokens must carry that origin as their sole audience. See [Android sign-in with bundled Keycloak](../../deploy/README.md#android-sign-in-with-bundled-keycloak). Set `ShutterSpool:Security:ClientId` for a non-default public client. Configure exact browser origins in `ShutterSpool:Security:AllowedOrigins` when the SPA is cross-origin; same-origin needs no entry. HTTP origins are accepted only for loopback development. `/live/changes` is the authorized SignalR hub; bearer query authentication is accepted on its transport and negotiate paths only. It closes when the token expires and rechecks current access every 30 seconds. Browser origins must match the request origin or the configured exact list. Administrative hub hints carry scoped Capture/Asset IDs and change kinds; Curator/Viewer connections receive content-free `resyncRequired` hints and reread authorized HTTP state. Missing or dropped hints do not alter PostgreSQL workflow state.
 
 `GET /management/sources/authentication-observations?sourceIds=<guid>` reads outcomes for 1–100 distinct Sources. It returns only Source identity, generic outcome, time and a persisted monotonic version; a missing item means no saved outcome, not proof that authentication never occurred. Camera auth queues observations outside its response path. A bounded in-process worker coalesces per Source, commits PostgreSQL state, then emits `sourceAuthenticationChanged`; overflow or write failure marks current coverage incomplete. A verified secret rejected because ingress is disabled or the trusted legacy-FTPS route is not enabled for that Source may be attributed. Unknown or wrong-secret failures never select a Source. The durable row is deleted with its Source.
 

@@ -59,6 +59,13 @@ The Vitest suite covers browser state, autosave, reconciliation, private preview
 Mounted Nuxt tests exercise rendering and interactions with synthetic DOM events.
 Use a real browser to verify layout, focus, keyboard and touch behavior, and visible failure states.
 
+## Android companion checks
+
+Run the Flutter checks from [the Mobile component](../src/ShutterSpool.Mobile/README.md#build-and-check).
+Controlled emulator journeys use synthetic media and injected API responses; they do not prove deployed OIDC or Android App Links.
+The system file picker and share-sheet checks exercise real Android handoff separately from mocked platform tests.
+Keep production authentication validation enabled when qualifying a live instance.
+
 ## Controlled Nextcloud delivery checks
 
 The opt-in `Nextcloud_*` integration checks use synthetic media, a controlled PostgreSQL connection and an explicitly disposable HTTPS Nextcloud instance.

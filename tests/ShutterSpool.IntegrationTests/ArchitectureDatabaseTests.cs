@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using ShutterSpool.Application.Security;
 using ShutterSpool.Infrastructure.Security;
 using ShutterSpool.Infrastructure.Persistence;
 using ShutterSpool.Domain.Sources;
@@ -73,8 +74,8 @@ public sealed class ArchitectureDatabaseTests
         await using var database = new ShutterSpoolDbContext(fixture.Options);
         await new DatabaseInitializer(database).InitializeAsync(fixture.SpoolRoot, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("20261025211318_InitialCreate", database.Database.GetMigrations().First());
-        Assert.EndsWith("_WorkspaceInvitations", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
-        Assert.Equal(3, database.Database.GetMigrations().Count());
+        Assert.EndsWith("_ViewerJpegDownloads", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
+        Assert.Equal(4, database.Database.GetMigrations().Count());
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
         Assert.False(database.Database.HasPendingModelChanges());
         Assert.Null(database.Model.FindEntityType("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationRecipientEntity"));
@@ -117,8 +118,40 @@ public sealed class ArchitectureDatabaseTests
         Assert.Equal(new byte[] { 5, 8, 13 }, await File.ReadAllBytesAsync(original, token));
         var policy = await database.Set<WorkspaceViewerPolicyEntity>().SingleAsync(token);
         Assert.False(policy.IncludeUnreleased);
+        Assert.False(policy.AllowViewerJpegDownloadsAndSharing);
         Assert.Equal(0, policy.Revision);
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(token));
+    }
+
+    [Fact]
+    public async Task Viewer_jpeg_migration_preserves_existing_visibility_and_legacy_policy_replay()
+    {
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var database = new ShutterSpoolDbContext(fixture.Options);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261030084029_WorkspaceInvitations", token);
+        Guid operation = Guid.NewGuid();
+        const string issuer = "https://issuer.test", subject = "owner";
+        const string kind = nameof(AccessChangeKind.ViewerPolicy);
+        string request = $$"""{"OperationId":"{{operation}}","ActorIssuer":"{{issuer}}","ActorSubject":"{{subject}}","TargetId":"{{Guid.Empty}}","ExpectedRevision":0,"Kind":4,"Role":null,"Confirmed":false,"IncludeUnreleased":true}""";
+        string result = $$$"""{"OperationId":"{{{operation}}}","Status":"applied","Membership":null,"ViewerPolicy":{"IncludeUnreleased":true,"Revision":1}}""";
+        await database.Database.ExecuteSqlAsync($"""
+            UPDATE workspace_viewer_policy SET "IncludeUnreleased" = true, "Revision" = 1;
+            INSERT INTO workspace_access_operations ("Id", "ActorIssuer", "ActorSubject", "Kind", "TargetId", "RecordedAt", "Request", "Result")
+            VALUES ({operation}, {issuer}, {subject}, {kind}, {Guid.Empty}, now(), {request}, {result});
+            """, token);
+        await migrator.MigrateAsync(cancellationToken: token);
+
+        var store = new EfAccessGrantStore(database);
+        WorkspaceViewerPolicy current = await store.GetViewerPolicyAsync(token);
+        Assert.True(current.IncludeUnreleased);
+        Assert.False(current.AllowViewerJpegDownloadsAndSharing);
+        Assert.Equal(1, current.Revision);
+        AccessChangeResult replay = await store.ChangeAsync(new(operation, issuer, subject, Guid.Empty, 0,
+            AccessChangeKind.ViewerPolicy, IncludeUnreleased: true), token);
+        Assert.True(replay.WasReplayed());
+        Assert.Equal(current, replay.ViewerPolicy);
     }
 
     [Fact]

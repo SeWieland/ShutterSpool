@@ -11,6 +11,67 @@ namespace ShutterSpool.IntegrationTests;
 public sealed partial class ConfigurationApiTests
 {
     [Fact]
+    public async Task Viewer_jpeg_policy_defaults_off_and_preserves_independent_revisioned_edits()
+    {
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const string path = "/management/viewer-policy";
+        JsonElement initial = await fixture.Client.GetFromJsonAsync<JsonElement>(path, token);
+        AssertPolicy(initial, false, false, 0);
+        using HttpResponseMessage empty = await fixture.Client.PutAsJsonAsync(path, new { operationId = Guid.NewGuid(), expectedRevision = 0 }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+
+        var enable = new { operationId = Guid.NewGuid(), expectedRevision = 0, allowViewerJpegDownloadsAndSharing = true };
+        using HttpResponseMessage enabled = await fixture.Client.PutAsJsonAsync(path, enable, token);
+        Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+        AssertPolicy((await enabled.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("viewerPolicy"), false, true, 1);
+
+        await using var database = new ShutterSpoolDbContext(fixture.Database.Options);
+        var member = await database.AuthorizationGrants.SingleAsync(token);
+        member.Role = WorkspaceRole.Administrator;
+        await database.SaveChangesAsync(token);
+        var visibility = new { operationId = Guid.NewGuid(), expectedRevision = 1, includeUnreleased = true };
+        using HttpResponseMessage broadened = await fixture.Client.PutAsJsonAsync(path, visibility, token);
+        Assert.Equal(HttpStatusCode.OK, broadened.StatusCode);
+        AssertPolicy((await broadened.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("viewerPolicy"), true, true, 2);
+
+        var disable = enable with { operationId = Guid.NewGuid(), expectedRevision = 1, allowViewerJpegDownloadsAndSharing = false };
+        using HttpResponseMessage stale = await fixture.Client.PutAsJsonAsync(path, disable, token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        AssertPolicy((await stale.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("viewerPolicy"), true, true, 2);
+
+        disable = disable with { operationId = Guid.NewGuid(), expectedRevision = 2 };
+        member.Role = WorkspaceRole.Viewer;
+        await database.SaveChangesAsync(token);
+        using HttpResponseMessage denied = await fixture.Client.PutAsJsonAsync(path, disable, token);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        AssertPolicy((await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token)).GetProperty("viewerPolicy"), true, true, 2);
+
+        member.Role = WorkspaceRole.Administrator;
+        await database.SaveChangesAsync(token);
+        using HttpResponseMessage disabled = await fixture.Client.PutAsJsonAsync(path, disable, token);
+        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+        AssertPolicy(await fixture.Client.GetFromJsonAsync<JsonElement>(path, token), true, false, 3);
+
+        using HttpResponseMessage enabledByAdmin = await fixture.Client.PutAsJsonAsync(path, enable with { operationId = Guid.NewGuid(), expectedRevision = 3 }, token);
+        Assert.Equal(HttpStatusCode.OK, enabledByAdmin.StatusCode);
+        AssertPolicy((await enabledByAdmin.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("viewerPolicy"), true, true, 4);
+
+        WorkspaceAccessOperationEntity audit = await database.Set<WorkspaceAccessOperationEntity>().SingleAsync(item => item.Id == enable.operationId, token);
+        using var before = JsonDocument.Parse(Assert.IsType<string>(audit.BeforeState));
+        using var after = JsonDocument.Parse(Assert.IsType<string>(audit.AfterState));
+        Assert.False(before.RootElement.GetProperty("Policy").GetProperty("AllowViewerJpegDownloadsAndSharing").GetBoolean());
+        Assert.True(after.RootElement.GetProperty("Policy").GetProperty("AllowViewerJpegDownloadsAndSharing").GetBoolean());
+
+        static void AssertPolicy(JsonElement policy, bool includeUnreleased, bool allowJpeg, long revision)
+        {
+            Assert.Equal(includeUnreleased, policy.GetProperty("includeUnreleased").GetBoolean());
+            Assert.Equal(allowJpeg, policy.GetProperty("allowViewerJpegDownloadsAndSharing").GetBoolean());
+            Assert.Equal(revision, policy.GetProperty("revision").GetInt64());
+        }
+    }
+
+    [Fact]
     public async Task Workspace_access_reports_local_owner_and_rejects_last_owner_removal()
     {
         await using var fixture = await ConfigurationApiFixture.CreateAsync();

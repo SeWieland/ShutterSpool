@@ -10,9 +10,17 @@
         "tags": [
           "ShutterSpool.Server"
         ],
+        "summary": "Discover public sign-in settings",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -348,7 +356,7 @@
         "tags": [
           "CaptureDownloadEndpoint"
         ],
-        "description": "Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.",
+        "description": "Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.",
         "parameters": [
           {
             "name": "captureId",
@@ -482,7 +490,7 @@
         "tags": [
           "CaptureDownloadEndpoint"
         ],
-        "description": "Choose asset (requires assetId), original-jpeg, default-jpeg or hq-jpeg. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.",
+        "description": "Owners and Administrators may choose asset with an assetId. They and Curators may choose original-jpeg, default-jpeg or hq-jpeg. Viewers may use the JPEG choices for visible Captures when enabled by the workspace policy. HEAD returns the authorized attachment name and the byte length for an original. Generated JPEGs are capped at 32 MiB.",
         "parameters": [
           {
             "name": "captureId",
@@ -9026,6 +9034,42 @@
   },
   "components": {
     "schemas": {
+      "AuthConfigResponse": {
+        "required": [
+          "authority",
+          "clientId",
+          "audience"
+        ],
+        "type": "object",
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "audience": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mobile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MobileAuthConfigResponse"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "BulkMoveCaptureCollectionRequest": {
         "required": [
           "targetCollectionId",
@@ -11101,6 +11145,18 @@
             "type": "string"
           },
           "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MobileAuthConfigResponse": {
+        "required": [
+          "clientId"
+        ],
+        "type": "object",
+        "properties": {
+          "clientId": {
             "type": "string"
           }
         },
@@ -15014,8 +15070,7 @@
       "WorkspaceViewerPolicyRequest": {
         "required": [
           "operationId",
-          "expectedRevision",
-          "includeUnreleased"
+          "expectedRevision"
         ],
         "type": "object",
         "properties": {
@@ -15032,7 +15087,16 @@
             "format": "int64"
           },
           "includeUnreleased": {
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowViewerJpegDownloadsAndSharing": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -15040,7 +15104,8 @@
       "WorkspaceViewerPolicyResponse": {
         "required": [
           "includeUnreleased",
-          "revision"
+          "revision",
+          "allowViewerJpegDownloadsAndSharing"
         ],
         "type": "object",
         "properties": {
@@ -15054,6 +15119,9 @@
               "string"
             ],
             "format": "int64"
+          },
+          "allowViewerJpegDownloadsAndSharing": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

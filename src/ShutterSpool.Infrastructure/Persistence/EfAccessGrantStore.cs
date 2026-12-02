@@ -34,7 +34,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
     {
         WorkspaceViewerPolicyEntity? row = await database.Set<WorkspaceViewerPolicyEntity>().AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (row is null && database.Database.IsRelational()) throw new InvalidOperationException("The workspace access policy is unavailable.");
-        return row is null ? new(false, 0) : new(row.IncludeUnreleased, row.Revision);
+        return row is null ? new(false, 0) : ViewerPolicy(row);
     }
 
     public async Task<AccessChangeResult> ChangeAsync(AccessChange change, CancellationToken cancellationToken)
@@ -47,7 +47,8 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
         WorkspaceAccessOperationEntity? recorded = await database.Set<WorkspaceAccessOperationEntity>().AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == change.OperationId, cancellationToken);
         if (recorded is not null)
-            return recorded.Request == request ? JsonSerializer.Deserialize<AccessChangeResult>(recorded.Result)! with { IsReplay = true }
+            return recorded.Kind == change.Kind.ToString() && JsonSerializer.Deserialize<AccessChange>(recorded.Request) == change
+                ? JsonSerializer.Deserialize<AccessChangeResult>(recorded.Result)! with { IsReplay = true }
                 : new(change.OperationId, Conflict);
 
         // Always read current authority inside the tenant serialization boundary.
@@ -58,7 +59,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
             : await database.AuthorizationGrants.SingleOrDefaultAsync(item => item.Id == change.TargetId, cancellationToken);
         WorkspaceViewerPolicyEntity policy = await database.Set<WorkspaceViewerPolicyEntity>().SingleAsync(cancellationToken);
         string beforeState = JsonSerializer.Serialize(new { Actor = actor is null ? null : Membership(actor),
-            Target = target is null ? null : Membership(target), Policy = new WorkspaceViewerPolicy(policy.IncludeUnreleased, policy.Revision) });
+            Target = target is null ? null : Membership(target), Policy = ViewerPolicy(policy) });
         AccessChangeResult result = await ApplyChangeAsync(change, actor, target, policy, cancellationToken);
         Guid[] invalidatedOffers = result.Status == Applied && change.Kind != AccessChangeKind.ViewerPolicy
             ? await InvalidateRemovedMemberInvitationsAsync(target!, cancellationToken) : [];
@@ -89,10 +90,11 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
     {
         if (!WorkspaceAccessPolicy.CanAdminister(actor.Role)) return new(change.OperationId, Denied);
         if (policy.Revision != change.ExpectedRevision)
-            return new(change.OperationId, Conflict, ViewerPolicy: new(policy.IncludeUnreleased, policy.Revision));
-        policy.IncludeUnreleased = change.IncludeUnreleased;
+            return new(change.OperationId, Conflict, ViewerPolicy: ViewerPolicy(policy));
+        policy.IncludeUnreleased = change.IncludeUnreleased ?? policy.IncludeUnreleased;
+        policy.AllowViewerJpegDownloadsAndSharing = change.AllowViewerJpegDownloadsAndSharing ?? policy.AllowViewerJpegDownloadsAndSharing;
         policy.Revision++;
-        return new(change.OperationId, Applied, ViewerPolicy: new(policy.IncludeUnreleased, policy.Revision));
+        return new(change.OperationId, Applied, ViewerPolicy: ViewerPolicy(policy));
     }
 
     private async Task<AccessChangeResult> ChangeRoleAsync(AccessChange change, AuthorizationGrant actor, AuthorizationGrant target, CancellationToken token)
@@ -135,13 +137,15 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
             ActorIssuer = change.ActorIssuer, ActorSubject = change.ActorSubject, Kind = change.Kind.ToString(),
             TargetId = target?.Id ?? change.TargetId, RecordedAt = DateTimeOffset.UtcNow,
             BeforeState = beforeState, AfterState = JsonSerializer.Serialize(new { Target = target is null ? null : Membership(target),
-                Policy = new WorkspaceViewerPolicy(policy.IncludeUnreleased, policy.Revision), InvalidatedOffers = invalidatedOffers }),
+                Policy = ViewerPolicy(policy), InvalidatedOffers = invalidatedOffers }),
         });
 
     private Task<int> LockAsync(CancellationToken token) => database.Database.ExecuteSqlRawAsync(
         "SELECT pg_advisory_xact_lock(hashtextextended('shutterspool-workspace-access', 0))", token);
     private static WorkspaceMembership Membership(AuthorizationGrant grant) =>
         new(grant.Id, grant.Issuer, grant.Subject, grant.Role, grant.Revision, grant.IsActive, grant.DisplayName);
+    private static WorkspaceViewerPolicy ViewerPolicy(WorkspaceViewerPolicyEntity policy) =>
+        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing);
 
     public Task<bool> IsActiveAsync(string issuer, string subject, CancellationToken cancellationToken) =>
         database.AuthorizationGrants.AsNoTracking().AnyAsync(grant => grant.IsActive && grant.Issuer == issuer && grant.Subject == subject
@@ -162,7 +166,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
             throw new InvalidOperationException("An uncompleted initial setup cannot replace existing workspace authority or its operation record.");
         var owner = new AuthorizationGrant { Issuer = issuer, Subject = subject, Role = WorkspaceRole.Owner, IsActive = true, IsBootstrap = true };
         string beforeState = JsonSerializer.Serialize(new { Target = (WorkspaceMembership?)null,
-            Policy = new WorkspaceViewerPolicy(policy.IncludeUnreleased, policy.Revision) });
+            Policy = ViewerPolicy(policy) });
         database.AuthorizationGrants.Add(owner);
         var result = new AccessChangeResult(operation, Applied, Membership(owner));
         database.Set<WorkspaceAccessOperationEntity>().Add(new()
@@ -172,7 +176,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
             Request = JsonSerializer.Serialize(new { TargetIssuer = issuer, TargetSubject = subject, OperatorIdentity = operatorIdentity }),
             Result = JsonSerializer.Serialize(result), BeforeState = beforeState,
             AfterState = JsonSerializer.Serialize(new { Target = Membership(owner),
-                Policy = new WorkspaceViewerPolicy(policy.IncludeUnreleased, policy.Revision) }),
+                Policy = ViewerPolicy(policy) }),
         });
     }
 

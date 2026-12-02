@@ -6,9 +6,9 @@ Choose the guide for the task you are doing. These pages describe the implemente
 
 - [Camera setup and compatibility](camera-compatibility.md): connect a camera, send a first photograph and understand tested hardware limits.
 - [Collections](collections.md): prepare an event, choose incoming defaults, move photographs and use Collection names in delivery folders.
-- [Gallery](gallery.md): download photographs, play a slideshow and resume playback after interruptions.
+- [Gallery](gallery.md): download photographs in the browser, play a slideshow or save and share JPEGs in the Android development build.
 - [Retention and recovery](retention.md): understand lifetimes, Favorites and Trash before removing photographs.
-- [Workspaces and access](workspaces.md): join an invited workspace, understand roles, manage members and control Viewer visibility.
+- [Workspaces and access](workspaces.md): join an invited workspace, understand roles and manage Viewer visibility and JPEG permissions.
 
 ### Choose a workspace
 
@@ -18,6 +18,7 @@ See [Workspaces and access](workspaces.md#choose-a-workspace) for switching, inc
 ## Operating ShutterSpool
 
 - [Packaged installation](../deploy/README.md#tldr): configure the bundled single-host installation or select external dependencies.
+- [Android sign-in with bundled Keycloak](../deploy/README.md#android-sign-in-with-bundled-keycloak): prepare a mobile-enabled test instance and understand callback requirements.
 - [Operator setup](setup/README.md): installation navigation and the incompatible older-data transition.
 - [Workspace provisioning](../deploy/operations/README.md#workspace-provisioning): separate databases, fixed storage allocations, explicit setup and upgrades on one Server.
 - [Certificates](../deploy/certificates/README.md): supply, validate and replace HTTPS/FTPS material.
@@ -38,6 +39,7 @@ Start with [contributing](../CONTRIBUTING.md), then choose a reference:
 | [Persistence](architecture/persistence.md) | Transaction boundaries, lock order and recovery constraints. |
 | [Source map](../src/README.md) | Component responsibilities and runnable guides. |
 | [AppHost](../src/ShutterSpool.AppHost/README.md) | Development resources, persistent secrets and startup. |
+| [Android companion](../src/ShutterSpool.Mobile/README.md) | Build, run and verify the Flutter companion and Android handoff. |
 | [Tests](../tests/README.md) | .NET, frontend and public script checks, dependencies and evidence limits. |
 | [Server](../src/ShutterSpool.Server/README.md) | HTTP behavior, configuration and limits. |
 | [Infrastructure](../src/ShutterSpool.Infrastructure/README.md) | Spool, providers, persistence and restore details. |

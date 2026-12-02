@@ -11,7 +11,7 @@ created=false
 kcadm() { /opt/keycloak/bin/kcadm.sh "$@" --config "$work/kcadm.config"; }
 cleanup() {
     if [ "$created" = true ]; then kcadm delete "realms/$realm" >/dev/null; fi
-    rm -f "$work/kcadm.config" "$work/reconcile.sh" "$work/select-login-theme.sh" "$work/failed-set-password" "$work/shutterspool-realm.json" "$work/shutterspool-user-profile.json" "$work/shutterspool-email-verified-mapper.json" "$work/shutterspool-enrollment-client.json" "$work/shutterspool-server-client.json" "$work/shutterspool-web-client.json" "$work/shutterspool-server-audience-mapper.json"
+    rm -f "$work/kcadm.config" "$work/reconcile.sh" "$work/select-login-theme.sh" "$work/failed-set-password" "$work/shutterspool-realm.json" "$work/shutterspool-user-profile.json" "$work/shutterspool-email-verified-mapper.json" "$work/shutterspool-enrollment-client.json" "$work/shutterspool-server-client.json" "$work/shutterspool-mobile-client.json" "$work/shutterspool-web-client.json" "$work/shutterspool-server-audience-mapper.json"
     rmdir "$work"
 }
 trap cleanup EXIT
@@ -21,6 +21,7 @@ KEYCLOAK_ADMIN_PASSWORD=${KC_BOOTSTRAP_ADMIN_PASSWORD:-}
 export KEYCLOAK_ADMIN_PASSWORD
 export SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET='synthetic-enrollment-client-secret'
 export SHUTTERSPOOL_ADMIN_USERNAME=bootstrap-check
+export SHUTTERSPOOL_APP_ORIGIN=https://photos.example.invalid:8443
 export SHUTTERSPOOL_ADMIN_PASSWORD='synthetic-check-password-1!'
 export SHUTTERSPOOL_ADMIN_SUBJECT=6c178745-3db4-47a7-8bb7-17c8e5e89337
 cp /opt/shutterspool/shutterspool-*-*.json "$work/"
@@ -46,6 +47,9 @@ if printf '%s' "$credentials" | grep -Eq '"type"[[:space:]]*:[[:space:]]*"passwo
 # Model an operator explicitly repairing interrupted bootstrap through Keycloak.
 kcadm set-password -r "$realm" --username "$SHUTTERSPOOL_ADMIN_USERNAME" --new-password "$SHUTTERSPOOL_ADMIN_PASSWORD"
 sh "$work/reconcile.sh" >/dev/null
+mobile=$(kcadm get clients -r "$realm" -q clientId=shutterspool-mobile --fields id --format csv | tr -d '"')
+mobile_mappers=$(kcadm get "clients/$mobile/protocol-mappers/models" -r "$realm")
+printf '%s' "$mobile_mappers" | grep -Fq "$SHUTTERSPOOL_APP_ORIGIN" || { printf 'Mobile API resource mapper missing.\n' >&2; exit 1; }
 policy=$(kcadm get "realms/$realm")
 printf '%s' "$policy" | grep -Eq '"registrationAllowed"[[:space:]]*:[[:space:]]*false' || { printf 'Public registration was not disabled.\n' >&2; exit 1; }
 printf '%s' "$policy" | grep -Eq '"verifyEmail"[[:space:]]*:[[:space:]]*true' || { printf 'Operator email-verification policy changed.\n' >&2; exit 1; }
@@ -119,7 +123,7 @@ cleanup() {
             kcadm delete "realms/$realm" >/dev/null || cleanup_failed=true
         fi
     fi
-    rm -f "$work/kcadm.config" "$work/reconcile.sh" "$work/select-login-theme.sh" "$work/shutterspool-realm.json" "$work/shutterspool-user-profile.json" "$work/shutterspool-enrollment-client.json" "$work/shutterspool-server-client.json" "$work/shutterspool-web-client.json" "$work/shutterspool-server-audience-mapper.json" "$work/shutterspool-email-verified-mapper.json" || cleanup_failed=true
+    rm -f "$work/kcadm.config" "$work/reconcile.sh" "$work/select-login-theme.sh" "$work/shutterspool-realm.json" "$work/shutterspool-user-profile.json" "$work/shutterspool-enrollment-client.json" "$work/shutterspool-server-client.json" "$work/shutterspool-mobile-client.json" "$work/shutterspool-web-client.json" "$work/shutterspool-server-audience-mapper.json" "$work/shutterspool-email-verified-mapper.json" || cleanup_failed=true
     rmdir "$work" || cleanup_failed=true
     if [ "$cleanup_failed" = true ]; then
         printf 'Fresh bootstrap disposable cleanup failed.\n' >&2

@@ -14,10 +14,10 @@ public interface IAccessGrantStore
 
 public enum AccessChangeKind { Role, PromoteOwner, Remove, Leave, ViewerPolicy }
 public sealed record WorkspaceMembership(Guid Id, string Issuer, string Subject, WorkspaceRole Role, long Revision, bool IsActive, string? DisplayName = null);
-public sealed record WorkspaceViewerPolicy(bool IncludeUnreleased, long Revision);
+public sealed record WorkspaceViewerPolicy(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing = false);
 public sealed record AccessChange(Guid OperationId, string ActorIssuer, string ActorSubject, Guid TargetId,
     long ExpectedRevision, AccessChangeKind Kind, WorkspaceRole? Role = null, bool Confirmed = false,
-    bool IncludeUnreleased = false);
+    bool? IncludeUnreleased = false, bool? AllowViewerJpegDownloadsAndSharing = null);
 public sealed record AccessChangeResult(Guid OperationId, string Status, WorkspaceMembership? Membership = null,
     WorkspaceViewerPolicy? ViewerPolicy = null)
 {
@@ -40,6 +40,8 @@ public sealed class WorkspaceAccessContext
     public bool IsViewer => Membership?.Role == WorkspaceRole.Viewer;
     public bool ReleasedOnly => IsViewer && ViewerPolicy?.IncludeUnreleased != true;
     public bool IsAdministrator => Membership is not null && WorkspaceAccessPolicy.CanAdminister(Membership.Role);
+    public bool CanDownload(Guid? assetId) => IsAdministrator || assetId is null &&
+        (Membership?.Role == WorkspaceRole.Curator || IsViewer && ViewerPolicy?.AllowViewerJpegDownloadsAndSharing == true);
 }
 
 public sealed class AccessGrantService(IAccessGrantStore store)

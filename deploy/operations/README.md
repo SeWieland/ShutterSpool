@@ -153,6 +153,9 @@ Repair forward or restore a complete eligible set under the [recovery boundary](
 The workspace-role migration preserves existing grants and their active/inactive state, assigning them Owner authority to retain their prior administrative access. It starts Viewer visibility at released, non-rejected Active Captures and preserves existing media and workflow state.
 Review current Owners after upgrading. The migration deliberately refuses a downgrade that would discard role or access-audit state; repair forward or restore a complete eligible recovery set.
 
+The Viewer JPEG migration adds an off-by-default setting to each workspace database and preserves its current Viewer visibility policy.
+Apply it through the stopped-writer upgrade above before starting a Server that requires the new schema.
+
 ### Resize an allocation
 
 Stop writers, adjust and qualify the filesystem boundary, and change the definition's `AllocatedBytes` to the new value.

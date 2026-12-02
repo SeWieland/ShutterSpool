@@ -53,6 +53,20 @@ After a Web build, use `aspire resource server rebuild` before checking Server s
 Imaginary has no spool mount or remote URL source; the Server sends selected JPEG bytes over its private endpoint. Each workspace keeps its disposable cache under its allocated storage root.
 Preview tuning parameters are `Parameters:preview-max-concurrent-generations` (default 32), `Parameters:preview-queue-timeout-seconds` (60), `Parameters:preview-generation-timeout-seconds` (90), and `Parameters:preview-prewarm-mode` (`Off`, `GridOnly` by default, or `Full`). They bound each Server replica's concurrent source streams, queue wait and generation time; prewarming uses one background worker per replica. Imaginary uses separate `Parameters:imaginary-concurrency` (20 requests per second), `Parameters:imaginary-cpus` (2, also enforced as a local container CPU quota) and `Parameters:imaginary-http-timeout-seconds` (120 for both read and write). Set these through AppHost configuration or User Secrets for the host's capacity; increasing the Server limit does not raise Imaginary's CPU allocation. Kubernetes deployments must set their own CPU limit.
 
+## Prepare a local Android sign-in test
+
+Expose the application and development Keycloak through trusted HTTPS. The emulator must reach both origins and the Server must reach the public issuer.
+Set these AppHost configuration values before provisioning a test workspace:
+
+| Key | Value |
+| --- | --- |
+| `ShutterSpool:Security:MobileOrigin` | The application HTTPS origin. Also used for the reconciled web redirects and native API audience. |
+| `ShutterSpool:Development:IdentityOrigin` | The Keycloak HTTPS origin. AppHost uses `<IdentityOrigin>/realms/shutterspool` as the issuer, including for the initial workspace grant. |
+
+Use canonical origins with no paths or trailing slashes. Use a fresh test workspace when changing issuer, because existing grants bind to their original issuer.
+The reconciler registers the shared mobile callback. Live browser return still needs the installed APK's [Android association](../../deploy/README.md#android-sign-in-with-bundled-keycloak).
+The standard HTTP-only graph advertises browser sign-in only. Run [synthetic Android checks](../ShutterSpool.Mobile/README.md#verification-boundaries) when testing without the shared callback.
+
 ## Development workspace
 
 AppHost uses the same control/workspace architecture as packaged installations.

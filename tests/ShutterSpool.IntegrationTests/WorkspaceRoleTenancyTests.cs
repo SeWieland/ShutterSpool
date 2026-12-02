@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using ShutterSpool.Application.Ingest;
 using ShutterSpool.Application.Security;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Infrastructure.Persistence;
@@ -49,7 +50,9 @@ public sealed partial class WorkspaceTenancyHttpTests
         await using (var scope = WorkspaceFixture.Scope(fixture.Server.Services, second))
         {
             var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
-            (await database.Set<WorkspaceViewerPolicyEntity>().SingleAsync(Token)).IncludeUnreleased = true;
+            var policy = await database.Set<WorkspaceViewerPolicyEntity>().SingleAsync(Token);
+            policy.IncludeUnreleased = true;
+            policy.AllowViewerJpegDownloadsAndSharing = true;
             await database.SaveChangesAsync(Token);
         }
         using HttpResponseMessage secondVisible = await SendAsync(client, HttpMethod.Get, $"/management/captures/{capture}", second.Id);
@@ -58,7 +61,25 @@ public sealed partial class WorkspaceTenancyHttpTests
         Assert.Equal(second.Name, selected.GetProperty("source").GetProperty("name").GetString());
         Assert.NotEqual(first.Name, selected.GetProperty("source").GetProperty("name").GetString());
         using HttpResponseMessage firstPolicy = await SendAsync(client, HttpMethod.Get, "/management/viewer-policy", first.Id);
-        Assert.False((await firstPolicy.Content.ReadFromJsonAsync<WorkspaceViewerPolicyResponse>(Token))!.IncludeUnreleased);
+        var firstPolicyBody = (await firstPolicy.Content.ReadFromJsonAsync<WorkspaceViewerPolicyResponse>(Token))!;
+        Assert.False(firstPolicyBody.IncludeUnreleased);
+        Assert.False(firstPolicyBody.AllowViewerJpegDownloadsAndSharing);
+
+        await using (var scope = WorkspaceFixture.Scope(fixture.Server.Services, first))
+        {
+            var accepted = await scope.ServiceProvider.GetRequiredService<IngestService>()
+                .AcceptAsync(new(source, "first-private.jpg", new MemoryStream([1, 2]), 2), Token);
+            var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
+            database.CaptureAssets.Add(new() { CaptureId = capture, AssetId = accepted.Asset.Id,
+                IsPrimary = true, Role = "JPEG", GroupingReason = "synthetic" });
+            await database.SaveChangesAsync(Token);
+        }
+        string downloadPath = $"/media/captures/{capture}/downloads/original-jpeg";
+        using var firstDownload = await SendAsync(client, HttpMethod.Get, downloadPath, first.Id);
+        Assert.Equal(HttpStatusCode.OK, firstDownload.StatusCode);
+        using var secondDownload = await SendAsync(client, HttpMethod.Get, downloadPath, second.Id);
+        Assert.Equal(HttpStatusCode.NotFound, secondDownload.StatusCode);
+        Assert.Null(secondDownload.Content.Headers.ContentDisposition);
     }
 
     [Fact]
@@ -75,7 +96,8 @@ public sealed partial class WorkspaceTenancyHttpTests
         using HttpResponseMessage read = await SendAsync(client, HttpMethod.Get, path, workspace.Id);
         read.EnsureSuccessStatusCode();
         WorkspaceViewerPolicyResponse current = (await read.Content.ReadFromJsonAsync<WorkspaceViewerPolicyResponse>(Token))!;
-        var request = new WorkspaceViewerPolicyRequest(Guid.NewGuid(), current.Revision, !current.IncludeUnreleased);
+        var request = new WorkspaceViewerPolicyRequest(Guid.NewGuid(), current.Revision,
+            AllowViewerJpegDownloadsAndSharing: !current.AllowViewerJpegDownloadsAndSharing);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         string administrators = LiveChangeNotifier.Group(workspace.Id), members = LiveChangeNotifier.MemberGroup(workspace.Id);

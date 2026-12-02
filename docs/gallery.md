@@ -1,5 +1,7 @@
 # Use the Gallery
 
+The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports single-photograph JPEG save and share.
+
 ## Download photographs
 
 Open a photograph in **Gallery → Photos** and choose **Download photograph**. To download several, select photographs in the grid and choose **Download selected**. You can select up to 100 loaded photographs. For a group, choose one JPEG option for every photograph or select individual original files where your role allows it.
@@ -11,7 +13,7 @@ Open a photograph in **Gallery → Photos** and choose **Download photograph**. 
 | Original JPEG | The primary JPEG exactly as received. It may include camera or location metadata. |
 | Original file | The exact retained file you select, such as a RAW file from a RAW/JPEG pair. It keeps its embedded metadata. |
 
-Default and HQ keep smaller photographs at their original dimensions. Owners, Administrators and Curators can download the three primary JPEG options. Owners and Administrators can also choose individual originals, even when a photograph has no available primary JPEG. Viewer access covers browsing and playback.
+Default and HQ keep smaller photographs at their original dimensions. In the browser, Owners, Administrators and Curators can download the three primary JPEG options. Owners and Administrators can also choose individual originals, even when a photograph has no available primary JPEG. Viewers can browse and play the browser Gallery.
 
 Choose a JPEG option or a single original filename to start the first download. For exact originals from several photographs, use **Choose original files**, select the files, then use **Save [number] original files**.
 
@@ -20,6 +22,17 @@ In desktop Chrome over HTTPS, confirm the destination in the browser’s save pi
 If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
 
 Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Save or share a JPEG on Android
+
+Use the [Android development build](../src/ShutterSpool.Mobile/README.md#connect-and-sign-in) with a mobile-enabled instance.
+Owners, Administrators and Curators can save or share a JPEG. Viewers need the [workspace's Viewer JPEG setting](workspaces.md#allow-viewer-jpeg-downloads-and-sharing).
+
+1. Open a photograph and choose **Download JPEG** or **Share JPEG**.
+2. Select **Default JPEG**, **HQ JPEG** or **Original JPEG**. The Original JPEG may include embedded camera or location metadata. A RAW-only photograph has no JPEG to export.
+3. For a download, choose a folder in the Android picker. The app creates a new file and reports **JPEG saved** after the write completes. For sharing, choose a recipient in the Android share sheet. Check the recipient app for the outcome.
+
+If a transfer is incomplete, check the destination and try again while you still have access. A document provider may leave a partial file if cleanup fails.
 
 ## Move selected photographs to Trash
 
