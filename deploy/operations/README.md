@@ -317,7 +317,8 @@ The release manifest identifies artifacts, not backup completeness.
 
 The archive and roles dump contain secrets. Encrypt the completed set under operator custody and keep recovery keys separately accessible.
 Time and space grow with retained originals; a backup on the same failed disk provides no independent recovery.
-After checking every capture, restart the selected graph and verify health and authenticated media access:
+For an upgrade, leave the writers stopped after checking every capture and continue with [Upgrade and rollback](#upgrade-and-rollback).
+If the maintenance window ends with the backup, restart the selected graph and verify health and authenticated media access:
 
 ```sh
 docker compose up --detach --wait --wait-timeout 240
@@ -398,11 +399,13 @@ Open traffic only after validation and deliberate operator cutover. Stop isolate
 
 ## Upgrade and rollback
 
-Use only the release's explicitly named compatible predecessor.
-Drain writers, capture a verified recovery set, replace the package and complete its required recovery checks before reopening traffic.
-If the selected compatible predecessor used HTTP callbacks, prepare the [dedicated HTTPS callback certificate and trust file](../certificates/README.md#required-files) before starting the new package.
-When the release manifest specifies `tenantMigrations: true`, use the explicit [workspace upgrade command](#upgrade-databases) with operator migration credentials. A manifest specifying `tenantMigrations: false` skips that step.
-Keep the whole instance closed until all registered databases, storage identities, keys, allocation limits and recovery checks pass. A maintenance page alone does not stop writers.
+1. Check that the new `release-manifest.json` names your installed version as a compatible predecessor.
+2. [Stop writers](#stop-writers-before-capture) and [capture a complete backup](#capture-a-complete-backup). Verify the recovery set and retain it with the predecessor package. Keep writers stopped through package replacement and migration.
+3. Carry forward the existing Compose project name, service choices, database targets, workspace mounts, keys, configuration and identity settings to the new package. Preserve the new package's version and pinned Server image digest. If the predecessor used HTTP callbacks, prepare the [dedicated HTTPS callback certificate and trust file](../certificates/README.md#required-files) before startup.
+4. If the manifest specifies `tenantMigrations: true`, run the [workspace upgrade command](#upgrade-databases) from the new package with PostgreSQL available and operator migration credentials. A manifest specifying `tenantMigrations: false` skips that step.
+5. Validate Server privately before reopening traffic. Check health, the registered databases and storage identities, keys and allocation limits, and authenticated access to retained media.
+
+A maintenance page alone does not stop writers.
 Never run old and new Servers concurrently against one database/spool.
 Failed initialization leaves the installation closed; preserve diagnostics and the pre-upgrade set.
 

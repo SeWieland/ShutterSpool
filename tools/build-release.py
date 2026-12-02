@@ -38,9 +38,13 @@ DIRECT_COPY_INPUTS = (
 )
 ASSEMBLY_INPUTS = (
     "tools/build-release.py", ".github/workflows/release.yml",
+    ".github/actions/setup-node/action.yml",
     "deploy/README.md", "deploy/operations/README.md", "deploy/certificates/README.md",
 )
-ALPHA2_QUALIFICATION = "tools/alpha2-qualification.sha256"
+QUALIFIED_UPGRADES = {
+    "0.1.0-alpha.2": ("tools/alpha2-qualification.sha256", "v0.1.0-alpha.1", False),
+    "0.2.0-alpha.2": ("tools/alpha2-mobile-qualification.sha256", "v0.1.0-alpha.2", True),
+}
 COMPOSE_VARIABLES = {
     "BACKEND_SUBNET", "COMPOSE_PROJECT_NAME", "HTTPS_LISTEN_ADDRESS", "HTTPS_PORT",
     "IDENTITY_PROXY_SUBNET", "INGEST_ADVERTISED_ADDRESS", "INGEST_HOSTNAME", "INGEST_LISTEN_ADDRESS",
@@ -75,28 +79,29 @@ def is_prerelease(version: str) -> bool:
     return version.startswith("0.") or "-" in version
 
 
-def release_inputs_fingerprint() -> str:
+def release_inputs_fingerprint(qualification_path: str) -> str:
     if run(["git", "status", "--porcelain", "--untracked-files=normal", "--",
-            *RELEASE_INPUTS, *ASSEMBLY_INPUTS, ALPHA2_QUALIFICATION]):
-        raise BuildError("Check out clean release inputs before asserting alpha.2 upgrade compatibility.")
+            *RELEASE_INPUTS, *ASSEMBLY_INPUTS, qualification_path]):
+        raise BuildError("Check out clean release inputs before asserting upgrade compatibility.")
     if run(["git", "status", "--ignored=matching", "--porcelain", "--untracked-files=normal", "--",
             *DIRECT_COPY_INPUTS]):
-        raise BuildError("Remove extra local inputs before asserting alpha.2 upgrade compatibility.")
-    run(["git", "ls-files", "--error-unmatch", "--", *ASSEMBLY_INPUTS, ALPHA2_QUALIFICATION])
+        raise BuildError("Remove extra local inputs before asserting upgrade compatibility.")
+    run(["git", "ls-files", "--error-unmatch", "--", *ASSEMBLY_INPUTS, qualification_path])
     tree = run(["git", "ls-tree", "HEAD", "--", *RELEASE_INPUTS])
     evidence = "\0".join([tree, *((ROOT / path).read_text(encoding="utf-8") for path in ASSEMBLY_INPUTS)])
     return hashlib.sha256(evidence.encode("utf-8")).hexdigest()
 
 
 def upgrade_baseline(version: str) -> dict:
-    if version != "0.1.0-alpha.2":
+    if version not in QUALIFIED_UPGRADES:
         return UPGRADE_BASELINE
-    qualified = (ROOT / ALPHA2_QUALIFICATION).read_text(encoding="ascii").strip()
-    if release_inputs_fingerprint() != qualified:
-        raise BuildError("The alpha.2 release inputs differ from the qualified upgrade candidate.")
+    qualification_path, predecessor, tenant_migrations = QUALIFIED_UPGRADES[version]
+    fingerprint = release_inputs_fingerprint(qualification_path)
+    if fingerprint != (ROOT / qualification_path).read_text(encoding="ascii").strip():
+        raise BuildError(f"The {version} release inputs differ from the qualified upgrade candidate.")
     return {
-        "kind": "published-release", "publishedRelease": "v0.1.0-alpha.1",
-        "tenantMigrations": False, "controlSchema": "unchanged",
+        "kind": "published-release", "publishedRelease": predecessor,
+        "tenantMigrations": tenant_migrations, "controlSchema": "unchanged",
     }
 
 

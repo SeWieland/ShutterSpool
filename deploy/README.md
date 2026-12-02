@@ -20,7 +20,8 @@ unzip -q shutterspool-compose.zip -d install
 cd install
 ```
 
-Continue with [Configure and start](#configure-and-start) from the extracted `install` directory.
+For a fresh installation, continue with [Configure and start](#configure-and-start) from the extracted `install` directory.
+For an existing installation, confirm that `release-manifest.json` names your version as a compatible predecessor, then follow [Upgrade and rollback](operations/README.md#upgrade-and-rollback).
 The generated `.env` pins `SERVER_IMAGE` to the official image digest, which Docker Compose pulls anonymously from GHCR.
 This archive contains configuration and operator instructions; its image is stored separately in GHCR, so there is no local image archive to load.
 The manifest inventories the distributed package files and records the source commit and image digest. The Compose file pins that public image by digest.
@@ -31,7 +32,7 @@ Read and preserve these notices when redistributing artifacts. Separately pulled
 
 ## TL;DR
 
-For a package with bundled PostgreSQL, Valkey, Keycloak and Traefik:
+For a fresh installation with bundled PostgreSQL, Valkey, Keycloak and Traefik:
 
 1. [Download, verify and extract a published package](#get-a-published-release), then open a shell in the extracted directory.
    Prepare private file directories and configuration:
@@ -188,7 +189,9 @@ Use these settings to prepare a test instance for the Android development build.
 
 1. Make the application and public Keycloak realm reachable from the phone over trusted HTTPS. Set `ShutterSpool:Security:Authority` to the exact public realm issuer without a trailing slash.
 2. In `config/appsettings.json`, set `ShutterSpool:Security:MobileOrigin` to the same canonical HTTPS origin as `SHUTTERSPOOL_APP_ORIGIN` in `config/identity.env`, for example `https://photos.example.invalid:8443`. Use lowercase DNS, retain a non-default port and omit a path or trailing slash. Keep the web API audience distinct from the mobile origin.
-3. After the identity reconciler and Server start, check that the application's `/auth/config` returns `mobile.clientId` alongside the web fields. Leave `MobileOrigin` absent for browser-only or external OIDC installations.
+3. After the identity reconciler and Server start, check that the application's `/auth/config` returns `mobile.clientId` alongside the web fields. This confirms Server discovery. Verify browser return separately on the signed build.
+
+Leave `MobileOrigin` absent for browser-only or external OIDC installations.
 
 The bundled configuration enables Resource Indicators and provisions the public `shutterspool-mobile` client with PKCE S256.
 The signed access token must carry the selected origin as its sole audience, including after refresh. Recheck that profile when upgrading Keycloak.
@@ -202,7 +205,7 @@ The ShutterSpool domain operator serves two static HTTPS responses on that host.
 | `/oauth/callback` | HTTP 200 with `Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Serve the [retry page](config/mobile-callback.html.example) as fixed bytes for every query. |
 
 Exclude callback arguments from access and error logs, tracing, analytics, CDN records and upstream redirects at every hop. Keep the retry page free of third-party resources and scripts.
-Verify both the app identifier and signer before publishing the association. Qualify browser return on the signed build after the callback is available.
+Verify both the app identifier and signer before publishing the association.
 
 ### OIDC networking
 

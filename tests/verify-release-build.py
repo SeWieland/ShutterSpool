@@ -49,6 +49,27 @@ class ReleasePackageTests(unittest.TestCase):
                 build_release.prepare(self.args(output, version="0.1.0-alpha.2"))
             self.assertFalse(output.exists())
 
+    def test_mobile_alpha2_declares_only_the_rehearsed_tenant_upgrade(self):
+        fingerprint = "e" * 64
+        evidence_path = "tools/alpha2-mobile-qualification.sha256"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            evidence = root / evidence_path
+            evidence.parent.mkdir()
+            evidence.write_text(fingerprint, encoding="ascii")
+            with patch.object(build_release, "ROOT", root), \
+                    patch.object(build_release, "release_inputs_fingerprint", return_value=fingerprint) as check:
+                self.assertEqual({
+                    "kind": "published-release", "publishedRelease": "v0.1.0-alpha.2",
+                    "tenantMigrations": True, "controlSchema": "unchanged",
+                }, build_release.upgrade_baseline("0.2.0-alpha.2"))
+                check.assert_called_once_with(evidence_path)
+                self.assertEqual({"kind": "fresh-install-only", "publishedRelease": None},
+                                 build_release.upgrade_baseline("0.2.0-alpha.1"))
+                check.return_value = "0" * 64
+                with self.assertRaises(build_release.BuildError):
+                    build_release.upgrade_baseline("0.2.0-alpha.2")
+
     def test_alpha2_refuses_dirty_release_inputs(self):
         with patch.object(build_release, "run", return_value=" M src/example.cs"):
             with self.assertRaisesRegex(build_release.BuildError, "clean release inputs"):
