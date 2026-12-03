@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../inbox/inbox_model.dart';
 import 'curation_controls.dart';
+import 'photo_inspection.dart';
 import 'photo_widgets.dart';
 
 typedef PhotoExport = Future<String> Function(
@@ -30,6 +31,8 @@ class PhotoDetail extends StatefulWidget {
 
 class _PhotoDetailState extends State<PhotoDetail> {
   late final _workspace = widget.model.workspaceId;
+  late String _id = widget.id;
+  late Future<void> _read = widget.initialRead;
   bool _exporting = false;
   String? _exportMessage;
 
@@ -39,7 +42,7 @@ class _PhotoDetailState extends State<PhotoDetail> {
     return model.active &&
             model.access != null &&
             model.workspaceId == _workspace &&
-            detail?['id'] == widget.id
+            detail?['id'] == _id
         ? detail
         : null;
   }
@@ -56,6 +59,29 @@ class _PhotoDetailState extends State<PhotoDetail> {
   bool get _eligible {
     final photo = _authorizedPhoto;
     return widget.model.canExport && photo != null && _hasPrimaryJpeg(photo);
+  }
+
+  Future<void> _showCapture(String id) {
+    final read = widget.model.open(id);
+    setState(() {
+      _id = id;
+      _read = read;
+      _exportMessage = null;
+    });
+    return read;
+  }
+
+  void _inspect() {
+    if (_authorizedPhoto == null || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        allowSnapshotting: false,
+        builder: (context) =>
+            PhotoInspection(model: widget.model, id: _id, open: _showCapture),
+      ),
+    );
   }
 
   Future<void> _export(bool share) async {
@@ -131,16 +157,17 @@ class _PhotoDetailState extends State<PhotoDetail> {
       _exporting = true;
       _exportMessage = 'Preparing JPEG…';
     });
+    final id = _id;
     String message;
     try {
-      message = await widget.export(widget.id, choice, share);
+      message = await widget.export(id, choice, share);
     } catch (_) {
       message = 'Transfer incomplete. Please try again.';
     }
     if (!mounted) return;
     setState(() {
       _exporting = false;
-      _exportMessage = message;
+      if (_id == id) _exportMessage = message;
     });
   }
 
@@ -177,7 +204,7 @@ class _PhotoDetailState extends State<PhotoDetail> {
                       Padding(
                         padding: const EdgeInsets.only(top: 32),
                         child: FutureBuilder<void>(
-                          future: widget.initialRead,
+                          future: _read,
                           builder: (context, snapshot) => StatusText(
                             !model.active ||
                                     model.busy ||
@@ -195,10 +222,39 @@ class _PhotoDetailState extends State<PhotoDetail> {
                           constraints: BoxConstraints(maxHeight: previewHeight),
                           child: AspectRatio(
                             aspectRatio: 4 / 3,
-                            child: PhotoPreview(
-                              model: model,
-                              capture: photo,
-                              detail: true,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                PhotoPreview(
+                                  model: model,
+                                  capture: photo,
+                                  detail: true,
+                                ),
+                                Material(
+                                  type: MaterialType.transparency,
+                                  child: Tooltip(
+                                    message: 'Open fullscreen',
+                                    child: Semantics(
+                                      button: true,
+                                      child: InkWell(
+                                        onTap: _inspect,
+                                        child: const Align(
+                                          alignment: Alignment.bottomRight,
+                                          child: Padding(
+                                            padding: EdgeInsets.all(8),
+                                            child: CircleAvatar(
+                                              radius: 20,
+                                              backgroundColor: Colors.black87,
+                                              foregroundColor: Colors.white,
+                                              child: Icon(Icons.fullscreen),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -220,9 +276,9 @@ class _PhotoDetailState extends State<PhotoDetail> {
                         const StatusText(
                           'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.',
                         ),
-                      if (model.favoriteMessage(widget.id) case final message?)
+                      if (model.favoriteMessage(_id) case final message?)
                         StatusText(message),
-                      if (model.favoriteNeedsRefresh(widget.id) && !model.busy)
+                      if (model.favoriteNeedsRefresh(_id) && !model.busy)
                         Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
@@ -297,8 +353,9 @@ class _PhotoDetailState extends State<PhotoDetail> {
                         const SizedBox(height: 16),
                         const Divider(),
                         CurationControls(
+                          key: ValueKey(_id),
                           model: model,
-                          ids: [widget.id],
+                          ids: [_id],
                           single: true,
                         ),
                       ],

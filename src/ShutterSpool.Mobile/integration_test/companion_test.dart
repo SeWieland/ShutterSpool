@@ -30,7 +30,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Gallery'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Synthetic studio'), findsOneWidget);
       expect(find.text('Select'), findsNothing);
       expect(find.text('Preview pending'), findsOneWidget);
       await binding.convertFlutterSurfaceToImage();
@@ -44,6 +44,42 @@ void main() {
       expect(find.text('RAW'), findsOneWidget);
       expect(find.text(pairedRawName), findsOneWidget);
       await binding.takeScreenshot('synthetic-paired-detail');
+      await tap(tester, find.byTooltip('Open fullscreen'));
+      final canvas = find.byType(InteractiveViewer);
+      expect(canvas, findsOneWidget);
+      await binding.takeScreenshot('synthetic-viewer-fullscreen');
+      final center = tester.getCenter(canvas);
+      final left = await tester.startGesture(center - const Offset(30, 0));
+      final right = await tester.startGesture(center + const Offset(30, 0));
+      await left.moveBy(const Offset(-45, 0));
+      await right.moveBy(const Offset(45, 0));
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<InteractiveViewer>(canvas)
+            .transformationController!
+            .value
+            .getMaxScaleOnAxis(),
+        greaterThan(1),
+      );
+      await tester.drag(canvas, const Offset(-240, 0));
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip('Fit photograph'));
+      await tester.drag(canvas, const Offset(-240, 0));
+      await tester.pumpAndSettle();
+      final pending = find.text('Preview pending');
+      final pendingPosition = tester.getCenter(pending);
+      await tester.drag(canvas, const Offset(0, 200));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(pending), pendingPosition);
+      expect(tester.getRect(canvas).contains(pendingPosition), isTrue);
+      await tap(tester, find.byTooltip('Close fullscreen'));
+      expect(find.text('Calibration.raw'), findsWidgets);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text(pairedCaptureName));
       workspace.allowExport = true;
       await pullToRefresh(tester);
       await tap(tester, find.text('Download JPEG'));
@@ -96,7 +132,7 @@ void main() {
         MainApp(auth: FixtureSession(), apiFactory: workspace.connect),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Curation'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Synthetic studio'), findsOneWidget);
       await tester.tap(find.text('Checkerboard.jpg'));
       await tester.pump(const Duration(milliseconds: 80));
       await tester.tap(find.text('Checkerboard.jpg'));

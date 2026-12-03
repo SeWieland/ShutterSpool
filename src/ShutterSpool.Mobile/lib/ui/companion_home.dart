@@ -122,9 +122,8 @@ class _CompanionHomeState extends State<CompanionHome> {
       createApi(origin, (recipient) async {
         try {
           return await widget.auth.bearer(recipient, generation: generation);
-        } on AuthFailure {
-          // A bearer that cannot be re-established is an authorization failure to the inbox.
-          throw const ApiFailure(401);
+        } on AuthFailure catch (failure) {
+          throw ApiFailure(failure.transient ? 0 : 401);
         }
       }),
     );

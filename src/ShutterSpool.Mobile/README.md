@@ -36,7 +36,7 @@ If sign-in ends on the browser retry page, confirm the installed APK's associati
 You can exercise the [synthetic emulator journeys](#verification-boundaries) before the live callback is ready.
 
 After sign-in, choose a workspace. If you have an invitation and no membership yet, select **Open Join workspace in browser**, then return to the app and select **Refresh workspaces**.
-Follow the Gallery guides to [mark a Favorite](../../docs/gallery.md#mark-or-remove-a-favorite-on-android) or [save and share a JPEG](../../docs/gallery.md#save-or-share-a-jpeg-on-android).
+Follow the Gallery guides to [inspect a photo fullscreen](../../docs/gallery.md#inspect-a-photograph-on-android), [mark a Favorite](../../docs/gallery.md#mark-or-remove-a-favorite-on-android) or [save and share a JPEG](../../docs/gallery.md#save-or-share-a-jpeg-on-android).
 
 ### Stay signed in or switch accounts
 

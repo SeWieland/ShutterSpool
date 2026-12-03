@@ -70,6 +70,7 @@ void main() {
   late Future<void> Function() browserWait;
   late String Function(String) callback;
   late Future<void> Function() tokenWait;
+  late int tokenStatus;
   late List<Uri> contacted;
   late bool publishRotated;
   late bool corruptSignature;
@@ -92,6 +93,7 @@ void main() {
     browserWait = () async {};
     callback = (url) => url;
     tokenWait = () async {};
+    tokenStatus = 200;
     contacted = [];
     signingKey = key;
     protectedHeaders = {};
@@ -164,6 +166,7 @@ void main() {
           case '$issuer/token':
             exchanges++;
             await tokenWait();
+            if (tokenStatus != 200) return http.Response('', tokenStatus);
             if (redirectToken) {
               return http.Response(
                 '',
@@ -231,6 +234,29 @@ void main() {
       }),
     );
   });
+
+  test(
+    'a rate-limited token refresh can be retried without signing in again',
+    () async {
+      final auth = session();
+      await auth.signIn(origin);
+      clock = clock.add(const Duration(seconds: 61));
+      tokenStatus = 429;
+      await expectLater(
+        auth.bearer(Uri.parse(origin), generation: auth.generation),
+        throwsA(
+          isA<AuthFailure>().having((error) => error.transient, 'transient', true),
+        ),
+      );
+      tokenStatus = 200;
+      final token = await auth.bearer(
+        Uri.parse(origin),
+        generation: auth.generation,
+      );
+      expect(token, access);
+      expect(exchanges, 3);
+    },
+  );
 
   test('signs in, restores, and refreshes once for simultaneous requests to the original instance', () async {
     final auth = session();

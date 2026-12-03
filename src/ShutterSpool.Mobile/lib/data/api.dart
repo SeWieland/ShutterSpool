@@ -83,11 +83,13 @@ class CompanionApi {
         request.body = body;
       }
       final response = await _client.send(request);
-      if (_closed ||
-          cancelled ||
-          response.statusCode >= 300 && response.statusCode < 400) {
+      if (_closed || cancelled) {
         discard(response);
         throw const ApiFailure(0);
+      }
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        discard(response);
+        throw ApiFailure(response.statusCode);
       }
       return response;
     }
@@ -120,7 +122,9 @@ class CompanionApi {
       throw _failure(status, bytes, workspace: workspace);
     }
     final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is! Map<String, dynamic>) throw const ApiFailure(0);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Expected a JSON object.');
+    }
     return decoded;
   }
 
@@ -213,6 +217,8 @@ class CompanionApi {
         }
         rethrow;
       }
+    } on http.ClientException {
+      throw const ApiFailure(0);
     } finally {
       timer.cancel();
     }
@@ -226,12 +232,12 @@ class CompanionApi {
     final declared = response.contentLength;
     if (declared != null && declared > maximum) {
       discard(response);
-      throw const ApiFailure(0);
+      throw const FormatException('Response exceeds the byte limit.');
     }
     final bytes = BytesBuilder(copy: false);
     final result = Completer<Uint8List>();
-    void fail() {
-      if (!result.isCompleted) result.completeError(const ApiFailure(0));
+    void fail([Object error = const ApiFailure(0)]) {
+      if (!result.isCompleted) result.completeError(error);
     }
 
     final timer = Timer(_timeout, fail);
@@ -240,7 +246,7 @@ class CompanionApi {
       (chunk) {
         if (result.isCompleted) return;
         if (bytes.length + chunk.length > maximum) {
-          fail();
+          fail(const FormatException('Response exceeds the byte limit.'));
         } else {
           bytes.add(chunk);
         }

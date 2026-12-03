@@ -36,15 +36,21 @@ class InboxModel extends ChangeNotifier {
 
   static const _reauthorization = Duration(seconds: 55);
   static const _pollInterval = Duration(seconds: 40);
+  static const _retryDelays = [
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+  ];
   static const _previewBudget = 24 * 1024 * 1024;
   final _draftBase = <String, int>{};
   final _unfinishedTags = <String, String>{};
   final _pending = <String, _PendingChange>{};
   final _previewStates = <String, String>{};
-  final _previewLoads = <String, Future<PreviewData>>{};
+  final _previewLoads = <String, _PreviewLoad>{};
   var _byId = <String, Json>{};
   int _authorizationGeneration = 0;
   bool _exportAuthorized = false;
+  bool _freshWakePreviews = false;
   int _pages = 1;
   bool _disposed = false;
   bool _discovered = false;
@@ -61,10 +67,16 @@ class InboxModel extends ChangeNotifier {
   Timer? _periodic;
   Timer? _expiry;
   Timer? _renewal;
+  Timer? _wakeRetry;
+  int? _wakeAttempt;
   int _previewRequests = 0;
 
   int get authorizationGeneration => _authorizationGeneration;
-  bool get busy => _discovery != null || _refresh != null || _mutation != null;
+  bool get busy =>
+      _discovery != null ||
+      _refresh != null ||
+      _mutation != null ||
+      _wakeRetry != null;
   bool get canCurate => access?['capabilities']?['canCurate'] == true;
   bool get canExport =>
       canCurate ||
@@ -207,6 +219,8 @@ class InboxModel extends ChangeNotifier {
       _expiry?.cancel();
       _hidePrivate();
     } else if (workspaceId != null) {
+      _wakeAttempt = 0;
+      _accessProblem = null;
       _startForegroundChecks();
       unawaited(refresh());
     } else {
@@ -217,8 +231,10 @@ class InboxModel extends ChangeNotifier {
 
   void _startForegroundChecks() {
     _periodic?.cancel();
-    _periodic = Timer.periodic(_pollInterval, (_) => unawaited(refresh()));
-    _armExpiry();
+    _periodic = Timer.periodic(_pollInterval, (_) {
+      if (_wakeAttempt == null) unawaited(refresh());
+    });
+    if (_wakeAttempt == null) _armExpiry();
   }
 
   void _armExpiry() {
@@ -273,6 +289,9 @@ class InboxModel extends ChangeNotifier {
     _refresh = null;
     _renewal?.cancel();
     _renewal = null;
+    _wakeRetry?.cancel();
+    _wakeRetry = null;
+    _wakeAttempt = null;
     _again = false;
   }
 
@@ -301,11 +320,23 @@ class InboxModel extends ChangeNotifier {
       _again = true;
       return;
     }
+    _wakeRetry?.cancel();
+    _wakeRetry = null;
     final run = _refresh = Completer<void>();
     // Measure freshness from the first request in the page set.
     late final Timer validity;
     validity = _renewal = Timer(_reauthorization, () {
-      if (identical(_expiry, validity) || identical(_refresh, run)) _expire();
+      if (identical(_expiry, validity)) {
+        _expire();
+      } else if (identical(_refresh, run)) {
+        if (_wakeAttempt == null) {
+          _expire();
+        } else {
+          // A slow wake read can expire while its previous private state is still hidden.
+          _readFailed(run, const ApiFailure(0));
+          _finishRead(run);
+        }
+      }
     });
     final queryFilter = filter;
     final requestedDetail = openId;
@@ -367,7 +398,9 @@ class InboxModel extends ChangeNotifier {
         return;
       }
       final previouslyExportAuthorized = _exportAuthorized;
+      final waking = _wakeAttempt != null;
       access = newAccess;
+      _wakeAttempt = null;
       _exportAuthorized = canExport;
       var exportRevoked = previouslyExportAuthorized && !_exportAuthorized;
       _accessProblem = null;
@@ -392,7 +425,8 @@ class InboxModel extends ChangeNotifier {
       for (final entry in _uncertainFavorites.entries) {
         final photo = fresh[entry.key];
         if (photo == null) {
-          const message = 'The photograph is no longer in this view. Favorite status could not be checked.';
+          const message =
+              'The photograph is no longer in this view. Favorite status could not be checked.';
           _favoriteMessages[entry.key] = message;
           _notice ??= message;
         } else if (captureIsFavorite(photo) != entry.value) {
@@ -418,6 +452,7 @@ class InboxModel extends ChangeNotifier {
       }
       _reconcile(fresh);
       _resetPreviewRequests();
+      _freshWakePreviews = waking;
       previewRevision++;
       _expiry?.cancel();
       _expiry = validity;
@@ -455,6 +490,17 @@ class InboxModel extends ChangeNotifier {
 
   void _readFailed(Completer<void> run, Object error, {bool paging = false}) {
     if (!identical(_refresh, run)) return;
+    final attempt = _wakeAttempt;
+    if (!paging &&
+        access == null &&
+        attempt != null &&
+        attempt < _retryDelays.length &&
+        _isTransient(error)) {
+      _wakeAttempt = attempt + 1;
+      _wakeRetry = Timer(_retryDelays[attempt], () => unawaited(refresh()));
+      return;
+    }
+    _wakeAttempt = null;
     final problem = error is ApiFailure
         ? error.toString()
         : 'Connection unavailable. Pull to refresh.';
@@ -466,6 +512,7 @@ class InboxModel extends ChangeNotifier {
       _pagingProblem = problem;
     } else {
       _accessProblem = problem;
+      if (attempt != null) _armExpiry();
     }
     for (final id in _uncertainFavorites.keys) {
       final previous = _favoriteMessages[id];
@@ -553,7 +600,7 @@ class InboxModel extends ChangeNotifier {
     openId = id;
     detail = null;
     _previewStates.remove('$id/true');
-    _previewLoads.remove('$id/true');
+    _previewLoads.remove('$id/true')?.cancel.complete();
     previews.remove('$id/true');
     _notify();
     try {
@@ -584,7 +631,7 @@ class InboxModel extends ChangeNotifier {
   }
 
   void closeDetail() {
-    _previewLoads.remove('$openId/true');
+    _previewLoads.remove('$openId/true')?.cancel.complete();
     _detailRead?.complete();
     _detailRead = null;
     openId = null;
@@ -611,12 +658,17 @@ class InboxModel extends ChangeNotifier {
   void _resetPreviewRequests() {
     _previewScope.complete();
     _previewScope = Completer<void>();
+    _freshWakePreviews = false;
     previews.clear();
     _previewStates.clear();
     _previewLoads.clear();
   }
 
-  Future<PreviewData> preview(String id, {bool detail = false}) async {
+  Future<PreviewData> preview(
+    String id, {
+    bool detail = false,
+    Future<void>? abortTrigger,
+  }) async {
     final visible = detail ? (this.detail?['id'] == id) : _byId.containsKey(id);
     if (!active || access == null || workspaceId == null || !visible) {
       return (state: 'discarded', bytes: null);
@@ -626,20 +678,37 @@ class InboxModel extends ChangeNotifier {
       previews[key] = cached;
       return (state: 'ready', bytes: cached);
     }
-    final scope = _previewScope;
-    final detailRead = _detailRead;
-    final existing = _previewLoads[key];
-    if (existing != null) return existing;
     final previous = _previewStates[key];
     if (previous != null && previous != 'ready') {
       return (state: previous, bytes: null);
     }
-    final load = _loadPreview(id, workspaceId!, key, detail, scope, detailRead);
-    _previewLoads[key] = load;
+    final load = _previewLoads.putIfAbsent(key, () {
+      final load = _PreviewLoad();
+      load.result = _loadPreview(
+        id,
+        workspaceId!,
+        key,
+        detail,
+        _previewScope,
+        _detailRead,
+        load.cancel,
+      );
+      return load;
+    });
+    load.consumers++;
     try {
-      return await load;
+      return abortTrigger == null
+          ? await load.result
+          : await Future.any<PreviewData>([
+              load.result,
+              abortTrigger.then((_) => (state: 'discarded', bytes: null)),
+            ]);
     } finally {
-      if (identical(_previewLoads[key], load)) _previewLoads.remove(key);
+      load.consumers--;
+      if (load.consumers == 0 && identical(_previewLoads[key], load)) {
+        _previewLoads.remove(key);
+        load.cancel.complete();
+      }
     }
   }
 
@@ -650,69 +719,93 @@ class InboxModel extends ChangeNotifier {
     bool detail,
     Completer<void> scope,
     Completer<void>? detailRead,
+    Completer<void> cancellation,
   ) async {
     bool current() =>
+        !cancellation.isCompleted &&
         identical(_previewScope, scope) &&
         (detail
             ? openId == id && identical(_detailRead, detailRead)
             : _byId.containsKey(id));
-    final abort = detail && detailRead != null
-        ? Future.any([scope.future, detailRead.future])
-        : scope.future;
-    while (_previewRequests >= 4 && current()) {
-      await Future.any([_previewSlot.future, abort]);
-    }
-    if (!current()) return (state: 'discarded', bytes: null);
-
-    _previewRequests++;
-    try {
-      final preview = await api.preview(
-        id,
-        workspace,
-        detail: detail,
-        abortTrigger: abort,
-      );
+    final abort = Future.any([
+      cancellation.future,
+      scope.future,
+      if (detail && detailRead != null) detailRead.future,
+    ]);
+    final discarded = abort.then<PreviewData>(
+      (_) => (state: 'discarded', bytes: null),
+    );
+    // The wake revision starts without frames. A Server rendering failure can look
+    // like unavailable media, so try again before publishing that placeholder.
+    final retryUnavailable = _freshWakePreviews;
+    for (var attempt = 0; ; attempt++) {
+      if (attempt > 0) {
+        final ready = Completer<void>();
+        final timer = Timer(_retryDelays[attempt - 1], ready.complete);
+        await Future.any([ready.future, abort]);
+        timer.cancel();
+      }
+      while (_previewRequests >= 4 && current()) {
+        await Future.any([_previewSlot.future, abort]);
+      }
       if (!current()) return (state: 'discarded', bytes: null);
-      final bytes = preview.bytes;
-      if (bytes == null || bytes.length > _previewBudget) {
-        final state = bytes == null ? preview.state : 'unavailable';
+
+      _previewRequests++;
+      try {
+        final preview = await Future.any([
+          api.preview(id, workspace, detail: detail, abortTrigger: abort),
+          discarded,
+        ]);
+        if (!current()) return (state: 'discarded', bytes: null);
+        final bytes = preview.bytes;
+        if (bytes == null || bytes.length > _previewBudget) {
+          if (retryUnavailable &&
+              preview.state == 'unavailable' &&
+              attempt < _retryDelays.length) {
+            continue;
+          }
+          final state = bytes == null ? preview.state : 'unavailable';
+          _rememberPreviewState(key, state);
+          return (state: state, bytes: null);
+        }
+        while (previews.isNotEmpty &&
+            (previews.length >= 60 ||
+                previews.values.fold<int>(
+                      bytes.length,
+                      (size, data) => size + data.length,
+                    ) >
+                    _previewBudget)) {
+          previews.remove(previews.keys.first);
+        }
+        previews[key] = bytes;
+        _rememberPreviewState(key, 'ready');
+        return preview;
+      } catch (error) {
+        if (!current()) return (state: 'discarded', bytes: null);
+        if (error is ApiFailure && error.accessUnavailable) {
+          _clearPrivate();
+          _accessProblem = error.toString();
+          _notify();
+          return (state: 'discarded', bytes: null);
+        }
+        final retryable = _isTransient(error);
+        if (retryable && attempt < _retryDelays.length) continue;
+        final state = retryable ? 'retryable' : 'unavailable';
         _rememberPreviewState(key, state);
         return (state: state, bytes: null);
+      } finally {
+        _previewRequests--;
+        _previewSlot.complete();
+        _previewSlot = Completer<void>();
       }
-      while (previews.isNotEmpty &&
-          (previews.length >= 60 ||
-              previews.values.fold<int>(
-                    bytes.length,
-                    (size, data) => size + data.length,
-                  ) >
-                  _previewBudget)) {
-        previews.remove(previews.keys.first);
-      }
-      previews[key] = bytes;
-      _rememberPreviewState(key, 'ready');
-      return preview;
-    } catch (error) {
-      if (!current()) return (state: 'discarded', bytes: null);
-      if (error is ApiFailure && error.accessUnavailable) {
-        _clearPrivate();
-        _accessProblem = error.toString();
-        _notify();
-        return (state: 'discarded', bytes: null);
-      }
-      final retryable =
-          error is! ApiFailure ||
-          error.status == 0 ||
-          error.status == 429 ||
-          error.status >= 500;
-      final state = retryable ? 'retryable' : 'unavailable';
-      _rememberPreviewState(key, state);
-      return (state: state, bytes: null);
-    } finally {
-      _previewRequests--;
-      _previewSlot.complete();
-      _previewSlot = Completer<void>();
     }
   }
+
+  static bool _isTransient(Object error) =>
+      error is TimeoutException ||
+      error is ApiFailure &&
+          !error.accessUnavailable &&
+          (error.status == 0 || error.status == 429 || error.status >= 500);
 
   void _rememberPreviewState(String key, String state) {
     _previewStates[key] = state;
@@ -1016,6 +1109,12 @@ class InboxModel extends ChangeNotifier {
     api.close();
     super.dispose();
   }
+}
+
+class _PreviewLoad {
+  final cancel = Completer<void>();
+  late final Future<PreviewData> result;
+  int consumers = 0;
 }
 
 class _PendingChange {

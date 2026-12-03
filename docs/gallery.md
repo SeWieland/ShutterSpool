@@ -1,6 +1,6 @@
 # Use the Gallery
 
-The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports Favorites and single-photograph JPEG save and share.
+The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports fullscreen inspection, Favorites and single-photograph JPEG save and share.
 
 ## Download photographs
 
@@ -22,6 +22,14 @@ In desktop Chrome over HTTPS, confirm the destination in the browser’s save pi
 If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
 
 Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Inspect a photograph on Android
+
+In the grid under your workspace name, tap a photograph to open its details. Tap the picture again to view it fullscreen. Pinch or use the zoom buttons to inspect it. Drag to pan while enlarged. At **Fit photograph**, swipe left for the next photograph or right for the previous one in the current filter. The arrow buttons also move between photographs.
+
+**Close fullscreen** or Android Back returns to the details of the photograph on screen. Viewers can inspect their authorized previews even when JPEG downloads are disabled.
+
+Browsing requires a connection. After the phone wakes, the app checks your access and automatically retries temporary preview failures.
 
 ## Mark or remove a Favorite on Android
 
