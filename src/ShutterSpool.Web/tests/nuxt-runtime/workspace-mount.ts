@@ -12,6 +12,7 @@ import type { WorkspaceRole } from '../../app/lib/workspace-permissions';
 const transport = vi.hoisted(() => ({
     access: vi.fn(), sources: vi.fn(), page: vi.fn(), waiting: vi.fn(), detail: vi.fn(), save: vi.fn(),
     trash: vi.fn(), favorite: vi.fn(), batch: vi.fn(), failure: vi.fn(), tags: vi.fn(), download: vi.fn(),
+    derivative: vi.fn(),
 }));
 export { transport };
 const sessionCreated = vi.hoisted(() => vi.fn());
@@ -31,6 +32,7 @@ vi.mock('../../app/lib/api', async importOriginal => {
     return { ...original,
         handleFailure: (error: unknown) => { transport.failure(error); return original.handleFailure(error); },
         requestGalleryDownload: transport.download,
+        derivative: transport.derivative,
         api: { management: {
             access: { get: transport.access }, sources: { get: transport.sources }, tags: { get: transport.tags },
             captures: {
@@ -61,8 +63,8 @@ vi.mock('../../app/lib/reconcile', async importOriginal => ({
     },
 }));
 
-export function refresh(ids?: string[], scopes: RefreshScope[] = ['capture']) {
-    return reconcile(ids && new Set(ids), undefined, new Set(scopes));
+export function refresh(ids?: string[], scopes: readonly RefreshScope[] = ['capture'], previews?: PreviewInvalidation) {
+    return reconcile(ids && new Set(ids), previews, new Set(scopes));
 }
 export function photo(id: string, overrides = {}) {
     return { id, displayName: 'Photo ' + id, acceptedAt: new Date('2026-10-10T10:00:00Z'),
@@ -127,7 +129,7 @@ export function buttonIn(root: ParentNode, label: string) {
     if (!button) throw new Error('Missing button: ' + label);
     return new DOMWrapper(button);
 }
-export async function mountWorkspace(options: { role?: WorkspaceRole; curation?: boolean; captureId?: string } = {}) {
+export async function mountWorkspace(options: { role?: WorkspaceRole; curation?: boolean; captureId?: string; realPreviews?: boolean } = {}) {
     if (options.role) transport.access.mockResolvedValue(roleAccess(options.role));
     if (options.curation) transport.sources.mockResolvedValue({ items: [{ id: 'source', curationMode: 'Manual' }] });
     const shell = document.body.appendChild(document.createElement('div'));
@@ -137,7 +139,7 @@ export async function mountWorkspace(options: { role?: WorkspaceRole; curation?:
         route: options.captureId ? { name: 'captures-id', params: { id: options.captureId } } : { name: 'index' },
         attachTo: shell.querySelector('.test-mount')!, props: { captureId: options.captureId },
         global: { stubs: {
-            UIcon: true, AuthorizedPreview: true, CollectionPicker: true, CollectionMove: true, FavoriteControl: true,
+            UIcon: true, AuthorizedPreview: !options.realPreviews, CollectionPicker: true, CollectionMove: true, FavoriteControl: true,
             CaptureEvidence: true, NoDeliveryIntentAction: true, PrivacyErasurePanel: true, CaptureResumeAction: true,
             SourceWorkspace: true, DeliveryWorkspace: true, RetentionSettings: true, TrashWorkspace: true,
             WorkspaceLeave: true, WorkspaceMembers: true,

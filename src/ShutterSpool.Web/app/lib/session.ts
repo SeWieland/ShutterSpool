@@ -86,7 +86,9 @@ export function getManager() {
         await manager.clearStaleState();
         setTimeout(() => { void manager?.clearStaleState(); }, 301_000);
         manager.events.addAccessTokenExpiring(() => { void renew().catch(() => {}); });
-        manager.events.addAccessTokenExpired(() => { void renew().catch(() => {}); });
+        manager.events.addAccessTokenExpired(() => {
+            if (session.value?.expired) void renew().catch(() => {});
+        });
         manager.events.addUserSignedOut(() => clearAccess());
         return manager;
     })().catch((error) => {
@@ -120,6 +122,10 @@ export async function signOut() {
 }
 
 async function renew() {
+    if (session.value?.expired) {
+        session.value = null;
+        clearPrivateAccess();
+    }
     if (renewal) return renewal;
     const current = authenticationGeneration;
     renewal = (async () => {
@@ -193,6 +199,7 @@ export async function completeSignIn() {
 export async function token() {
     let user = session.value;
     if (!user) {
+        if (renewal) return (await renewal).access_token;
         clearAccess();
         throw new Error("Sign in to continue.");
     }

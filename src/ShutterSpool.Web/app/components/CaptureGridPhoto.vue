@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { CaptureInboxItemResponse as Capture, CaptureCurationResponse } from '../api/models';
+import { previewSourceId } from '../lib/workspace-interactions';
 const props = defineProps<{
     capture: Capture;
     selected: boolean;
@@ -10,7 +11,6 @@ const props = defineProps<{
     details: boolean;
     stale: boolean;
     maximumDimension: number;
-    previewGeneration: number;
     camera: string;
 }>();
 const emit = defineEmits<{
@@ -40,7 +40,7 @@ const id = computed(() => String(props.capture.id));
                 profile="thumbnail"
                 :name="capture.displayName ?? 'Capture'"
                 :maximum-dimension="maximumDimension"
-                :force-generation="previewGeneration"
+                :source-id="previewSourceId(capture)"
             />
             <div v-if="details" class="tile-information">
                 <span>{{ capture.displayName }}</span>

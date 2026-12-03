@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { CaptureInboxItemResponse as Capture, CaptureCurationResponse } from '../api/models';
+import { previewSourceId } from '../lib/workspace-interactions';
 
 const props = defineProps<{
     items: Array<{ capture: Capture; retentionWins: boolean; curation?: CaptureCurationResponse | null }>;
     activeId: string;
     stale: boolean;
     maximumDimension: number;
-    previewVersions: Record<string, number>;
 }>();
 const emit = defineEmits<{ open: [payload: { id: string; shift: boolean }] }>();
 </script>
@@ -24,10 +24,10 @@ const emit = defineEmits<{ open: [payload: { id: string; shift: boolean }] }>();
             <ReleaseLifetime v-else :curation="curation" />
             <AuthorizedPreview
                 :capture-id="String(capture.id)"
+                :source-id="previewSourceId(capture)"
                 profile="thumbnail"
                 :name="capture.displayName ?? 'Capture'"
                 :maximum-dimension="maximumDimension"
-                :force-generation="previewVersions[String(capture.id)] ?? 0"
             />
         </button>
     </div>

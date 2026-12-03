@@ -5,7 +5,7 @@ import { flushPromises } from '@vue/test-utils';
 import assert from 'node:assert/strict';
 import { onTestFinished, test, vi } from 'vitest';
 import { defineComponent } from 'vue';
-import { useReconciliation, type PreviewInvalidation, type RefreshScope } from '../../app/lib/reconcile';
+import { allRefreshScopes, useReconciliation, type PreviewInvalidation, type RefreshScope } from '../../app/lib/reconcile';
 import { clearPrivateAccess } from '../../app/lib/session';
 import * as workspaceContext from '../../app/lib/workspace-context';
 
@@ -155,12 +155,13 @@ test('overflow stays bounded and only targeted preview hints invalidate derivati
 });
 
 test('connection recovery interrupts playback while ordinary safety reconciliation does not', async () => {
-    let reads = 0;
-    const client = await reconciliation(async () => { reads++; });
+    const reads: { scopes?: Set<RefreshScope>; previews?: PreviewInvalidation }[] = [];
+    const client = await reconciliation(async (_ids, previews, scopes) => { reads.push({ scopes, previews }); });
     await client.live.initialize();
     const initial = client.live.connectionRecovery.value;
     await client.safety();
-    assert.equal(reads, 2);
+    assert.equal(reads.length, 2);
+    assert.deepEqual(reads[1], { scopes: new Set(allRefreshScopes), previews: { ids: new Set(), all: true } });
     assert.equal(client.live.connectionRecovery.value, initial);
     client.emit('resyncRequired');
     assert.equal(client.live.connectionRecovery.value, initial + 1);

@@ -1,4 +1,12 @@
-import type { CaptureCurationResponse } from '../api/models';
+import type { CaptureCurationResponse, CaptureDetailResponse, CaptureInboxItemResponse } from '../api/models';
+
+export function previewSourceId(capture?: CaptureInboxItemResponse | CaptureDetailResponse | null) {
+    const id = (capture && 'previewAssetId' in capture ? capture.previewAssetId : undefined)
+        ?? capture?.assets?.find(asset => asset.isPrimary && asset.variant === 'JPEG')?.id;
+    if (!id) return undefined;
+    const state = capture?.retention?.availableOriginals?.find(original => original.assetId === id)?.state;
+    return state && state !== 'available' ? null : id;
+}
 
 const deliveryStates: Record<string, { label: string; icon: string; tone: string }> = {
     Delivered: { label: 'Delivered', icon: 'i-lucide-check-check', tone: 'success' },

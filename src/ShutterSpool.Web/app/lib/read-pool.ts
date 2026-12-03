@@ -1,6 +1,6 @@
 type Waiter = { signal: AbortSignal; grant: () => void; cancel: () => void };
 
-/** Limits active metadata transports while allowing obsolete queued work to be removed. */
+/** Limits concurrent reads and removes canceled requests from the queue. */
 export function createReadPool(limit: number) {
     if (!Number.isInteger(limit) || limit < 1) throw new RangeError('Read pool limit must be a positive integer.');
     let active = 0;

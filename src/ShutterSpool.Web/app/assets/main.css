@@ -182,13 +182,6 @@ small,
     text-align: center;
     color: var(--muted);
 }
-.preview-caption {
-    position: absolute;
-    inset: auto 0 0;
-    padding: 16px;
-    background: #17191cf2;
-    border-top: 1px solid var(--border);
-}
 .detail-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
@@ -462,7 +455,7 @@ a:where(:not(.brand)):hover { text-decoration-thickness: 2px; }
 .state-line.attention span:last-child { color: #f0b9aa; font-weight: 600; }
 .preview.thumbnail img { object-fit: cover; }
 @media (prefers-reduced-motion: no-preference) {
-    .preview img { animation: preview-arrival 180ms ease-out; }
+    .preview img.preview-arrival { animation: preview-arrival 180ms ease-out; }
 }
 @keyframes preview-arrival { from { opacity: .65; } to { opacity: 1; } }
 @media (max-width: 420px) {

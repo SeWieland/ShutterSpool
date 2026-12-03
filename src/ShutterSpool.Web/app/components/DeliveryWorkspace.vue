@@ -12,7 +12,6 @@ const props = defineProps<{
     motionEnabled: boolean;
     connected?: boolean;
     recoverySequence?: number;
-    previewVersions?: Record<string, number>;
 }>();
 const destinations = ref<DestinationResponse[]>([]);
 const enabledDestinationKinds = shallowRef<string[]>([]);
@@ -776,7 +775,7 @@ function close() {
             </div>
             <div :ref="element => observeStream(element, String(item.id))" class="recent-stream-frame" :class="{ 'at-stream-end': streamEnds[String(item.id)] }" aria-label="Captures with confirmed delivery work">
                 <TransitionGroup :name="motionEnabled && !suppressStreamMotion ? 'stream' : undefined" tag="div" class="recent-stream">
-                    <AuthorizedPreview :maximum-dimension="gridMaximumDimension" v-for="row in confirmedCaptures(String(item.id))" :key="String(row.captureId)" :capture-id="String(row.captureId)" :force-generation="previewVersions?.[String(row.captureId)] ?? 0" profile="thumbnail" name="Capture with confirmed delivery work" />
+                    <AuthorizedPreview :maximum-dimension="gridMaximumDimension" v-for="row in confirmedCaptures(String(item.id))" :key="String(row.captureId)" :capture-id="String(row.captureId)" profile="thumbnail" name="Capture with confirmed delivery work" />
                 </TransitionGroup>
             </div>
         </article>
