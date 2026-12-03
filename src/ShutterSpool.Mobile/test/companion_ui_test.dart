@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -665,15 +666,40 @@ void main() {
       final restore = Completer<bool>();
       final auth = _Session(signedIn: false)..restoreGate = restore;
       final api = _Api();
-      final logo = find.image(const AssetImage('assets/shutter-color.png'));
       final loading = find.bySemanticsLabel('Restoring sign-in…');
+      final layers = find.descendant(
+        of: loading,
+        matching: find.byType(Transform),
+      );
+      double angle(Finder layer) {
+        final matrix = tester.widget<Transform>(layer).transform;
+        return math.atan2(matrix.entry(1, 0), matrix.entry(0, 0)) * 180 / math.pi;
+      }
 
       await tester.pumpWidget(
         MainApp(auth: auth, exporter: _Exporter(), apiFactory: (_, _) => api),
       );
       expect(find.byType(TextField), findsNothing);
       expect(find.text('Amber.jpg'), findsNothing);
-      expect(logo, findsOneWidget);
+      expect(loading, findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(layers, findsNWidgets(2));
+      // The shutter holds its 60-degree detent while the ribbons keep moving.
+      await tester.pump(const Duration(milliseconds: 950));
+      expect(angle(layers.first), closeTo(23.75, .001));
+      expect(angle(layers.last), closeTo(60, .001));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(angle(layers.first), closeTo(27.5, .001));
+      expect(angle(layers.last), closeTo(60, .001));
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(angle(layers.last), closeTo(120, .001));
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpAndSettle();
+      expect(angle(layers.first), 0);
+      expect(angle(layers.last), 0);
       expect(loading, findsOneWidget);
 
       restore.complete(true);
