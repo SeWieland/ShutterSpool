@@ -640,8 +640,9 @@ class AuthSession {
         _check(generation);
         final session = _session;
         if (session == null) throw invalidSession;
-        if (_valid(session) && session.access != rejected)
+        if (_valid(session) && session.access != rejected) {
           return session.access;
+        }
         final refresh = _refreshing ??= _guardIdentity(
           generation,
           () => _refresh(generation, session),
