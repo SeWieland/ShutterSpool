@@ -74,8 +74,8 @@ public sealed class ArchitectureDatabaseTests
         await using var database = new ShutterSpoolDbContext(fixture.Options);
         await new DatabaseInitializer(database).InitializeAsync(fixture.SpoolRoot, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("20261025211318_InitialCreate", database.Database.GetMigrations().First());
-        Assert.EndsWith("_ViewerJpegDownloads", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
-        Assert.Equal(4, database.Database.GetMigrations().Count());
+        Assert.EndsWith("_OfflinePreviewDeviceUnlock", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
+        Assert.Equal(5, database.Database.GetMigrations().Count());
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
         Assert.False(database.Database.HasPendingModelChanges());
         Assert.Null(database.Model.FindEntityType("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationRecipientEntity"));
