@@ -68,6 +68,8 @@ class SyntheticWorkspace {
   final writes = <({String operation, String id, int expectedRevision})>[];
   final downloads = <String>[];
   final unexpected = <String>[];
+  final favorites = <String>{};
+  bool failRefresh = false;
 
   CompanionApi connect(Uri origin, Future<String> Function(Uri) bearer) =>
       CompanionApi(origin, bearer, client: MockClient(_respond));
@@ -85,6 +87,8 @@ class SyntheticWorkspace {
       'displayName': name,
       'acceptedAt': '2026-01-02T12:00:00Z',
       'curation': state[id],
+      'isFavorite': favorites.contains(id),
+      'retention': {'captureRevision': 1, 'isFavorite': favorites.contains(id)},
       'assets': [
         {
           'id': id,
@@ -154,10 +158,23 @@ class SyntheticWorkspace {
       });
     }
     if (path == '/management/captures') {
+      if (failRefresh) return json({}, 503);
       return json({
         'items': state.keys.map(capture).toList(),
         'nextCursor': null,
       });
+    }
+    if (request.method == 'PUT' &&
+        path == '/management/captures/$photoId/favorite') {
+      if (!curator) return json({}, 403);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (body['expectedRevision'] != 1) return json({}, 409);
+      if (body['isFavorite'] == true) {
+        favorites.add(photoId);
+      } else {
+        favorites.remove(photoId);
+      }
+      return json({});
     }
     if (request.method == 'GET' &&
         state.containsKey(request.url.pathSegments.last) &&

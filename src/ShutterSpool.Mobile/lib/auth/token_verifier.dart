@@ -6,6 +6,8 @@ import 'package:jose/jose.dart';
 import 'oidc.dart';
 
 class TokenVerifier {
+  static const _clockTolerance = Duration(seconds: 30);
+
   TokenVerifier(this.provider, this.transport, this.clock);
   final OidcProvider provider;
   final AuthTransport transport;
@@ -62,6 +64,7 @@ class TokenVerifier {
     );
     final claims = payload.jsonContent as Map<String, dynamic>;
     final now = clock().millisecondsSinceEpoch ~/ 1000;
+    final latestStart = now + _clockTolerance.inSeconds;
     final exp = claims['exp'];
     final iat = claims['iat'];
     final nbf = claims['nbf'];
@@ -69,9 +72,9 @@ class TokenVerifier {
         exp is! int ||
         iat is! int ||
         exp <= iat ||
-        iat > now ||
+        iat > latestStart ||
         (!allowExpired && exp <= now) ||
-        (nbf != null && (nbf is! int || nbf > now || nbf >= exp))) {
+        (nbf != null && (nbf is! int || nbf > latestStart || nbf >= exp))) {
       throw invalidSession;
     }
     requiredText(claims['sub']);

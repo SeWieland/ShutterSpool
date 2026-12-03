@@ -182,6 +182,18 @@ Do not infer another provider's compatibility from the Keycloak configuration; v
 Sign-out clears the local browser session and attempts the provider's end-session flow. A provider session may survive when that flow is unavailable or fails; logout does not revoke already issued access tokens by itself.
 When bundled Keycloak uses external PostgreSQL, configure `KC_DB_URL_HOST`, `KC_DB_URL_DATABASE` and `KC_DB_USERNAME` in `config/identity.env`, and supply its database password secret.
 
+### Bundled Keycloak session policy
+
+The reconciler removes the `offline_access` scope from the bundled web, server and enrollment clients.
+Keycloak rejects refresh attempts that use an existing offline grant for these clients after the scope is removed.
+Ordinary browser single sign-on keeps its existing idle and maximum limits.
+
+When `SHUTTERSPOOL_APP_ORIGIN` is configured, the reconciler grants optional `offline_access` to the bundled mobile client.
+It sets both the shared realm and mobile client offline session limits to 90 days of inactivity and 365 days total.
+Mobile access tokens last five minutes. The app can obtain a new token while the offline session is valid.
+
+The reconciler preserves offline scope assignments on operator-managed clients in the same realm. The realm limits also apply to their offline sessions.
+
 ### Android sign-in with bundled Keycloak
 
 Use these settings to prepare a test instance for the Android development build. Live sign-in requires a verified Android association for the installed build.
@@ -191,7 +203,10 @@ Use these settings to prepare a test instance for the Android development build.
 3. After the identity reconciler and Server start, check that the application's `/auth/config` returns `mobile.clientId` alongside the web fields. Leave `MobileOrigin` absent for browser-only or external OIDC installations.
 
 The bundled configuration enables Resource Indicators and provisions the public `shutterspool-mobile` client with PKCE S256.
+The bundled reconciler disables **Full scope allowed** (`fullScopeAllowed: false`) when creating or updating `shutterspool-mobile`.
+If you manage this client manually, disable the same setting to prevent Keycloak account roles from adding another audience during refresh.
 The signed access token must carry the selected origin as its sole audience, including after refresh. Recheck that profile when upgrading Keycloak.
+See the [bundled Keycloak session policy](#bundled-keycloak-session-policy) for the offline session limits and scope assignments.
 
 Mobile-enabled installations use the exact callback `https://mobile-auth.shutterspool.com/oauth/callback`.
 The ShutterSpool domain operator serves two static HTTPS responses on that host.

@@ -34,7 +34,20 @@ If sign-in ends on the browser retry page, confirm the installed APK's associati
 You can exercise the [synthetic emulator journeys](#verification-boundaries) before the live callback is ready.
 
 After sign-in, choose a workspace. If you have an invitation and no membership yet, select **Open Join workspace in browser**, then return to the app and select **Refresh workspaces**.
-For photograph export, follow the [Android Gallery instructions](../../docs/gallery.md#save-or-share-a-jpeg-on-android).
+Follow the Gallery guides to [mark a Favorite](../../docs/gallery.md#mark-or-remove-a-favorite-on-android) or [save and share a JPEG](../../docs/gallery.md#save-or-share-a-jpeg-on-android).
+
+### Stay signed in or switch accounts
+
+On an instance using the [updated bundled Keycloak policy](../../deploy/README.md#bundled-keycloak-session-policy), the app can restore a saved sign-in after it closes.
+The offline session expires after 90 days without a refresh or 365 days from sign-in, whichever comes first.
+If you still have an ordinary session from before the update, sign out and sign in again to request a long-lived session.
+
+If the identity provider explicitly rejects the offline scope, the app tries ordinary sign-in once.
+If the provider uses an ordinary session for this app, you may need to sign in again sooner.
+
+To switch accounts, open **Account and workspaces → Sign out**. Choose **Sign in with browser** and sign in with the other account.
+Sign-out clears local access and requests revocation of the saved grant when possible.
+If the app says remote sign-out could not be confirmed, revoke app access in the previous identity account or ask your operator for help.
 
 ## Verification boundaries
 

@@ -17,8 +17,14 @@ const invalidSession = AuthFailure(
   'Sign-in could not be verified. Please sign in again.',
 );
 const cancelled = AuthFailure('Sign-in was cancelled. You can try again.');
+const invalidScope = AuthFailure(
+  'The identity provider rejected the requested sign-in scope.',
+);
 const unavailable = AuthFailure(
   'Could not reach the sign-in service. Check the connection and try again.',
+);
+const requestRejected = AuthFailure(
+  'The identity provider rejected this request. Please sign in again.',
 );
 
 String requiredText(dynamic value) {
@@ -61,6 +67,7 @@ class AuthTransport {
   Future<Map<String, dynamic>> json(
     Uri uri, {
     Map<String, String>? form,
+    bool ignoreResponseBody = false,
   }) async {
     final abort = Completer<void>();
     try {
@@ -68,6 +75,7 @@ class AuthTransport {
         uri,
         form,
         abort.future,
+        ignoreResponseBody,
       ).timeout(const Duration(seconds: 15));
     } on TimeoutException {
       throw unavailable;
@@ -82,6 +90,7 @@ class AuthTransport {
     Uri initial,
     Map<String, String>? form,
     Future<void> abort,
+    bool ignoreResponseBody,
   ) async {
     var uri = initial;
     for (var redirects = 0; redirects <= 3; redirects++) {
@@ -110,7 +119,12 @@ class AuthTransport {
         continue;
       }
       if (response.statusCode >= 500) throw unavailable;
+      if (form != null &&
+          (response.statusCode == 400 || response.statusCode == 401)) {
+        throw requestRejected;
+      }
       if (response.statusCode != 200) throw invalidSession;
+      if (ignoreResponseBody) return {};
       return jsonDecode(utf8.decode(received.takeBytes()))
           as Map<String, dynamic>;
     }
@@ -126,6 +140,8 @@ class OidcProvider {
     this.authorize,
     this.token,
     this.keys,
+    this.revocation,
+    this.offlineAccess,
   );
   final Uri origin;
   final String issuer;
@@ -133,14 +149,17 @@ class OidcProvider {
   final Uri authorize;
   final Uri token;
   final Uri keys;
+  final Uri? revocation;
+  final bool offlineAccess;
 
-  Map<String, String> get binding => {
+  Map<String, String?> get binding => {
     'origin': origin.toString(),
     'issuer': issuer,
     'client': clientId,
     'authorization': authorize.toString(),
     'token': token.toString(),
     'keys': keys.toString(),
+    'revocation': revocation?.toString(),
   };
 
   static Future<OidcProvider> discover(
@@ -163,6 +182,8 @@ class OidcProvider {
       authority.replace(path: '$path/.well-known/openid-configuration'),
     );
     if (discovery['issuer'] != issuer) throw invalidSession;
+    final revocation = discovery['revocation_endpoint'];
+    final scopes = discovery['scopes_supported'];
     return OidcProvider(
       origin,
       issuer,
@@ -170,6 +191,8 @@ class OidcProvider {
       httpsUri(discovery['authorization_endpoint']),
       httpsUri(discovery['token_endpoint']),
       httpsUri(discovery['jwks_uri']),
+      revocation == null ? null : httpsUri(revocation),
+      revocation != null && scopes is List && scopes.contains('offline_access'),
     );
   }
 }
@@ -186,6 +209,10 @@ String authorizationCode(String response, String state, String issuer) {
       params['iss']?.single != issuer) {
     throw invalidSession;
   }
-  if (params.containsKey('error')) throw cancelled;
+  if (params.containsKey('error')) {
+    if (params.containsKey('code')) throw invalidSession;
+    if (params['error']?.single == 'invalid_scope') throw invalidScope;
+    throw cancelled;
+  }
   return requiredText(params['code']?.single);
 }

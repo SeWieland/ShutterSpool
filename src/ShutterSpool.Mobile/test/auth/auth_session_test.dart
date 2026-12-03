@@ -55,6 +55,18 @@ void main() {
   late bool redirectToken;
   late Map<String, dynamic> idOverrides;
   late String discoveryTokenEndpoint;
+  late String? revocationEndpoint;
+  late List<String> scopes;
+  late List<Map<String, String>> revocations;
+  late int revocationStatus;
+  late Future<void> Function() revokeWait;
+  final uncertainRemote = throwsA(
+    isA<AuthFailure>().having(
+      (failure) => failure.message,
+      'message',
+      contains('Remote sign-out could not be confirmed'),
+    ),
+  );
   late Future<void> Function() browserWait;
   late String Function(String) callback;
   late Future<void> Function() tokenWait;
@@ -72,6 +84,11 @@ void main() {
     redirectConfig = false;
     redirectToken = false;
     discoveryTokenEndpoint = '$issuer/token';
+    revocationEndpoint = '$issuer/revoke';
+    scopes = ['openid', 'offline_access'];
+    revocations = [];
+    revocationStatus = 200;
+    revokeWait = () async {};
     browserWait = () async {};
     callback = (url) => url;
     tokenWait = () async {};
@@ -121,7 +138,18 @@ void main() {
               'authorization_endpoint': '$issuer/login',
               'token_endpoint': discoveryTokenEndpoint,
               'jwks_uri': '$issuer/keys',
+              'scopes_supported': scopes,
+              'revocation_endpoint': ?revocationEndpoint,
             };
+          case '$issuer/revoke':
+            expect(req.method, 'POST');
+            revocations.add(req.bodyFields);
+            await revokeWait();
+            return http.Response(
+              '',
+              revocationStatus,
+              headers: {'location': 'https://elsewhere.test/revoke'},
+            );
           case '$issuer/keys':
             keyReads++;
             result = {
@@ -169,7 +197,7 @@ void main() {
             result = {
               'token_type': 'Bearer',
               'access_token': access,
-              'refresh_token': 'controlled-refresh',
+              'refresh_token': 'controlled-refresh-$exchanges',
             };
             if (form['grant_type'] == 'authorization_code') {
               expect(form['code'], 'controlled-code');
@@ -194,7 +222,7 @@ void main() {
                 ...idOverrides,
               });
             } else {
-              expect(form['refresh_token'], 'controlled-refresh');
+              expect(form['refresh_token'], startsWith('controlled-refresh-'));
             }
           default:
             fail('Unexpected HTTP recipient.');
@@ -209,6 +237,11 @@ void main() {
     await auth.signIn('$origin/');
     expect(auth.subject, 'photographer');
     expect(authorization.queryParameters['resource'], origin);
+    expect(authorization.queryParameters['scope'], 'openid offline_access');
+    expect(
+      authorization.queryParameters['prompt']!.split(' '),
+      contains('login'),
+    );
     final restored = session();
     expect(await restored.restore(), isTrue);
     final resource = Uri.parse('$origin/api/workspaces');
@@ -233,6 +266,198 @@ void main() {
       ),
       throwsA(isA<AuthFailure>()),
     );
+    await restored.signOut();
+    expect(revocations, [
+      {
+        'client_id': clientId,
+        'token_type_hint': 'refresh_token',
+        'token': 'controlled-refresh-2',
+      },
+    ]);
+  });
+
+  test(
+    'an external provider without offline scope keeps ordinary sign-in',
+    () async {
+      scopes = ['openid'];
+      await session().signIn(origin);
+      expect(authorization.queryParameters['scope'], 'openid');
+    },
+  );
+
+  test(
+    'a validated invalid_scope retries once with fresh ordinary authorization',
+    () async {
+      final requests = <Uri>[];
+      callback = (url) {
+        requests.add(authorization);
+        if (requests.length > 1) return url;
+        final parsed = Uri.parse(url);
+        return parsed
+            .replace(
+              queryParameters: {...parsed.queryParameters}
+                ..remove('code')
+                ..['error'] = 'invalid_scope',
+            )
+            .toString();
+      };
+      final auth = session();
+      await auth.signIn(origin);
+      expect(requests.map((r) => r.queryParameters['scope']), [
+        'openid offline_access',
+        'openid',
+      ]);
+      for (final parameter in ['nonce', 'state', 'code_challenge']) {
+        expect(
+          requests.first.queryParameters[parameter],
+          isNot(requests.last.queryParameters[parameter]),
+        );
+      }
+      expect(exchanges, 1);
+      expect(auth.signInNotice, contains('ordinary session lifetime'));
+    },
+  );
+
+  test('a forged invalid_scope callback cannot trigger fallback', () async {
+    var attempts = 0;
+    callback = (url) {
+      attempts++;
+      final parsed = Uri.parse(url);
+      return parsed
+          .replace(
+            queryParameters: {...parsed.queryParameters}
+              ..remove('code')
+              ..['state'] = 'foreign'
+              ..['error'] = 'invalid_scope',
+          )
+          .toString();
+    };
+    await expectLater(session().signIn(origin), throwsA(isA<AuthFailure>()));
+    expect(attempts, 1);
+    expect(exchanges, 0);
+  });
+
+  test('an unavailable previous revoker leaves a warning without blocking new sign-in', () async {
+    await session().signIn(origin);
+    revocationStatus = 503;
+    final auth = session();
+    await auth.signIn(origin);
+    expect(auth.subject, 'photographer');
+    expect(exchanges, 2);
+    expect(
+      auth.signInNotice,
+      contains('Previous remote sign-out could not be confirmed'),
+    );
+  });
+
+  test('cancelling account replacement reports failed previous revocation to the active sign-out', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    final started = Completer<void>();
+    final finish = Completer<void>();
+    revocationStatus = 503;
+    revokeWait = () {
+      started.complete();
+      return finish.future;
+    };
+    final signIn = expectLater(
+      auth.signIn(origin),
+      throwsA(isA<AuthFailure>()),
+    );
+    await started.future;
+    final signOut = expectLater(auth.signOut(), uncertainRemote);
+    finish.complete();
+    await Future.wait([signIn, signOut]);
+    expect(await session().restore(), isFalse);
+    expect(revocations, hasLength(1));
+  });
+
+  test('cancelling the next browser login retains a completed remote revocation failure', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    revocationStatus = 503;
+    final opened = Completer<void>();
+    final close = Completer<void>();
+    browserWait = () {
+      opened.complete();
+      return close.future;
+    };
+    final attempt = expectLater(
+      auth.signIn(origin),
+      throwsA(isA<AuthFailure>()),
+    );
+    await opened.future;
+    await expectLater(auth.signOut(), uncertainRemote);
+    close.complete();
+    await attempt;
+    expect(await session().restore(), isFalse);
+    expect(revocations, hasLength(1));
+  });
+
+  test('a long-idle device accepts only a verified replacement after key retirement', () async {
+    await session().signIn(origin);
+    clock = clock.add(const Duration(days: 70));
+    signingKey = otherKey;
+    final oldKey = publicKey;
+    publicKey = {
+      for (final k in ['n', 'e', 'kid', 'kty']) k: otherKey[k],
+    };
+    try {
+      final restored = session();
+      expect(await restored.restore(), isTrue);
+      expect(restored.subject, 'photographer');
+      expect(exchanges, 2);
+      expect(
+        await restored.bearer(
+          Uri.parse(origin),
+          generation: restored.generation,
+        ),
+        access,
+      );
+    } finally {
+      publicKey = oldKey;
+    }
+  });
+
+  test('an existing ordinary session can upgrade its old storage binding and sign out', () async {
+    await session().signIn(origin);
+    const storage = FlutterSecureStorage();
+    final entry = (await storage.readAll()).entries.single;
+    final record = jsonDecode(entry.value) as Map<String, dynamic>;
+    (record['binding'] as Map).remove('revocation');
+    record.remove('expiry');
+    await storage.write(key: entry.key, value: jsonEncode(record));
+    final restored = session();
+    expect(await restored.restore(), isTrue);
+    await restored.signOut();
+    expect(revocations.single['token'], 'controlled-refresh-1');
+  });
+
+  test('a redirected revocation clears local credentials and reports an unconfirmed remote sign-out', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    revocationStatus = 307;
+    await expectLater(
+      auth.signOut(),
+      throwsA(
+        isA<AuthFailure>().having(
+          (error) => error.message,
+          'message',
+          contains('on this device'),
+        ),
+      ),
+    );
+    expect(contacted.any((url) => url.host == 'elsewhere.test'), isFalse);
+    expect(revocations, hasLength(1));
+    expect(auth.subject, isNull);
+    expect(await session().restore(), isFalse);
+  });
+
+  test('restore refuses a changed revocation endpoint', () async {
+    await session().signIn(origin);
+    revocationEndpoint = 'https://elsewhere.test/revoke';
+    await expectLater(session().restore(), throwsA(isA<AuthFailure>()));
+    expect(contacted.any((url) => url.host == 'elsewhere.test'), isFalse);
   });
 
   for (final invalid in [
@@ -250,6 +475,48 @@ void main() {
         expect(exchanges, 0);
       },
     );
+  }
+
+  for (final seconds in [3, 30]) {
+    test('signs in when the issuer clock is $seconds seconds ahead', () async {
+      final issued = clock.millisecondsSinceEpoch ~/ 1000 + seconds;
+      idOverrides = {'iat': issued, 'nbf': issued, 'exp': issued + 300};
+      accessOverrides = {'iat': issued, 'nbf': issued, 'exp': issued + 300};
+      final auth = session();
+      await auth.signIn(origin);
+      expect(
+        await auth.bearer(Uri.parse(origin), generation: auth.generation),
+        access,
+      );
+    });
+  }
+
+  for (final tokenType in ['ID', 'access']) {
+    for (final claim in ['iat', 'nbf']) {
+      test('rejects a $tokenType token with $claim 31 seconds ahead', () async {
+        final overrides = tokenType == 'ID' ? idOverrides : accessOverrides;
+        overrides[claim] = clock.millisecondsSinceEpoch ~/ 1000 + 31;
+        await expectLater(
+          session().signIn(origin),
+          throwsA(isA<AuthFailure>()),
+        );
+      });
+    }
+  }
+
+  for (final (reason, claims) in [
+    ('at exact expiry', (int now) => {'iat': now - 60, 'exp': now}),
+    (
+      'with nbf equal to expiry',
+      (int now) => {'nbf': now + 10, 'exp': now + 10},
+    ),
+    ('with nbf after expiry', (int now) => {'nbf': now + 11, 'exp': now + 10}),
+    ('with a nonnumeric nbf', (int _) => {'nbf': 'tomorrow'}),
+  ]) {
+    test('rejects a signed bearer $reason', () async {
+      accessOverrides = claims(clock.millisecondsSinceEpoch ~/ 1000);
+      await expectLater(session().signIn(origin), throwsA(isA<AuthFailure>()));
+    });
   }
 
   for (final invalid in <Map<String, dynamic>>[
@@ -399,9 +666,13 @@ void main() {
       throwsA(isA<AuthFailure>()),
     );
     await started.future;
-    await auth.signOut();
+    await expectLater(auth.signOut(), uncertainRemote);
     completed.complete();
     await pending;
+    expect(revocations.map((r) => r['token']), [
+      'controlled-refresh-1',
+      'controlled-refresh-2',
+    ]);
     expect(await session().restore(), isFalse);
     expect(auth.subject, isNull);
   });
@@ -429,6 +700,59 @@ void main() {
       expect(auth.origin, isNull);
     },
   );
+
+  test('a grant received after sign-in was cancelled is revoked', () async {
+    final started = Completer<void>();
+    final released = Completer<void>();
+    tokenWait = () {
+      started.complete();
+      return released.future;
+    };
+    final auth = session();
+    final pending = expectLater(
+      auth.signIn(origin),
+      throwsA(isA<AuthFailure>()),
+    );
+    await started.future;
+    await expectLater(auth.signOut(), uncertainRemote);
+    released.complete();
+    await pending;
+    expect(revocations.single['token'], 'controlled-refresh-1');
+    expect(await session().restore(), isFalse);
+  });
+
+  test('lost issuance response reports uncertain revocation and leaves local storage empty', () async {
+    tokenWait = () async =>
+        throw http.ClientException('Synthetic response lost');
+    final auth = session();
+    await expectLater(auth.signIn(origin), throwsA(isA<AuthFailure>()));
+    await expectLater(auth.signOut(), uncertainRemote);
+    expect(await session().restore(), isFalse);
+    expect(revocations, isEmpty);
+  });
+
+  test('failed revocation of a late rotated token cannot report confirmed sign-out', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    final started = Completer<void>();
+    final released = Completer<void>();
+    tokenWait = () {
+      started.complete();
+      return released.future;
+    };
+    clock = clock.add(const Duration(minutes: 2));
+    final pending = expectLater(
+      auth.bearer(Uri.parse(origin), generation: auth.generation),
+      throwsA(isA<AuthFailure>()),
+    );
+    await started.future;
+    await expectLater(auth.signOut(), uncertainRemote);
+    revocationStatus = 503;
+    released.complete();
+    await pending;
+    expect(revocations.last['token'], 'controlled-refresh-2');
+    expect(await session().restore(), isFalse);
+  });
 
   test('restoring refuses changed token recipient before transmitting saved refresh', () async {
     await session().signIn(origin);

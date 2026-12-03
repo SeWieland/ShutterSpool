@@ -1,6 +1,6 @@
 # Use the Gallery
 
-The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports single-photograph JPEG save and share.
+The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports Favorites and single-photograph JPEG save and share.
 
 ## Download photographs
 
@@ -22,6 +22,19 @@ In desktop Chrome over HTTPS, confirm the destination in the browser’s save pi
 If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
 
 Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Mark or remove a Favorite on Android
+
+In the [Android development build](../src/ShutterSpool.Mobile/README.md#connect-and-sign-in), double-tap a photograph in the grid to mark it as a Favorite.
+A filled heart appears on the tile once the change is saved. Double-tap only adds a Favorite.
+
+You can also open a photograph and choose **Mark Favorite** or **Remove Favorite**.
+Owners, Administrators and Curators can make changes. Viewers can see the filled heart on photographs they can access.
+
+Removing a Favorite applies ordinary cleanup rules immediately.
+A photograph may already be due for cleanup, and automatic cleanup still keeps the Trash recovery window. See [Favorites and retention](retention.md#favorites-and-other-protections).
+
+If the app cannot confirm a change, refresh and check the heart before trying again.
 
 ## Save or share a JPEG on Android
 

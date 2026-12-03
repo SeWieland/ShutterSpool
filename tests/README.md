@@ -11,7 +11,7 @@ Docker scans the literal build-stage references in `deploy/Server.Dockerfile`, t
 GitHub-managed CodeQL scans Actions, C#, JavaScript/TypeScript and Python on supported pushes and pull requests and on its scheduled runs. Static analysis complements the checks below; it does not qualify camera or recovery behavior.
 The [CI workflow](../.github/workflows/ci.yml) runs SonarQube analysis on `main` pushes, same-repository pull requests targeting `main`, and configured manual runs. Changes from fork and Dependabot PRs are scanned as part of `main` after merge.
 Analysis starts alongside `verify` and waits up to 15 minutes after its build for coverage from that run. `verify` publishes nonempty .NET XML, frontend LCOV, and Python XML reports once the tests that generate them pass.
-Vitest maps coverage to the original TypeScript and Vue files. SonarQube keeps Web test fixtures and standalone Python test scripts in static analysis and excludes them from production coverage. Generated clients and build output are excluded.
+Vitest maps coverage to the original TypeScript and Vue files. SonarQube keeps Web test fixtures, standalone Python test scripts and `verify-keycloak-bootstrap.ps1` in static analysis and excludes them from production coverage. Generated clients and build output are excluded.
 See the [contribution guide](../CONTRIBUTING.md#submit-a-reviewable-change) for rerunning the separate SonarQube Quality Gate check.
 
 Pushes to `main` and all pull requests run the .NET suites with PostgreSQL, frontend type/test/build checks, migration and generated-client consistency checks, camera-client security, edge certificate validation and release-builder checks.

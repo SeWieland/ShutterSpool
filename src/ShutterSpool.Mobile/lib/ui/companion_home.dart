@@ -97,6 +97,15 @@ class _CompanionHomeState extends State<CompanionHome> {
       if (mounted && _authAttempt == attempt) _signInMessage = failure.message;
     } finally {
       if (mounted && _authAttempt == attempt) {
+        final notice = widget.auth.signInNotice;
+        if (notice.isNotEmpty) {
+          if (_inbox == null) {
+            _signInMessage = [?_signInMessage, notice].join(' ');
+          } else {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(notice)));
+          }
+        }
         setState(() => _signingIn = false);
       }
     }
@@ -266,9 +275,37 @@ class _CompanionHomeState extends State<CompanionHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (_restoring) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  'assets/shutter-color.png',
+                  width: 72,
+                  height: 72,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(height: 20),
+                const SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: 'Restoring sign-in…',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final model = _inbox;
     if (model == null) {
-      final waiting = _restoring || _signingIn || _signingOut;
+      final waiting = _signingIn || _signingOut;
       return Scaffold(
         body: SafeArea(
           child: Center(
@@ -318,9 +355,7 @@ class _CompanionHomeState extends State<CompanionHome> {
                   FilledButton(
                     onPressed: waiting ? null : _signIn,
                     child: Text(
-                      _restoring
-                          ? 'Restoring sign-in…'
-                          : _signingIn
+                      _signingIn
                           ? 'Waiting for browser…'
                           : _signingOut
                           ? 'Signing out…'

@@ -211,6 +211,25 @@ class _PhotoDetailState extends State<PhotoDetail> {
                         ),
                       ),
                       const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FavoriteButton(model: model, photo: photo),
+                      ),
+                      if (captureIsFavorite(photo) && model.canCurate)
+                        const StatusText(
+                          'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.',
+                        ),
+                      if (model.favoriteMessage(widget.id) case final message?)
+                        StatusText(message),
+                      if (model.favoriteNeedsRefresh(widget.id) && !model.busy)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: model.refresh,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Refresh Favorite'),
+                          ),
+                        ),
                       Text(
                         releaseLabel(photo),
                         style: theme.textTheme.titleMedium,

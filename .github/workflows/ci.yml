@@ -240,7 +240,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           # The scanner reads these reports at end, after verify has uploaded them.
-          # The scanner classifies shared Vitest fixtures and standalone Python test scripts as source.
+          # The scanner classifies shared Vitest fixtures and standalone Python/Keycloak test scripts as source.
           # Keep them in static analysis and out of production coverage.
           # The PostgreSQL bootstrap script uses psql syntax outside Sonar's Oracle PL/SQL dialect.
           "$RUNNER_TEMP/sonar/dotnet-sonarscanner" begin \
@@ -251,7 +251,7 @@ jobs:
             /d:sonar.projectBaseDir="$GITHUB_WORKSPACE" \
             /d:sonar.scanner.scanAll=true \
             /d:sonar.python.version=3.10,3.11,3.12 \
-            /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py" \
+            /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py,tests/verify-keycloak-bootstrap.ps1" \
             /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql" \
             /d:sonar.cs.vscoveragexml.reportsPaths="$RUNNER_TEMP/ci-coverage/dotnet.xml" \
             /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info" \

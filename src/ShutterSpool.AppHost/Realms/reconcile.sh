@@ -68,17 +68,21 @@ reconcile_mapper() {
   /opt/keycloak/bin/kcadm.sh create "clients/$client_uuid/protocol-mappers/models" -r shutterspool "$@"
 }
 
-reconcile_client shutterspool-server shutterspool-server-client.json >/dev/null
-if [ -n "${SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET:-}" ]; then
-  realm_scopes=$(/opt/keycloak/bin/kcadm.sh get client-scopes -r shutterspool --fields name,id --format csv)
-  admin_scope=$(printf '%s\n' "$realm_scopes" | sed -n 's/^"kc-admin-api","\([a-zA-Z0-9_-]*\)"$/\1/p')
-  case "$admin_scope" in
-    ''|*[!a-zA-Z0-9_-]*)
-      printf '%s\n' 'Expected one Keycloak kc-admin-api scope for enrollment.' >&2
-      exit 1
-      ;;
-    *) ;;
+scope_id() {
+  local scope_name="$1" requirement="${2:-required}" scopes rows id
+  scopes=$(/opt/keycloak/bin/kcadm.sh get client-scopes -r shutterspool --fields name,id --format csv) || return 1
+  rows=$(printf '%s\n' "$scopes" | sed -n "/^\"$scope_name\",/p")
+  if [ -z "$rows" ] && [ "$requirement" = optional ]; then return 0; fi
+  id=$(printf '%s\n' "$rows" | sed "s/^\"$scope_name\",\"\([a-zA-Z0-9_-]*\)\"$/\1/")
+  case "$id" in
+    ''|*[!a-zA-Z0-9_-]*) printf 'Expected one Keycloak %s scope.\n' "$scope_name" >&2; return 1;;
+    *) printf '%s' "$id";;
   esac
+}
+
+server_client=$(reconcile_client shutterspool-server shutterspool-server-client.json)
+if [ -n "${SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET:-}" ]; then
+  admin_scope=$(scope_id kc-admin-api)
 
   enrollment_client=$(reconcile_client shutterspool-enrollment shutterspool-enrollment-client.json)
   # Updating client settings does not reconcile scope mappings. Remove an optional mapping before making it default.
@@ -94,12 +98,29 @@ web_client=$(reconcile_client shutterspool-web shutterspool-web-client.json)
 reconcile_mapper "$web_client" shutterspool-server-audience -f /opt/shutterspool/shutterspool-server-audience-mapper.json
 reconcile_mapper "$web_client" shutterspool-email-verified -f /opt/shutterspool/shutterspool-email-verified-mapper.json
 
+offline_scope=$(scope_id offline_access optional)
+if [ -n "$offline_scope" ]; then
+  enrollment_client=${enrollment_client:-$(client_id shutterspool-enrollment)}
+  # Keycloak removes either the optional or default assignment of this scope.
+  for id in "$web_client" "$server_client" "$enrollment_client"; do
+    [ -z "$id" ] || /opt/keycloak/bin/kcadm.sh delete "clients/$id/optional-client-scopes/$offline_scope" -r shutterspool
+  done
+elif [ -n "${SHUTTERSPOOL_APP_ORIGIN:-}" ]; then
+  printf 'Expected one Keycloak offline_access scope for mobile sign-in.\n' >&2
+  exit 1
+fi
+
 if [ -n "${SHUTTERSPOOL_APP_ORIGIN:-}" ]; then
   /opt/keycloak/bin/kcadm.sh update "clients/$web_client" -r shutterspool \
     -s "redirectUris=[\"$SHUTTERSPOOL_APP_ORIGIN/auth/callback\",\"$SHUTTERSPOOL_APP_ORIGIN/auth/signout\"]" \
     -s "webOrigins=[\"$SHUTTERSPOOL_APP_ORIGIN\"]" \
     -s "attributes.\"post.logout.redirect.uris\"=$SHUTTERSPOOL_APP_ORIGIN/auth/signout"
   mobile_client=$(reconcile_client shutterspool-mobile shutterspool-mobile-client.json)
+  /opt/keycloak/bin/kcadm.sh delete "clients/$mobile_client/default-client-scopes/$offline_scope" -r shutterspool
+  /opt/keycloak/bin/kcadm.sh update "clients/$mobile_client/optional-client-scopes/$offline_scope" -r shutterspool -n
+  # The offline user session is the parent of the mobile client session.
+  /opt/keycloak/bin/kcadm.sh update realms/shutterspool --no-merge \
+    -s offlineSessionIdleTimeout=7776000 -s offlineSessionMaxLifespanEnabled=true -s offlineSessionMaxLifespan=31536000
   reconcile_mapper "$mobile_client" shutterspool-mobile-resource \
     -s name=shutterspool-mobile-resource -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper \
     -s "config={\"included.custom.audience\":\"$SHUTTERSPOOL_APP_ORIGIN\",\"access.token.claim\":\"true\",\"id.token.claim\":\"false\"}"
