@@ -27,7 +27,8 @@ public sealed class SourceAuthenticationPostgresTests
         services.AddScoped<ISourceAuthenticationObservationStore>(provider =>
             new EfSourceAuthenticationObservationStore(provider.GetRequiredService<ShutterSpoolDbContext>()));
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var changes = new LiveChangeNotifier(null!, NullLogger<LiveChangeNotifier>.Instance);
+        using var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
+        var changes = new LiveChangeNotifier(buffer, null);
         var worker = new SourceAuthenticationObservationWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             changes, NullLogger<SourceAuthenticationObservationWorker>.Instance);
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -71,7 +72,8 @@ public sealed class SourceAuthenticationPostgresTests
         services.AddScoped<ISourceAuthenticationObservationStore>(provider =>
             new EfSourceAuthenticationObservationStore(provider.GetRequiredService<ShutterSpoolDbContext>()));
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var changes = new LiveChangeNotifier(null!, NullLogger<LiveChangeNotifier>.Instance);
+        using var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
+        var changes = new LiveChangeNotifier(buffer, null);
         var worker = new SourceAuthenticationObservationWorker(provider.GetRequiredService<IServiceScopeFactory>(),
             changes, NullLogger<SourceAuthenticationObservationWorker>.Instance);
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -101,7 +103,8 @@ public sealed class SourceAuthenticationPostgresTests
     [Fact]
     public void Recorder_marks_coverage_incomplete_when_distinct_source_backlog_is_full()
     {
-        var changes = new LiveChangeNotifier(null!, NullLogger<LiveChangeNotifier>.Instance);
+        using var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
+        var changes = new LiveChangeNotifier(buffer, null);
         var worker = new SourceAuthenticationObservationWorker(null!, changes,
             NullLogger<SourceAuthenticationObservationWorker>.Instance);
         DateTimeOffset observedAt = DateTimeOffset.UtcNow;

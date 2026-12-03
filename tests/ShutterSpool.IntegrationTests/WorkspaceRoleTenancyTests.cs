@@ -100,7 +100,8 @@ public sealed partial class WorkspaceTenancyHttpTests
             AllowViewerJpegDownloadsAndSharing: !current.AllowViewerJpegDownloadsAndSharing);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        string administrators = LiveChangeNotifier.Group(workspace.Id), members = LiveChangeNotifier.MemberGroup(workspace.Id);
+        string administrators = $"workspace:{workspace.Id:N}";
+        string members = $"workspace-members:{workspace.Id:N}";
 
         using HttpResponseMessage applied = await SendAsync(client, HttpMethod.Put, path, workspace.Id, request);
         Assert.Equal(HttpStatusCode.OK, applied.StatusCode);
