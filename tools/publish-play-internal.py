@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.error import HTTPError
@@ -34,6 +35,8 @@ def publish(bundle_path, tag, code, notes):
     if len(notes) > 500:
         notes = notes[:499].rstrip() + "…"
     edit_id = request("POST", EDITS, payload={})["id"]
+    if not isinstance(edit_id, str) or not re.fullmatch(r"[A-Za-z0-9._~-]+", edit_id) or edit_id in (".", ".."):
+        raise SystemExit("Google Play returned an invalid edit ID.")
     edit = f"{EDITS}/{edit_id}"
     track = f"{edit}/tracks/internal"
     releases = request("GET", track).get("releases", [])
@@ -63,7 +66,7 @@ def publish(bundle_path, tag, code, notes):
 
 if __name__ == "__main__":
     try:
-        publish(Path(sys.argv[1]), os.environ["RELEASE_TAG"], int(os.environ["PLAY_VERSION_CODE"]),
-                Path(sys.argv[2]).read_text(encoding="utf-8"))
+        bundle = Path(__file__).resolve().parents[1] / "src/ShutterSpool.Mobile/build/app/outputs/bundle/release/app-release.aab"
+        publish(bundle, os.environ["RELEASE_TAG"], int(os.environ["PLAY_VERSION_CODE"]), sys.stdin.read())
     except HTTPError as error:
         raise SystemExit(f"Google Play returned HTTP {error.code}: {error.read().decode(errors='replace')}") from error

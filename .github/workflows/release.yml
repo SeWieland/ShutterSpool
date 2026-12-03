@@ -215,4 +215,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/play-release-notes.txt"
-          python3 tools/publish-play-internal.py src/ShutterSpool.Mobile/build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/play-release-notes.txt"
+          python3 tools/publish-play-internal.py < "$RUNNER_TEMP/play-release-notes.txt"

@@ -1,6 +1,8 @@
 """Exercise the Android publishing protocol without Google credentials."""
 
 import importlib.util
+import io
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +19,23 @@ TRACK = EDIT + "/tracks/internal"
 
 
 class PlayPublishing(unittest.TestCase):
+    def test_http_requests_include_auth_and_stream_bundle(self):
+        response = io.BytesIO(b'{"versionCode": 3}')
+        with patch.dict(os.environ, {"PLAY_ACCESS_TOKEN": "test-token"}), patch.object(play, "urlopen", return_value=response) as urlopen:
+            with Path(__file__).open("rb") as bundle:
+                result = play.request("POST", "/upload/test", bundle=bundle)
+            request = urlopen.call_args.args[0]
+            self.assertIs(request.data, bundle)
+            self.assertEqual(request.full_url, play.HOST + "/upload/test")
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+            self.assertEqual(request.get_header("Content-type"), "application/octet-stream")
+            self.assertEqual(int(request.get_header("Content-length")), Path(__file__).stat().st_size)
+            self.assertEqual(result["versionCode"], 3)
+
+        with patch.dict(os.environ, {"PLAY_ACCESS_TOKEN": "test-token"}), patch.object(play, "urlopen", return_value=io.BytesIO(b"{}")) as urlopen:
+            play.request("PUT", "/track", payload={"track": "internal"})
+            self.assertEqual(urlopen.call_args.args[0].data, b'{"track": "internal"}')
+
     def test_publishes_only_to_internal_and_commits_last(self):
         responses = [{"id": "test"}, {}, {"versionCode": 3}, {}, {"id": "test"}]
         with patch.object(play, "request", side_effect=responses) as api:
@@ -79,6 +98,13 @@ class PlayPublishing(unittest.TestCase):
         with patch.object(play, "request", side_effect=[{"id": "test"}, track]):
             with self.assertRaisesRegex(SystemExit, "different notes"):
                 play.publish(Path(__file__), TAG, 3, "Release notes")
+
+    def test_invalid_edit_id_is_rejected(self):
+        for edit_id in ("../other", "", "foo?bar", ".", None):
+            with self.subTest(edit_id=edit_id), patch.object(play, "request", return_value={"id": edit_id}) as api:
+                with self.assertRaisesRegex(SystemExit, "invalid edit ID"):
+                    play.publish(Path(__file__), TAG, 3, "Release notes")
+                api.assert_called_once()
 
 
 if __name__ == "__main__":
