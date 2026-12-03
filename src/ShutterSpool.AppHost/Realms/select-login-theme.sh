@@ -4,7 +4,7 @@ set -eu
 theme=${SHUTTERSPOOL_LOGIN_THEME:-shutterspool}
 case "$theme" in
   shutterspool)
-    for resource in theme.properties resources/css/shutterspool.v1.css resources/img/aperture.svg resources/img/shutter-color.png resources/img/favicon.ico resources/fonts/Manrope.ttf resources/fonts/Manrope-OFL.txt; do
+    for resource in theme.properties resources/css/shutterspool.v2.css resources/img/aperture.svg resources/img/shutter-color.v2.png resources/img/favicon.ico resources/fonts/Manrope.ttf resources/fonts/Manrope-OFL.txt; do
       if [ ! -r "/opt/keycloak/themes/shutterspool/login/$resource" ]; then
         printf '%s\n' "Theme resource unavailable: $resource. Install the complete theme before selection, or select the bundled keycloak.v2 fallback." >&2
         exit 1

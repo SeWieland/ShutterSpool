@@ -90,7 +90,7 @@ body::before {
     width: 56px;
     height: 56px;
     flex: 0 0 56px;
-    background: url('../img/shutter-color.png') center / contain no-repeat;
+    background: url('../img/shutter-color.v2.png') center / contain no-repeat;
 }
 #keycloak-bg .pf-v5-c-login__main {
     background: var(--ss-surface);

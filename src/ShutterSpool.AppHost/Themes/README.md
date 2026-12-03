@@ -25,6 +25,8 @@ The shared realm display name supplies accessible brand text even if the decorat
 Keep production theme/template caching enabled. Install a complete versioned artifact before selecting it;
 do not update live files one at a time. Restart/roll out the companion through the supported packaging lifecycle.
 Version changed resource filenames and their CSS references on future releases to avoid stale browser assets.
+The inherited login template uses a fixed `favicon.ico` URL. A returning browser can show the previous icon
+until its cache expires. Use a fresh browser profile to check the icon delivered by the new theme.
 Check the exact parent classes/templates and enabled required actions again whenever the supported Keycloak image changes.
 Do not assume a readable resource directory proves template or image compatibility.
 

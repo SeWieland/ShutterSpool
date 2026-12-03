@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="name description">
+  <title id="name">ShutterSpool</title>
+  <desc id="description">Three interlocking blue ribbons around a six-blade silver shutter and a cyan hexagonal opening.</desc>
+  <defs>
+    <!-- Paint in the ribbon's own coordinates so each rotation carries the same light. -->
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="-250" y1="-213" x2="165" y2="-135">
+      <stop stop-color="#216cff"/>
+      <stop offset=".38" stop-color="#153de4"/>
+      <stop offset=".78" stop-color="#1019a3"/>
+      <stop offset="1" stop-color="#122b9a"/>
+    </linearGradient>
+    <linearGradient id="silk" gradientUnits="userSpaceOnUse" x1="-153" y1="-141" x2="140" y2="-344">
+      <stop stop-color="#1248ef"/>
+      <stop offset=".34" stop-color="#087bff"/>
+      <stop offset=".74" stop-color="#04b9f1"/>
+      <stop offset="1" stop-color="#18d5eb"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="-245" y1="-240" x2="228" y2="-150">
+      <stop stop-color="#058bff"/>
+      <stop offset=".41" stop-color="#1ae1f6"/>
+      <stop offset=".7" stop-color="#a1faf9"/>
+      <stop offset="1" stop-color="#07b5ec"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="-252" y1="-206" x2="230" y2="-207">
+      <stop stop-color="#3b9eff" stop-opacity=".45"/>
+      <stop offset=".35" stop-color="#5aebff"/>
+      <stop offset=".71" stop-color="#e0ffff"/>
+      <stop offset="1" stop-color="#19d8ff" stop-opacity=".65"/>
+    </linearGradient>
+    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="87" y1="-165" x2="63" y2="-45">
+      <stop stop-color="#fbfdff"/>
+      <stop offset=".48" stop-color="#edf6ff"/>
+      <stop offset="1" stop-color="#bcd7f4"/>
+    </linearGradient>
+    <radialGradient id="mount">
+      <stop offset=".5" stop-color="#070e29"/>
+      <stop offset=".95" stop-color="#07142f"/>
+      <stop offset="1" stop-color="#112957"/>
+    </radialGradient>
+    <radialGradient id="glass" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="52">
+      <stop stop-color="#45e8fc"/>
+      <stop offset=".62" stop-color="#29dcfc"/>
+      <stop offset="1" stop-color="#109ff3"/>
+    </radialGradient>
+    <filter id="bloom" filterUnits="userSpaceOnUse" x="-315" y="-440" width="610" height="520"
+            color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <path id="outer-edge" d="M-276 -127 C-254 -269 -138 -402 0 -402 C130 -402 232 -309 247.9852 -175.523 C256.9852 -100.523 244 -36 210.3776 33.3205"/>
+    <g id="rim-light" filter="url(#bloom)">
+      <use xlink:href="#outer-edge" fill="none" stroke="url(#edge)" stroke-width="8" opacity=".54"/>
+    </g>
+    <g id="ribbon">
+      <path fill="url(#fold)" d="M-276 -127 C-254 -269 -138 -402 0 -402 C130 -402 232 -309 247.9852 -175.523 C256.9852 -100.523 244 -36 210.3776 33.3205 A213 213 0 0 0 -76.3324 -198.8526 C-153.1769 -193.3102 -215.5481 -172.2942 -276 -127 Z"/>
+      <path fill="url(#silk)" d="M-276 -127 C-254 -269 -138 -402 0 -402 C130 -402 232 -309 247.9852 -175.523 C256.9852 -100.523 244 -36 210.3776 33.3205 C196 -105 102 -241 6 -273 C-102 -309 -225 -260 -276 -127 Z"/>
+      <path fill="url(#lip)" d="M-276 -127 C-254 -269 -138 -402 0 -402 C130 -402 232 -309 247.9852 -175.523 C256.9852 -100.523 244 -36 210.3776 33.3205 C259 -120 194 -331 54 -367 C-69 -399 -224 -307 -276 -127 Z"/>
+      <use xlink:href="#outer-edge" fill="none" stroke="url(#edge)" stroke-width="1.8"/>
+    </g>
+    <!-- The two straight edges of a blade meet at 60 degrees. The outer edge is a circular arc. -->
+    <path id="blade" d="M-9.2154 -63.9615 L169.322 -63.9615 A181 181 0 0 0 53.6591 -172.8633 Z" fill="url(#silver)" stroke="url(#silver)"
+          stroke-width="9" stroke-linejoin="round"/>
+  </defs>
+  <g transform="translate(512 512)">
+    <use xlink:href="#rim-light"/>
+    <use xlink:href="#rim-light" transform="rotate(120)"/>
+    <use xlink:href="#rim-light" transform="rotate(240)"/>
+    <use xlink:href="#ribbon"/>
+    <use xlink:href="#ribbon" transform="rotate(120)"/>
+    <use xlink:href="#ribbon" transform="rotate(240)"/>
+    <circle r="214" fill="url(#mount)"/>
+    <use xlink:href="#blade"/>
+    <use xlink:href="#blade" transform="rotate(60)"/>
+    <use xlink:href="#blade" transform="rotate(120)"/>
+    <use xlink:href="#blade" transform="rotate(180)"/>
+    <use xlink:href="#blade" transform="rotate(240)"/>
+    <use xlink:href="#blade" transform="rotate(300)"/>
+    <path d="M51 0 L25.5 44.1673 L-25.5 44.1673 L-51 0 L-25.5 -44.1673 L25.5 -44.1673 Z" fill="url(#glass)" stroke="#199ee9" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>
+

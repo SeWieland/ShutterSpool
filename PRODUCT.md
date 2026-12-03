@@ -60,7 +60,7 @@ The [maintenance guide](deploy/operations/README.md) explains matching database/
 ## Brand Commitments
 
 Use the ShutterSpool name and supplied full-color [shutter artwork](assets/icons/README.md) prominently in the header and sign-in.
-Reserve the minimal outline for small contexts such as favicons.
+Use the matching one-ink mark for small contexts such as favicons.
 Keep a restrained neutral-dark photographic workspace with precise typography, quiet blue accents and locally served Manrope with its license.
 Photographs dominate; controls retain familiar accessible behavior beneath tailored proportions and styling.
 
