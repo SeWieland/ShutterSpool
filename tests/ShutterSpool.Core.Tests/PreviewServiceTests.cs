@@ -16,8 +16,8 @@ public sealed class PreviewServiceTests
         await service.GetAsync(captureId, PreviewProfile.Grid, 1024, token);
         await service.GetAsync(captureId, PreviewProfile.Grid, 640, token);
         Assert.Equal(2, adapters.GenerationCount);
-        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("grid-640x640.webp", StringComparison.Ordinal));
-        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("grid-1024x1024.webp", StringComparison.Ordinal));
+        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("grid-00640x00640.webp", StringComparison.Ordinal));
+        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("grid-01024x01024.webp", StringComparison.Ordinal));
         int reads = adapters.ResolutionCount;
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetAsync(captureId, PreviewProfile.Grid, 63, token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetAsync(captureId, PreviewProfile.Grid, 4097, token));
@@ -123,6 +123,32 @@ public sealed class PreviewServiceTests
         await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken);
         adapters.Cache.Clear();
         Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
+        Assert.Equal(2, adapters.GenerationCount);
+    }
+
+    [Fact]
+    public async Task Legacy_detail_cache_is_bypassed_by_prewarm_and_high_resolution_requests()
+    {
+        Guid captureId = Guid.NewGuid();
+        Guid assetId = Guid.NewGuid();
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
+        string prefix = $"{captureId:N}/{assetId:N}";
+        adapters.Cache[$"{prefix}/detail-2048x2048.webp"] = [9];
+        adapters.Cache[$"{prefix}/detail-4096x4096.webp"] = [9];
+        var service = adapters.CreateService(new PreviewSettings());
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        PreviewWarmResult warm = await service.WarmWithPublicationAsync(captureId, assetId, PreviewProfile.Detail, token);
+        PreviewResult detail = await service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+        PreviewResult overview = await service.GetAsync(captureId, PreviewProfile.Detail, maximumDimension: 4096, cancellationToken: token);
+
+        Assert.Equal(new(PreviewWarmOutcome.Ready, Published: true), warm);
+        Assert.Equal(PreviewState.Ready, detail.State);
+        Assert.False(detail.Published);
+        Assert.Equal(new byte[] { 1, 2, 3 }, detail.Content);
+        Assert.Equal(PreviewState.Ready, overview.State);
+        Assert.True(overview.Published);
+        Assert.Equal(new byte[] { 1, 2, 3 }, overview.Content);
         Assert.Equal(2, adapters.GenerationCount);
     }
 
@@ -234,7 +260,7 @@ public sealed class PreviewServiceTests
         Guid captureId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
-        adapters.Cache[$"{captureId:N}/{assetId:N}/grid-480x480.webp"] = [1, 2, 3];
+        adapters.Cache[$"{captureId:N}/{assetId:N}/grid-00480x00480.webp"] = [1, 2, 3];
         var locks = new FakeOriginalAssetLock { Available = false };
         var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), assetLock: locks);
 
@@ -264,7 +290,7 @@ public sealed class PreviewServiceTests
             Resolution = new(true, new PreviewSource(assetId, "spool/old", 3)),
             ResolveChange = () => locks.LastLease is { Disposed: false } ? changed : null
         };
-        adapters.Cache[$"{captureId:N}/{assetId:N}/grid-480x480.webp"] = [1, 2, 3];
+        adapters.Cache[$"{captureId:N}/{assetId:N}/grid-00480x00480.webp"] = [1, 2, 3];
         var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), assetLock: locks);
 
         PreviewResult result = await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken);

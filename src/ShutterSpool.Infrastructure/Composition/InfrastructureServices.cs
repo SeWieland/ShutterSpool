@@ -246,8 +246,10 @@ public static class InfrastructureServices
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
         services.AddScoped<IDownloadSourceResolver, EfDownloadSourceResolver>();
+        services.AddScoped<IVisiblePrimaryJpegResolver, EfDownloadSourceResolver>();
         services.AddScoped<CaptureDownloadService>();
         services.AddScoped<IDownloadJpegGenerator>(provider => provider.GetRequiredService<ImaginaryPreviewGenerator>());
         services.AddScoped<IPreviewGenerator>(provider => provider.GetRequiredService<ImaginaryPreviewGenerator>());
+        services.AddScoped<IFocusCropGenerator>(provider => provider.GetRequiredService<ImaginaryPreviewGenerator>());
     }
 }

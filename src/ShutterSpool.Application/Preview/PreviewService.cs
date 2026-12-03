@@ -185,10 +185,14 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
         _ => throw new ArgumentOutOfRangeException(nameof(profile)),
     };
 
+    // Pad the dimensions to bypass pre-orientation derivatives while keeping both formats removable by older servers.
+    public static string CreateCacheKey(Guid captureId, Guid assetId, PreviewProfile profile, PreviewSize size) =>
+        $"{captureId:N}/{assetId:N}/{profile.ToString().ToLowerInvariant()}-{size.Width:D5}x{size.Height:D5}.webp";
+
     private async Task<CachedPreview> EnsureCachedAsync(Guid captureId, PreviewSource source, PreviewProfile profile,
         PreviewSize size, IOriginalAssetLockLease? sharedLease, CancellationToken cancellationToken)
     {
-        string key = $"{captureId:N}/{source.AssetId:N}/{profile.ToString().ToLowerInvariant()}-{size.Width}x{size.Height}.webp";
+        string key = CreateCacheKey(captureId, source.AssetId, profile, size);
         byte[]? content = await cache.ReadAsync(key, size, cancellationToken);
         if (content is not null) return new(content, false);
 

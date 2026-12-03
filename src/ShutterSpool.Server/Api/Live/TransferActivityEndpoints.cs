@@ -83,7 +83,7 @@ public static class TransferActivityEndpoints
             || activity.CaptureId is not Guid captureId) return activity;
 
         var size = new PreviewSize(settings.GridWidth, settings.GridHeight);
-        string key = $"{captureId:N}/{assetId:N}/grid-{settings.GridWidth}x{settings.GridHeight}.webp";
+        string key = PreviewService.CreateCacheKey(captureId, assetId, PreviewProfile.Grid, size);
         if (await previews.ContainsAsync(key, size, cancellationToken))
             return activity with { Phase = CameraTransferPhase.Ready, ObservedAt = observedNow, PreviewReady = true };
         if (changes.GetRecentPreviewPreparation(captureId, assetId, PreviewProfile.Grid, observedNow) is { } preparation)

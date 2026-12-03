@@ -10,17 +10,17 @@ public sealed class WorkspaceAuthorizationResultHandler : IAuthorizationMiddlewa
     {
         if (authorizeResult.Forbidden && context.Items["access-denial"] is string code)
         {
-            int status = code switch
-            {
-                "authorization-unavailable" => StatusCodes.Status503ServiceUnavailable,
-                "media-not-found" => StatusCodes.Status404NotFound,
-                _ => StatusCodes.Status403Forbidden,
-            };
-            await Results.Problem(statusCode: status,
-                title: code == "membership-revoked" ? "Workspace membership is unavailable" : "Workspace permission denied",
-                extensions: new Dictionary<string, object?> { ["errorCode"] = code }).ExecuteAsync(context);
+            await Denied(code).ExecuteAsync(context);
             return;
         }
         await fallback.HandleAsync(next, context, policy, authorizeResult);
     }
+
+    internal static IResult Denied(string code) => Results.Problem(statusCode: code switch
+    {
+        "authorization-unavailable" => StatusCodes.Status503ServiceUnavailable,
+        "media-not-found" => StatusCodes.Status404NotFound,
+        _ => StatusCodes.Status403Forbidden,
+    }, title: code == "membership-revoked" ? "Workspace membership is unavailable" : "Workspace permission denied",
+        extensions: new Dictionary<string, object?> { ["errorCode"] = code });
 }

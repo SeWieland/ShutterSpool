@@ -4,6 +4,8 @@
 // @ts-ignore
 import { createHttpValidationProblemDetailsFromDiscriminatorValue, createProblemDetailsFromDiscriminatorValue, type HttpValidationProblemDetails, type ProblemDetails } from '../../../models/index.js';
 // @ts-ignore
+import { FocusRequestBuilderRequestsMetadata, type FocusRequestBuilder } from './focus/index.js';
+// @ts-ignore
 import { type WithProfileItemRequestBuilder, WithProfileItemRequestBuilderRequestsMetadata } from './item/index.js';
 // @ts-ignore
 import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
@@ -12,6 +14,10 @@ import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type 
  * Builds and executes requests for operations under /media/previews/{id}
  */
 export interface PreviewsItemRequestBuilder extends BaseRequestBuilder<PreviewsItemRequestBuilder> {
+    /**
+     * The focus property
+     */
+    get focus(): FocusRequestBuilder;
     /**
      * Gets an item from the ShutterSpool.Api.media.previews.item.item collection
      * @param profile Unique identifier of the item
@@ -42,6 +48,9 @@ export const PreviewsItemRequestBuilderNavigationMetadata: Record<Exclude<keyof 
     byProfile: {
         requestsMetadata: WithProfileItemRequestBuilderRequestsMetadata,
         pathParametersMappings: ["profile"],
+    },
+    focus: {
+        requestsMetadata: FocusRequestBuilderRequestsMetadata,
     },
 };
 /**

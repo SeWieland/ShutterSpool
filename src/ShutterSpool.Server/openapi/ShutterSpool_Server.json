@@ -213,6 +213,145 @@
         }
       }
     },
+    "/media/previews/{id}/focus": {
+      "get": {
+        "tags": [
+          "FocusPreviewEndpoint"
+        ],
+        "description": "Inspect a square of up to 1024 native pixels from the visible primary JPEG identified by sourceAssetId. x and y locate its center in visually oriented coordinates from 0 to 10000 inclusive. The crop stays within the source bounds.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceAssetId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "maximum": 10000,
+              "minimum": 0,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "y",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "maximum": 10000,
+              "minimum": 0,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Source-Width": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Source-Height": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Crop-Left": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Crop-Top": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/media/previews/{id}": {
       "get": {
         "tags": [
@@ -277,6 +416,7 @@
         "tags": [
           "ShutterSpool.Server"
         ],
+        "description": "Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.",
         "parameters": [
           {
             "name": "id",
@@ -304,6 +444,14 @@
                 "string"
               ],
               "format": "int32"
+            }
+          },
+          {
+            "name": "sourceAssetId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -338,8 +486,31 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15155,6 +15326,9 @@
     },
     {
       "name": "DestinationEndpoints"
+    },
+    {
+      "name": "FocusPreviewEndpoint"
     },
     {
       "name": "LiveStatusEndpoint"

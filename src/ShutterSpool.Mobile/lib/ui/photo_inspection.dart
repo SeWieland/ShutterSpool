@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/api.dart' show inspectionPreviewDimension;
 import '../inbox/inbox_model.dart';
+import 'focus_inspection.dart';
 import 'photo_widgets.dart';
 
 class PhotoInspection extends StatefulWidget {
@@ -23,7 +25,6 @@ class PhotoInspection extends StatefulWidget {
 }
 
 class _PhotoInspectionState extends State<PhotoInspection> {
-  static const _maxZoom = 4.0;
   static const _fitThreshold = 1.01;
   static const _maxPagesPerNavigation = 2;
   final _transform = TransformationController();
@@ -44,6 +45,13 @@ class _PhotoInspectionState extends State<PhotoInspection> {
       _model.filter == _filter;
   double get _scale => _transform.value.getMaxScaleOnAxis();
   bool get _atFit => _scale < _fitThreshold;
+  double _maximumZoom(Size? canvas, Size? frame) {
+    if (canvas == null || canvas.isEmpty || frame == null) return 4.0;
+    final fitted = applyBoxFit(BoxFit.contain, frame, canvas).destination;
+    final physicalSide =
+        fitted.longestSide * MediaQuery.devicePixelRatioOf(context);
+    return math.max(4.0, inspectionPreviewDimension / physicalSide);
+  }
 
   int get _position =>
       _model.items.indexWhere((capture) => captureId(capture) == _id);
@@ -111,10 +119,10 @@ class _PhotoInspectionState extends State<PhotoInspection> {
     return box != null && box.hasSize ? box.size : null;
   }
 
-  void _zoom(double factor) {
+  void _zoom(double factor, Size frame) {
     final size = _canvasSize;
     if (size == null) return;
-    final scale = (_scale * factor).clamp(1.0, _maxZoom);
+    final scale = (_scale * factor).clamp(1.0, _maximumZoom(size, frame));
     if (scale == 1) {
       _fit();
       return;
@@ -224,43 +232,59 @@ class _PhotoInspectionState extends State<PhotoInspection> {
                           : size *
                                 (MediaQuery.devicePixelRatioOf(context) *
                                     _scale),
-                      builder: (preview, hasFrame) => Column(
-                        children: [
-                          Expanded(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                if (!hasFrame) preview,
-                                InteractiveViewer(
-                                  key: ValueKey(_id),
-                                  maxScale: _maxZoom,
-                                  panEnabled: hasFrame,
-                                  scaleEnabled: hasFrame,
-                                  transformationController: _transform,
-                                  onInteractionStart: (details) =>
-                                      _startSwipe(details, !hasFrame || _atFit),
-                                  onInteractionUpdate: (details) =>
-                                      _trackSwipe(details, !hasFrame || _atFit),
-                                  onInteractionEnd: (_) =>
-                                      _finishSwipe(!hasFrame || _atFit),
-                                  child: SizedBox.expand(
-                                    key: _canvas,
-                                    child: hasFrame ? preview : null,
+                      builder: (preview, frameSize) {
+                        final hasFrame = frameSize != null;
+                        final maximumZoom = _maximumZoom(size, frameSize);
+                        return Column(
+                          children: [
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  if (!hasFrame) preview,
+                                  InteractiveViewer(
+                                    key: ValueKey(_id),
+                                    maxScale: maximumZoom,
+                                    panEnabled: hasFrame,
+                                    scaleEnabled: hasFrame,
+                                    transformationController: _transform,
+                                    onInteractionStart: (details) =>
+                                        _startSwipe(
+                                          details,
+                                          !hasFrame || _atFit,
+                                        ),
+                                    onInteractionUpdate: (details) =>
+                                        _trackSwipe(
+                                          details,
+                                          !hasFrame || _atFit,
+                                        ),
+                                    onInteractionEnd: (_) =>
+                                        _finishSwipe(!hasFrame || _atFit),
+                                    child: SizedBox.expand(
+                                      key: _canvas,
+                                      child: hasFrame ? preview : null,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (message != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                                ],
                               ),
-                              child: StatusText(message),
                             ),
-                          _toolbar(previous, next, hasFrame),
-                        ],
-                      ),
+                            if (message != null)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: StatusText(message),
+                              ),
+                            _toolbar(
+                              previous,
+                              next,
+                              frameSize,
+                              maximumZoom,
+                              previewSourceId(photo),
+                            ),
+                          ],
+                        );
+                      },
                     );
                   },
                 ),
@@ -269,49 +293,91 @@ class _PhotoInspectionState extends State<PhotoInspection> {
     },
   );
 
-  Widget _toolbar(bool previous, bool next, bool hasFrame) => Padding(
+  void _inspectFocus(Size frame, String source) {
+    final size = _canvasSize;
+    final photo = _model.detail;
+    if (size == null ||
+        !_inScope ||
+        photo == null ||
+        photo['id'] != _id ||
+        previewSourceId(photo) != source ||
+        previewWithdrawn(photo)) {
+      return;
+    }
+    final center = focusPosition(
+      size,
+      frame,
+      _transform.toScene(size.center(Offset.zero)),
+    );
+    final viewer = FocusInspection(
+      model: _model,
+      id: _id,
+      source: source,
+      initialCenter: center,
+    );
+    Navigator.push<void>(context, MaterialPageRoute(builder: (_) => viewer));
+  }
+
+  Widget _toolbar(
+    bool previous,
+    bool next,
+    Size? frameSize,
+    double maximumZoom,
+    String? source,
+  ) => Padding(
     padding: const EdgeInsets.all(8),
-    child: OverflowBar(
-      alignment: MainAxisAlignment.center,
-      overflowAlignment: OverflowBarAlignment.center,
-      spacing: 8,
-      overflowSpacing: 8,
-      children: [
-        _control(
-          'Previous photograph',
-          Icons.chevron_left,
-          previous ? () => _navigate(-1) : null,
-        ),
-        _control(
-          'Zoom out',
-          Icons.zoom_out,
-          hasFrame && !_atFit ? () => _zoom(1 / math.sqrt2) : null,
-        ),
-        _control(
-          'Fit photograph',
-          Icons.fit_screen,
-          hasFrame && !_atFit ? _fit : null,
-        ),
-        _control(
-          'Zoom in',
-          Icons.zoom_in,
-          hasFrame && _scale < _maxZoom ? () => _zoom(math.sqrt2) : null,
-        ),
-        _control(
-          'Next photograph',
-          Icons.chevron_right,
-          next ? () => _navigate(1) : null,
-        ),
-      ],
+    child: SizedBox(
+      width: 328,
+      child: Wrap(
+        alignment: WrapAlignment.spaceEvenly,
+        children: [
+          _control(
+            'Previous photograph',
+            const Icon(Icons.chevron_left),
+            previous ? () => _navigate(-1) : null,
+          ),
+          _control(
+            'Zoom out',
+            const Icon(Icons.zoom_out),
+            frameSize != null && !_atFit
+                ? () => _zoom(1 / math.sqrt2, frameSize)
+                : null,
+          ),
+          _control(
+            'Fit photograph',
+            const Icon(Icons.fit_screen),
+            frameSize != null && !_atFit ? _fit : null,
+          ),
+          _control(
+            'Zoom in',
+            const Icon(Icons.zoom_in),
+            frameSize != null && _scale < maximumZoom
+                ? () => _zoom(math.sqrt2, frameSize)
+                : null,
+          ),
+          _control(
+            'Inspect at 1:1',
+            const ExcludeSemantics(child: Text('1:1')),
+            frameSize != null && !_moving && source != null
+                ? () => _inspectFocus(frameSize, source)
+                : null,
+          ),
+          _control(
+            'Next photograph',
+            const Icon(Icons.chevron_right),
+            next ? () => _navigate(1) : null,
+          ),
+        ],
+      ),
     ),
   );
 
-  Widget _control(String tooltip, IconData icon, VoidCallback? onPressed) =>
+  Widget _control(String tooltip, Widget icon, VoidCallback? onPressed) =>
       IconButton(
         tooltip: tooltip,
         color: Colors.white,
         constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         onPressed: onPressed,
-        icon: Icon(icon),
+        icon: icon,
       );
 }

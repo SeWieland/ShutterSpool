@@ -163,6 +163,7 @@ class _Api extends CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
     Future<void>? abortTrigger,
   }) =>
       previewResponse?.call(id) ??

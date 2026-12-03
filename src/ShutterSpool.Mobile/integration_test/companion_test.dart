@@ -18,6 +18,13 @@ Future<void> pullToRefresh(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> waitForFrame(WidgetTester tester, bool Function() ready) async {
+  for (var attempt = 0; attempt < 100 && !ready(); attempt++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(ready(), isTrue);
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -64,6 +71,38 @@ void main() {
             .getMaxScaleOnAxis(),
         greaterThan(1),
       );
+      expect(workspace.focusCenters, isEmpty);
+      final zoom = find.byTooltip('Zoom in');
+      for (var step = 0; step < 3 && workspace.largePreviews == 0; step++) {
+        await tap(tester, zoom);
+      }
+      final displayed = find.descendant(
+        of: canvas,
+        matching: find.byType(RawImage),
+      );
+      await waitForFrame(
+        tester,
+        () =>
+            displayed.evaluate().isNotEmpty &&
+            tester.widget<RawImage>(displayed).image?.width == 4096,
+      );
+      expect(workspace.largePreviews, 1);
+      await tap(tester, find.byTooltip('Inspect at 1:1'));
+      final focus = find.bySemanticsLabel('Photograph at 1:1');
+      await waitForFrame(tester, () => focus.evaluate().isNotEmpty);
+      expect(workspace.focusCenters, hasLength(1));
+      await binding.takeScreenshot('synthetic-focus-1-to-1');
+      await tap(tester, find.byTooltip('Move focus right'));
+      await waitForFrame(
+        tester,
+        () => workspace.focusCenters.length == 2 && focus.evaluate().isNotEmpty,
+      );
+      expect(
+        workspace.focusCenters.last.$1,
+        greaterThan(workspace.focusCenters.first.$1),
+      );
+      expect(workspace.downloads, isEmpty);
+      await tap(tester, find.byTooltip('Close focus view'));
       await tester.drag(canvas, const Offset(-240, 0));
       await tester.pumpAndSettle();
       await tap(tester, find.byTooltip('Fit photograph'));

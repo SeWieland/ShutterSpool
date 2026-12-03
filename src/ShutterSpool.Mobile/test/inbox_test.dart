@@ -49,6 +49,7 @@ class FakeApi extends CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
     Future<void>? abortTrigger,
   }) => photo!(id, workspace, detail);
 }

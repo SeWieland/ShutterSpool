@@ -42,6 +42,9 @@ class _PhotoApi extends CompanionApi {
   bool firstPending = false;
   Completer<PreviewData>? secondDetail;
   Uint8List? detailBytes;
+  final inspectionReads = <String>[];
+  final inspection = Completer<PreviewData>();
+  bool inspectionCancelled = false;
 
   static Json _photo(String id, String name) => {
     'id': id,
@@ -92,6 +95,7 @@ class _PhotoApi extends CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
     Future<void>? abortTrigger,
   }) async {
     if (detail) {
@@ -103,6 +107,22 @@ class _PhotoApi extends CompanionApi {
       state: 'ready',
       bytes: detail && id == 'one' ? detailBytes ?? previewBytes : previewBytes,
     );
+  }
+
+  @override
+  Future<PreviewData> inspectionPreview(
+    String id,
+    String workspace, {
+    String? sourceAssetId,
+    Future<void>? abortTrigger,
+  }) {
+    expect(sourceAssetId, photos[id]?['previewAssetId']);
+    inspectionReads.add(id);
+    if (sourceAssetId == 'replacement') {
+      return Future.value((state: 'ready', bytes: previewBytes));
+    }
+    unawaited(abortTrigger?.then((_) => inspectionCancelled = true));
+    return inspection.future;
   }
 }
 
@@ -159,15 +179,17 @@ Future<void> _pinch(WidgetTester tester) async {
 Future<void> _decode(
   WidgetTester tester,
   Finder preview,
-  Uint8List bytes,
-) async {
+  Uint8List bytes, {
+  int width = 1280,
+  int height = 2048,
+}) async {
   await tester.runAsync(() async {
     await precacheImage(
       ResizeImage(
         MemoryImage(bytes),
         policy: ResizeImagePolicy.fit,
-        width: 1280,
-        height: 2048,
+        width: width,
+        height: height,
       ),
       tester.element(preview),
     );
@@ -207,6 +229,41 @@ Future<Uint8List> _syntheticPreview(
   return pixels!.buffer.asUint8List();
 }))!;
 
+Future<({_PhotoApi api, InboxModel model, Uint8List regular})> _startDeepZoom(
+  WidgetTester tester,
+) async {
+  tester.view.physicalSize = const Size(320, 640);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final regular = await _syntheticPreview(tester, 2048, 1024);
+  final api = _PhotoApi()..detailBytes = regular;
+  final model = await _launch(tester, api);
+  await _decode(tester, _preview('one'), regular);
+  expect(api.inspectionReads, isEmpty);
+  await _openFullscreen(tester);
+  await _decode(tester, _preview('one'), regular);
+  expect(api.inspectionReads, isEmpty);
+  for (var i = 0; i < 8; i++) {
+    final zoom = _button(tester, 'Zoom in');
+    if (zoom.onPressed == null) break;
+    await tester.tap(find.byTooltip('Zoom in'));
+    await tester.pumpAndSettle();
+    await _decode(tester, _preview('one'), regular, width: 2048);
+  }
+  final fitted = applyBoxFit(
+    BoxFit.contain,
+    const Size(2048, 1024),
+    tester.getSize(_canvas),
+  ).destination;
+  expect(
+    _transform(tester).value.getMaxScaleOnAxis() * fitted.longestSide,
+    closeTo(4096, 1),
+  );
+  expect(api.inspectionReads, ['one']);
+  return (api: api, model: model, regular: regular);
+}
+
 Future<
   ({
     _PhotoApi api,
@@ -244,6 +301,81 @@ _startSharpen(WidgetTester tester) async {
 }
 
 void main() {
+  test('inspection consumers coalesce on the current source asset', () async {
+    final api = _PhotoApi();
+    final model = InboxModel(api)
+      ..workspace = _studio
+      ..access = {'role': 'Viewer'}
+      ..openId = 'one'
+      ..detail = api.photos['one'];
+    addTearDown(api.close);
+    addTearDown(model.dispose);
+
+    final abort = Completer<void>();
+    final abandoned = model.inspectionPreview(
+      'one',
+      abortTrigger: abort.future,
+    );
+    final ongoing = model.inspectionPreview('one');
+    expect(api.inspectionReads, ['one']);
+    abort.complete();
+    expect((await abandoned).state, 'discarded');
+    expect(api.inspectionCancelled, isFalse);
+
+    api.photos['one'] = {
+      ...api.photos['one']!,
+      'previewAssetId': 'replacement',
+    };
+    model.detail = api.photos['one'];
+    expect((await model.inspectionPreview('one')).state, 'ready');
+    expect(api.inspectionReads, ['one', 'one']);
+    api.inspection.complete((state: 'ready', bytes: previewBytes));
+    expect((await ongoing).state, 'discarded');
+  });
+
+  testWidgets(
+    'a 320 dp fullscreen viewer fits six labeled touch targets on one row',
+    (tester) async {
+      final api = _PhotoApi();
+      await _launch(tester, api);
+      await _openFullscreen(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pump();
+      final row = tester.getCenter(find.byTooltip(_previous)).dy;
+      for (final name in [
+        _previous,
+        'Zoom out',
+        'Fit photograph',
+        'Zoom in',
+        'Inspect at 1:1',
+        _next,
+      ]) {
+        final target = find.byTooltip(name);
+        expect(tester.getCenter(target).dy, row);
+        expect(tester.getSize(target).width, greaterThanOrEqualTo(48));
+        expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+      }
+      expect(find.text('1:1'), findsOneWidget);
+    },
+  );
+  testWidgets('focus activation checks the source of the displayed frame', (
+    tester,
+  ) async {
+    final api = _PhotoApi();
+    final model = await _launch(tester, api);
+    await _openFullscreen(tester);
+    await _decode(tester, _preview('one'), previewBytes);
+    final inspect = _button(tester, 'Inspect at 1:1').onPressed!;
+    api.photos['one'] = {
+      ...api.photos['one']!,
+      'previewAssetId': 'replacement',
+    };
+    await model.refresh();
+    inspect();
+    await tester.pump();
+    expect(find.byTooltip('Close focus view'), findsNothing);
+  });
   testWidgets(
     'Viewer pages and swipes at fit, then Back returns to the displayed detail',
     (tester) async {
@@ -480,5 +612,144 @@ void main() {
     await tester.pumpAndSettle();
     expect(_displayed(tester), isNull);
     expect(find.byTooltip(_close), findsOneWidget);
+  });
+
+  testWidgets('Deep zoom decodes the 4096 px response once across refresh', (
+    tester,
+  ) async {
+    final (:api, :model, regular: _) = await _startDeepZoom(tester);
+    final base = _displayed(tester);
+    expect(base?.width, 2048);
+    await tester.drag(_canvas, const Offset(-60, 30));
+    await tester.pumpAndSettle();
+    final transform = _transform(tester);
+    final zoom = transform.value.clone();
+    await model.refresh();
+    await tester.pumpAndSettle();
+    expect(api.inspectionCancelled, isFalse);
+    expect(_displayed(tester), same(base));
+
+    final inspection = await _syntheticPreview(tester, 4096, 2048);
+    api.inspection.complete((state: 'ready', bytes: inspection));
+    await tester.pump();
+    await _decode(
+      tester,
+      _preview('one'),
+      inspection,
+      width: 4096,
+      height: 4096,
+    );
+    expect(_displayed(tester)?.width, 4096);
+    expect(_displayed(tester)?.height, 2048);
+    expect(transform.value, zoom);
+    expect(
+      tester
+          .widget<RawImage>(
+            find.descendant(of: _canvas, matching: find.byType(RawImage)),
+          )
+          .filterQuality,
+      FilterQuality.none,
+    );
+
+    await model.refresh();
+    await tester.pumpAndSettle();
+    expect(_displayed(tester)?.width, 4096);
+    expect(api.inspectionReads, ['one']);
+  });
+
+  testWidgets('Deep zoom keeps the regular frame on rendering failure', (
+    tester,
+  ) async {
+    final (:api, :model, regular: _) = await _startDeepZoom(tester);
+    final frame = _displayed(tester);
+    api.inspection.complete((state: 'unavailable', bytes: null));
+    await tester.pumpAndSettle();
+    expect(_displayed(tester), same(frame));
+    await model.refresh();
+    await _pinch(tester);
+    expect(api.inspectionReads, ['one']);
+    expect(_displayed(tester), same(frame));
+  });
+
+  testWidgets('A 404 during deep zoom clears the withdrawn photograph', (
+    tester,
+  ) async {
+    final (:api, :model, regular: _) = await _startDeepZoom(tester);
+    api.photos.remove('one');
+    api.inspection.complete((state: 'missing', bytes: null));
+    await tester.pumpAndSettle();
+    expect(model.detail, isNull);
+    expect(find.text('First.jpg'), findsNothing);
+    expect(_displayed(tester), isNull);
+  });
+
+  testWidgets(
+    'A stale inspection rereads the capture and drops the old frame',
+    (tester) async {
+      final (:api, :model, regular: _) = await _startDeepZoom(tester);
+      api.photos['one'] = {
+        ...api.photos['one']!,
+        'previewAssetId': 'replacement',
+      };
+      api.detailBytes = previewBytes;
+      api.inspection.complete((state: 'missing', bytes: null));
+      await tester.pumpAndSettle();
+      expect(model.detail?['previewAssetId'], 'replacement');
+      await _decode(tester, _preview('one'), previewBytes);
+      expect(_displayed(tester)?.width, 16);
+    },
+  );
+
+  testWidgets('A bound 404 does not retry inspection for the same source', (
+    tester,
+  ) async {
+    final (:api, :model, :regular) = await _startDeepZoom(tester);
+    final firstReads = api.previewReads.length;
+    api.inspection.complete((state: 'missing', bytes: null));
+    await tester.pumpAndSettle();
+    expect(model.detail?['previewAssetId'], 'one-jpeg');
+    await _decode(tester, _preview('one'), regular);
+    await _decode(tester, _preview('one'), regular, width: 2048);
+    expect(api.previewReads.length, greaterThan(firstReads));
+    expect(api.inspectionReads, ['one']);
+    expect(_displayed(tester)?.width, inInclusiveRange(1280, 2048));
+  });
+
+  testWidgets('An inspection access denial clears the displayed photograph', (
+    tester,
+  ) async {
+    final (:api, :model, regular: _) = await _startDeepZoom(tester);
+    api.inspection.completeError(const ApiFailure(403));
+    await tester.pumpAndSettle();
+    expect(model.access, isNull);
+    expect(_displayed(tester), isNull);
+  });
+
+  testWidgets('A same-size inspection response leaves the regular frame', (
+    tester,
+  ) async {
+    final (:api, model: _, :regular) = await _startDeepZoom(tester);
+    final before = _displayed(tester);
+    api.inspection.complete((state: 'ready', bytes: regular));
+    await tester.pump();
+    await _decode(tester, _preview('one'), regular, width: 4096, height: 4096);
+    expect(_displayed(tester), same(before));
+    expect(api.inspectionReads, ['one']);
+  });
+
+  testWidgets('Changing photograph cancels the 4096 px request', (
+    tester,
+  ) async {
+    final (:api, :model, :regular) = await _startDeepZoom(tester);
+    await tester.tap(find.byTooltip(_next));
+    await tester.pumpAndSettle();
+    expect(model.openId, 'two');
+    expect(api.inspectionCancelled, isTrue);
+    await _decode(tester, _preview('two'), previewBytes);
+    final next = _displayed(tester);
+    expect(next?.width, 16);
+    api.inspection.complete((state: 'ready', bytes: regular));
+    await tester.pumpAndSettle();
+    expect(_displayed(tester), same(next));
   });
 }

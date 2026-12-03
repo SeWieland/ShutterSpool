@@ -389,6 +389,91 @@ public sealed class PreviewBackendTests
         Assert.Equal(clean, saved.ToArray());
     }
 
+    [Fact]
+    public async Task Focus_preview_rejects_wrong_dimensions_metadata_and_truncated_or_oversized_output()
+    {
+        byte[] tiny = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC");
+        byte[] comment = Convert.FromBase64String("AAAADHRFWHRwcml2YXRlAGV4aWZGa60J");
+        byte[] jpeg = JpegHeader(1, 1);
+        byte[] corrupt = tiny.ToArray();
+        corrupt[^13] ^= 1; // IDAT checksum.
+        foreach (byte[] invalid in new byte[][] { [.. tiny[..33], .. comment, .. tiny[33..]], tiny[..^2], [.. tiny, 0], corrupt })
+            await Assert.ThrowsAsync<InvalidDataException>(() => GenerateAsync(jpeg, invalid));
+        await Assert.ThrowsAsync<PreviewPermanentException>(() => GenerateAsync(jpeg, new byte[5 * 1024 * 1024 + 1]));
+        var center = new CountingHandler(body: tiny);
+        await Assert.ThrowsAsync<InvalidDataException>(() => GenerateWithHandlerAsync(JpegHeader(9000, 6000), center));
+        Assert.Equal("/extract?left=3988&top=2488&areawidth=1024&areaheight=1024&type=png&stripmeta=true", center.Path);
+
+        static Task<FocusCrop> GenerateAsync(byte[] original, byte[] output) =>
+            GenerateWithHandlerAsync(original, new CountingHandler(body: output));
+
+        static async Task<FocusCrop> GenerateWithHandlerAsync(byte[] original, CountingHandler handler)
+        {
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("http://imaginary.test/") };
+            var settings = new PreviewSettings();
+            using var gate = new PreviewGenerationGate(settings);
+            var generator = new ImaginaryPreviewGenerator(new MemoryOriginal(original), client, settings, gate);
+            return await generator.GenerateFocusAsync(new(Guid.NewGuid(), "spool/synthetic", original.Length), 5000, 5000,
+                TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(4800, 3200, 6, 2048, 2048, "height=2048")]
+    [InlineData(4800, 3200, 6, 4096, 4096, "height=4096")]
+    [InlineData(4800, 3200, 6, 1000, 2000, "width=1000")]
+    [InlineData(4800, 3200, 2, 4096, 4096, "width=4096")]
+    [InlineData(3, 2, 6, 2048, 2048, "height=3")]
+    public async Task WebP_preview_fits_the_oriented_JPEG_without_upscaling(
+        ushort width, ushort height, byte orientation, int boundWidth, int boundHeight, string expectedEdge)
+    {
+        byte[] header = JpegHeader(width, height);
+        byte[] jpeg = [.. header[..2], 0xff, 0xe1, 0, 34, .. "Exif\0\0"u8, 0x49, 0x49, 42, 0, 8, 0, 0, 0,
+            1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0, .. header[2..]];
+        byte[] webp = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+        var handler = new CountingHandler(body: webp);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://imaginary.test/") };
+        var settings = new PreviewSettings();
+        using var gate = new PreviewGenerationGate(settings);
+        var generator = new ImaginaryPreviewGenerator(new MemoryOriginal(jpeg), client, settings, gate);
+
+        byte[] output = await generator.GenerateAsync(new PreviewSource(Guid.NewGuid(), "spool/synthetic", jpeg.Length),
+            new PreviewSize(boundWidth, boundHeight), TestContext.Current.CancellationToken);
+
+        Assert.Equal($"/thumbnail?{expectedEdge}&type=webp&stripmeta=true&nocrop=true", handler.Path);
+        Assert.Equal(jpeg, handler.UploadedContent);
+        Assert.Equal(webp, output);
+    }
+
+    [Fact]
+    public async Task Asset_invalidation_removes_both_generations_of_detail_derivatives()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("shutterspool-preview-");
+        try
+        {
+            Guid assetId = Guid.NewGuid();
+            string prefix = $"{Guid.NewGuid():N}/{assetId:N}";
+            var cache = new FileSystemPreviewCache(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ShutterSpool:Preview:CacheRootPath"] = root.FullName,
+            }).Build());
+            CancellationToken token = TestContext.Current.CancellationToken;
+            string legacy = $"{prefix}/detail-2048x2048.webp";
+            string current = $"{prefix}/detail-02048x02048.webp";
+            Assert.True(await cache.WriteAsync(legacy, [1], token));
+            Assert.True(await cache.WriteAsync(current, [2], token));
+
+            await cache.RemoveAssetAsync(assetId, token);
+
+            Assert.False(File.Exists(Path.Combine(root.FullName, legacy)));
+            Assert.False(File.Exists(Path.Combine(root.FullName, current)));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private static byte[] JpegHeader(ushort width, ushort height) =>
         [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width,
             3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9];
@@ -458,10 +543,12 @@ public sealed class PreviewBackendTests
         Action? afterUpload = null) : HttpMessageHandler
     {
         public int Requests { get; private set; }
+        public string? Path { get; private set; }
         public byte[]? UploadedContent { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
+            Path = request.RequestUri!.PathAndQuery;
             UploadedContent = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
             afterUpload?.Invoke();
             return new HttpResponseMessage(status) { Content = new ByteArrayContent(body ?? []) };
