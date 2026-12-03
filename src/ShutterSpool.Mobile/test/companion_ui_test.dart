@@ -313,37 +313,34 @@ void main() {
     await _exit(tester);
   });
 
-  testWidgets(
-    'double tap adds a heart without opening detail or toggling it off',
-    (tester) async {
-      final api = _Api(curator: true);
-      await _launch(tester, api, _Exporter());
-      expect(find.byIcon(Icons.favorite_border), findsNothing);
-      expect(find.byTooltip('Mark Favorite'), findsNothing);
-      final tile = find.text('Amber.jpg');
-      await tester.tap(tile);
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(tile);
-      await tester.pumpAndSettle();
-      expect(api.commands.single.$1, 'favorite');
-      expect(api.commands.single.$2, {
-        'expectedRevision': 7,
-        'isFavorite': true,
-      });
-      expect(find.text('Photograph'), findsNothing);
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
-      expect(find.byTooltip('Remove Favorite'), findsNothing);
-      await tester.tap(tile);
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(tile);
-      await tester.pumpAndSettle();
-      expect(api.commands.length, 1);
-      await _tap(tester, tile);
-      await _tap(tester, find.byTooltip('Remove Favorite'));
-      expect(api.photos.first['isFavorite'], isFalse);
-      await _exit(tester);
-    },
-  );
+  testWidgets('double tap toggles the heart without opening detail', (
+    tester,
+  ) async {
+    final api = _Api(curator: true);
+    await _launch(tester, api, _Exporter());
+    expect(find.byIcon(Icons.favorite_border), findsNothing);
+    expect(find.byTooltip('Mark Favorite'), findsNothing);
+    final tile = find.text('Amber.jpg');
+    await tester.tap(tile);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(api.commands.single.$1, 'favorite');
+    expect(api.commands.single.$2, {'expectedRevision': 7, 'isFavorite': true});
+    expect(find.text('Photograph'), findsNothing);
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(find.byTooltip('Remove Favorite'), findsNothing);
+    await tester.tap(tile);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(api.commands.length, 2);
+    expect(api.commands.last.$2, {'expectedRevision': 8, 'isFavorite': false});
+    expect(find.byIcon(Icons.favorite), findsNothing);
+    expect(find.text('Photograph'), findsNothing);
+    expect(api.photos.first['isFavorite'], isFalse);
+    await _exit(tester);
+  });
 
   testWidgets('Viewer sees a favorite without being able to change it', (
     tester,
@@ -738,6 +735,11 @@ void main() {
       await _tap(tester, find.text('Amber.jpg'));
       await _tap(tester, find.text('Silver.raw'));
       await _tap(tester, find.text('Curate selected (2)'));
+      await _tap(tester, find.text('Mark Favorite'));
+      expect(api.photos.map(captureIsFavorite), [true, true, false]);
+      await _tap(tester, find.text('Remove Favorite'));
+      expect(api.photos.map(captureIsFavorite), [false, false, false]);
+      api.commands.clear();
       expect(find.text('Mixed ratings'), findsOneWidget);
       await _tap(tester, find.byTooltip('Rate 4 stars'));
       expect(find.text('Picked · 4 stars'), findsOneWidget);

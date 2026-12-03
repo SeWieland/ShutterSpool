@@ -307,6 +307,34 @@ class _CurationControlsState extends State<CurationControls> {
             padding: const EdgeInsets.only(top: 6),
             child: StatusText(message),
           ),
+        if (!single) ...[
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final value in [true, false])
+                OutlinedButton(
+                  onPressed:
+                      widget.ids.every(_model.canFavorite) &&
+                          photos.any(
+                            (photo) => captureIsFavorite(photo) != value,
+                          )
+                      ? () => _model.setFavorites(widget.ids, value)
+                      : null,
+                  child: Text(value ? 'Mark Favorite' : 'Remove Favorite'),
+                ),
+            ],
+          ),
+          if (!_model.busy && widget.ids.any(_model.favoriteNeedsRefresh))
+            TextButton.icon(
+              onPressed: _model.refresh,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh Favorites'),
+            ),
+          if (photos.any(captureIsFavorite))
+            const Text(
+              'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.',
+            ),
+        ],
         if (single && isReleased(photos.single))
           const Padding(
             padding: EdgeInsets.only(top: 6),
@@ -552,6 +580,9 @@ class _CurationControlsState extends State<CurationControls> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(captureName(photo)),
+              trailing: captureIsFavorite(photo)
+                  ? const Icon(Icons.favorite, semanticLabel: 'Favorite')
+                  : null,
               subtitle: Text(
                 '${releaseLabel(photo)} · ${ratingLabel(_editFor(photo)['rating'] as int? ?? 0)}',
               ),

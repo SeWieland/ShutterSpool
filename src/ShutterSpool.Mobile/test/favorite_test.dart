@@ -71,6 +71,7 @@ void main() {
           expect(model.items, isEmpty);
         } else {
           expect(model.items.single['retention']['isFavorite'], isTrue);
+          expect(model.message, isNull);
         }
         expect(model.message, isNot('Saving Favorite…'));
         expect(model.favoriteMessage('one'), isNot('Saving Favorite…'));
@@ -144,10 +145,9 @@ void main() {
     failReads = false;
     await model.refresh();
     expect(model.canFavorite('one'), isTrue);
-    expect(
-      model.favoriteMessage('one'),
-      isNot(contains('before trying again')),
-    );
+    expect(model.favoriteMessage('one'), contains('not changed as requested'));
+    await model.refresh();
+    expect(model.message, isNull);
   });
 
   test('late favorite response cannot update another workspace', () async {
