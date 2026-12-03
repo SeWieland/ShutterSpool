@@ -203,6 +203,8 @@ Use these settings to prepare a test instance for the Android development build.
 3. After the identity reconciler and Server start, check that the application's `/auth/config` returns `mobile.clientId` alongside the web fields. Leave `MobileOrigin` absent for browser-only or external OIDC installations.
 
 The bundled configuration enables Resource Indicators and provisions the public `shutterspool-mobile` client with PKCE S256.
+The bundled reconciler disables **Full scope allowed** (`fullScopeAllowed: false`) when creating or updating `shutterspool-mobile`.
+If you manage this client manually, disable the same setting to prevent Keycloak account roles from adding another audience during refresh.
 The signed access token must carry the selected origin as its sole audience, including after refresh. Recheck that profile when upgrading Keycloak.
 See the [bundled Keycloak session policy](#bundled-keycloak-session-policy) for the offline session limits and scope assignments.
 

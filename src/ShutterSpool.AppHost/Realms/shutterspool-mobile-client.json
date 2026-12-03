@@ -2,6 +2,7 @@
   "clientId": "shutterspool-mobile",
   "enabled": true,
   "publicClient": true,
+  "fullScopeAllowed": false,
   "standardFlowEnabled": true,
   "implicitFlowEnabled": false,
   "directAccessGrantsEnabled": false,

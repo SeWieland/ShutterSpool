@@ -48,10 +48,16 @@ credentials=$(kcadm get "users/$actual/credentials" -r "$realm" --fields type)
 if printf '%s' "$credentials" | grep -Eq '"type"[[:space:]]*:[[:space:]]*"password"'; then printf 'Fail-closed reconciliation changed the passwordless account.\n' >&2; exit 1; fi
 # Model an operator explicitly repairing interrupted bootstrap through Keycloak.
 kcadm set-password -r "$realm" --username "$SHUTTERSPOOL_ADMIN_USERNAME" --new-password "$SHUTTERSPOOL_ADMIN_PASSWORD"
-sh "$work/reconcile.sh" >/dev/null
 mobile=$(kcadm get clients -r "$realm" -q clientId=shutterspool-mobile --fields id --format csv | tr -d '"')
+# Existing mobile clients created by an earlier release allowed all role scopes.
+kcadm update "clients/$mobile" -r "$realm" -s fullScopeAllowed=true
+sh "$work/reconcile.sh" >/dev/null
 mobile_mappers=$(kcadm get "clients/$mobile/protocol-mappers/models" -r "$realm")
 printf '%s' "$mobile_mappers" | grep -Fq "$SHUTTERSPOOL_APP_ORIGIN" || { printf 'Mobile API resource mapper missing.\n' >&2; exit 1; }
+# The evaluated example token must have the sole API audience even for a user with account roles.
+kcadm add-roles -r "$realm" --uusername "$SHUTTERSPOOL_ADMIN_USERNAME" --cclientid account --rolename view-profile >/dev/null
+mobile_audience=$(kcadm get "clients/$mobile/evaluate-scopes/generate-example-access-token" -r "$realm" -q userId="$actual" -q scope=offline_access --fields aud --format csv --noquotes)
+[ "$mobile_audience" = "$SHUTTERSPOOL_APP_ORIGIN" ] || { printf 'Mobile offline grant includes an unexpected audience.\n' >&2; exit 1; }
 policy=$(kcadm get "realms/$realm")
 for setting in '"offlineSessionIdleTimeout".*7776000' '"offlineSessionMaxLifespanEnabled".*true' '"offlineSessionMaxLifespan".*31536000'; do
     printf '%s' "$policy" | grep -Eq "$setting" || { printf 'Mobile offline session bounds missing.\n' >&2; exit 1; }
