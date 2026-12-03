@@ -20,6 +20,8 @@ flutter run -d <android-device-id>
 `flutter build apk --debug` builds an APK signed with your local debug certificate. Signed tester builds require separate release signing.
 Keep signing keys, credentials and generated build output outside Git.
 
+[Mobile CI](../../.github/workflows/mobile-ci.yml) runs analysis and `flutter test --coverage` for mobile changes. Its `dart-coverage-<attempt>` artifact contains `dart-lcov.info` with repository-relative source paths.
+
 ## Connect and sign in
 
 Enter your test instance's HTTPS address, including its non-default port if it uses one. The field starts at `https://demo.shutterspool.com`.
