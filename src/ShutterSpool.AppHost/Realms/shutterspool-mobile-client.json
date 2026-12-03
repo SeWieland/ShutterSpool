@@ -9,6 +9,9 @@
   "redirectUris": ["https://mobile-auth.shutterspool.com/oauth/callback"],
   "webOrigins": [],
   "attributes": {
+    "access.token.lifespan": "300",
+    "client.offline.session.idle.timeout": "7776000",
+    "client.offline.session.max.lifespan": "31536000",
     "pkce.code.challenge.method": "S256",
     "exclude.issuer.from.auth.response": "false",
     "id.token.signed.response.alg": "RS256",

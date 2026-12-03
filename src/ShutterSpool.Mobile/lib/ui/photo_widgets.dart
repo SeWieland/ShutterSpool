@@ -45,6 +45,43 @@ class StatusText extends StatelessWidget {
   );
 }
 
+class FavoriteButton extends StatelessWidget {
+  const FavoriteButton({super.key, required this.model, required this.photo});
+
+  final InboxModel model;
+  final Json photo;
+
+  @override
+  Widget build(BuildContext context) {
+    final favorite = captureIsFavorite(photo);
+    final id = captureId(photo);
+    const color = Color(0xfff3a6a0);
+    if (!model.canCurate) {
+      return favorite
+          ? Semantics(
+              label: 'Favorite',
+              child: const Icon(Icons.favorite, color: color),
+            )
+          : const SizedBox.shrink();
+    }
+    return Semantics(
+      toggled: favorite,
+      hint: favorite
+          ? 'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.'
+          : null,
+      child: IconButton.filledTonal(
+        tooltip: favorite ? 'Remove Favorite' : 'Mark Favorite',
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        color: favorite ? color : null,
+        icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
+        onPressed: model.canFavorite(id)
+            ? () => model.setFavorite(id, !favorite)
+            : null,
+      ),
+    );
+  }
+}
+
 class PhotoPreview extends StatefulWidget {
   const PhotoPreview({
     super.key,

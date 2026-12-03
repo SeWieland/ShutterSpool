@@ -33,6 +33,8 @@ sed -e "s#realms/shutterspool#realms/$realm#g" -e "s#/bin/sh /opt/keycloak/bin/k
 kcadm config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
 kcadm create realms -s realm="$realm" -s enabled=true -s registrationAllowed=true -s verifyEmail=true -s resetPasswordAllowed=false -s actionTokenGeneratedByUserLifespan=137 -s actionTokenGeneratedByAdminLifespan=211 -s 'smtpServer={"host":"preserved.invalid","from":"fixture@example.invalid"}' >/dev/null
 created=true
+online_policy=$(kcadm get "realms/$realm" --fields accessTokenLifespan,ssoSessionIdleTimeout,ssoSessionMaxLifespan)
+unrelated=$(kcadm create clients -r "$realm" -s clientId=operator-maintained -i)
 kcadm update authentication/required-actions/VERIFY_EMAIL -r "$realm" -s enabled=false
 kcadm update authentication/required-actions/UPDATE_PASSWORD -r "$realm" -s enabled=false
 kcadm create users -r "$realm" -s username=prefix-bootstrap-check -s enabled=true >/dev/null
@@ -51,6 +53,21 @@ mobile=$(kcadm get clients -r "$realm" -q clientId=shutterspool-mobile --fields 
 mobile_mappers=$(kcadm get "clients/$mobile/protocol-mappers/models" -r "$realm")
 printf '%s' "$mobile_mappers" | grep -Fq "$SHUTTERSPOOL_APP_ORIGIN" || { printf 'Mobile API resource mapper missing.\n' >&2; exit 1; }
 policy=$(kcadm get "realms/$realm")
+for setting in '"offlineSessionIdleTimeout".*7776000' '"offlineSessionMaxLifespanEnabled".*true' '"offlineSessionMaxLifespan".*31536000'; do
+    printf '%s' "$policy" | grep -Eq "$setting" || { printf 'Mobile offline session bounds missing.\n' >&2; exit 1; }
+done
+[ "$(kcadm get "realms/$realm" --fields accessTokenLifespan,ssoSessionIdleTimeout,ssoSessionMaxLifespan)" = "$online_policy" ] || { printf 'Ordinary browser session limits changed.\n' >&2; exit 1; }
+mobile_attributes=$(kcadm get "clients/$mobile" -r "$realm")
+for setting in '"client.offline.session.idle.timeout".*"7776000"' '"client.offline.session.max.lifespan".*"31536000"' '"access.token.lifespan".*"300"'; do
+    printf '%s' "$mobile_attributes" | grep -Eq "$setting" || { printf 'Mobile client session bounds missing.\n' >&2; exit 1; }
+done
+kcadm get "clients/$mobile/optional-client-scopes" -r "$realm" --fields name --format csv | grep -Fxq '"offline_access"' || { printf 'Mobile offline access missing.\n' >&2; exit 1; }
+kcadm get "clients/$unrelated/optional-client-scopes" -r "$realm" --fields name --format csv | grep -Fxq '"offline_access"' || { printf 'An operator client lost offline access.\n' >&2; exit 1; }
+for name in shutterspool-web shutterspool-server shutterspool-enrollment; do
+    id=$(kcadm get clients -r "$realm" -q clientId="$name" --fields id --format csv --noquotes)
+    scopes=$(kcadm get "clients/$id" -r "$realm" --fields defaultClientScopes,optionalClientScopes)
+    if printf '%s' "$scopes" | grep -Fq '"offline_access"'; then printf 'Bundled non-mobile client has offline access.\n' >&2; exit 1; fi
+done
 printf '%s' "$policy" | grep -Eq '"registrationAllowed"[[:space:]]*:[[:space:]]*false' || { printf 'Public registration was not disabled.\n' >&2; exit 1; }
 printf '%s' "$policy" | grep -Eq '"verifyEmail"[[:space:]]*:[[:space:]]*true' || { printf 'Operator email-verification policy changed.\n' >&2; exit 1; }
 printf '%s' "$policy" | grep -Eq '"resetPasswordAllowed"[[:space:]]*:[[:space:]]*false' || { printf 'Disabled operator recovery policy changed.\n' >&2; exit 1; }
@@ -97,7 +114,7 @@ printf 'Keycloak check passed: operator verification policy preserved, registrat
 $probe = $probe.Replace('__NONCE__', [Guid]::NewGuid().ToString('N')).Replace("`r`n", "`n")
 $output = $probe | docker exec -i $KeycloakContainer /bin/sh -s 2>&1
 if ($LASTEXITCODE -ne 0) {
-    $failure = $output | Where-Object { $_ -match '^(Fresh bootstrap|Mismatched bootstrap|Existing bootstrap)|not found|No such file|Permission denied|Syntax error|Illegal option' }
+    $failure = $output | Where-Object { $_ -match '^(Fresh bootstrap|Mismatched bootstrap|Existing bootstrap|Mobile |Ordinary browser |An operator client |Bundled non-mobile |Expected one Keycloak )|not found|No such file|Permission denied|Syntax error|Illegal option' }
     throw $(if ($failure) { $failure -join ' ' } else { 'Keycloak bootstrap check failed; inspect the controlled container privately.' })
 }
 $output | Where-Object { $_ -like 'Keycloak check passed:*' }
@@ -138,6 +155,7 @@ KEYCLOAK_ADMIN_PASSWORD=${KC_BOOTSTRAP_ADMIN_PASSWORD:-}
 export KEYCLOAK_ADMIN_PASSWORD
 kcadm config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
 cleanup_realm=true
+unset SHUTTERSPOOL_APP_ORIGIN
 export SHUTTERSPOOL_ENROLLMENT_CLIENT_SECRET='synthetic-enrollment-client-secret'
 export SHUTTERSPOOL_ADMIN_USERNAME=bootstrap-check
 export SHUTTERSPOOL_ADMIN_PASSWORD='synthetic-check-password-1!'
@@ -149,6 +167,11 @@ sed -e "s#http://keycloak:8080#http://localhost:8080#g" -e "s#-r shutterspool#-r
 printf 'kcadm() { /opt/keycloak/bin/kcadm.sh "$@" --config "%s/kcadm.config"; }\n' "$work" > "$work/select-login-theme.sh"
 sed -e "s#realms/shutterspool#realms/$realm#g" -e "s#/bin/sh /opt/keycloak/bin/kcadm.sh#kcadm#g" /opt/shutterspool/select-login-theme.sh >> "$work/select-login-theme.sh"
 sh "$work/reconcile.sh" >/dev/null
+for name in shutterspool-web shutterspool-server shutterspool-enrollment; do
+    id=$(kcadm get clients -r "$realm" -q clientId="$name" --fields id --format csv --noquotes)
+    scopes=$(kcadm get "clients/$id" -r "$realm" --fields defaultClientScopes,optionalClientScopes)
+    if printf '%s' "$scopes" | grep -Fq '"offline_access"'; then printf 'Fresh bootstrap enabled offline access on a web-only installation.\n' >&2; exit 1; fi
+done
 kcadm get "realms/$realm" | grep -Eq '"verifyEmail"[[:space:]]*:[[:space:]]*false' || { printf 'Fresh bootstrap enabled automatic email verification.\n' >&2; exit 1; }
 kcadm get "realms/$realm" | grep -Eq '"resetPasswordAllowed"[[:space:]]*:[[:space:]]*false' || { printf 'Fresh bootstrap enabled recovery without SMTP.\n' >&2; exit 1; }
 smtp=$(kcadm get "realms/$realm" --fields smtpServer)
@@ -168,6 +191,10 @@ admin_scope=$(kcadm get "$enrollment_scopes" -r "$realm" --fields name,id --form
 [ -n "$admin_scope" ] || { printf 'Fresh bootstrap did not assign the enrollment Admin API scope.\n' >&2; exit 1; }
 kcadm delete "$enrollment_scopes/$admin_scope" -r "$realm"
 kcadm update "clients/$enrollment_client/optional-client-scopes/$admin_scope" -r "$realm" -n
+# A web-only operator may have removed the built-in offline scope from the realm entirely.
+offline_scope=$(kcadm get client-scopes -r "$realm" --fields name,id --format csv | sed -n 's/^"offline_access","\([^"]*\)"$/\1/p')
+[ -n "$offline_scope" ] || { printf 'Fresh bootstrap fixture has no offline scope to remove.\n' >&2; exit 1; }
+kcadm delete "client-scopes/$offline_scope" -r "$realm"
 sh "$work/reconcile.sh" >/dev/null
 enrollment_defaults=$(kcadm get "$enrollment_scopes" -r "$realm" --fields name --format csv)
 printf '%s\n' "$enrollment_defaults" | grep -Fxq '"kc-admin-api"' || { printf 'Fresh bootstrap repeat did not make the enrollment Admin API scope default.\n' >&2; exit 1; }

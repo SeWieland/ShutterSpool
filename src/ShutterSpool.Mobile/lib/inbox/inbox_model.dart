@@ -6,6 +6,10 @@ import '../data/api.dart';
 
 typedef Json = Map<String, dynamic>;
 
+bool captureIsFavorite(Json capture) =>
+    capture['retention']?['isFavorite'] as bool? ??
+    capture['isFavorite'] == true;
+
 class InboxModel extends ChangeNotifier {
   InboxModel(this.api);
 
@@ -18,6 +22,8 @@ class InboxModel extends ChangeNotifier {
   final selected = <String>{};
   final drafts = <String, Json>{};
   final outcomes = <String, String>{};
+  final _favoriteMessages = <String, String>{};
+  final _uncertainFavorites = <String>{};
   final previews = <String, Uint8List>{};
   bool discoveryIncomplete = false;
   bool live = false;
@@ -67,6 +73,60 @@ class InboxModel extends ChangeNotifier {
   String? get message => _accessProblem ?? _pagingProblem ?? _notice;
   Json? captureFor(String id) =>
       openId == id && detail != null ? detail : _byId[id];
+
+  String? favoriteMessage(String id) => _favoriteMessages[id];
+  bool favoriteNeedsRefresh(String id) => _uncertainFavorites.contains(id);
+  bool canFavorite(String id) =>
+      active &&
+      canCurate &&
+      !busy &&
+      !_uncertainFavorites.contains(id) &&
+      captureFor(id)?['retention']?['captureRevision'] is int;
+
+  Future<void> setFavorite(String id, bool value) async {
+    if (!canFavorite(id)) return;
+    final photo = captureFor(id)!;
+    if (captureIsFavorite(photo) == value) return;
+    final workspace = workspaceId!;
+    final run = _mutation = Completer<void>();
+    _favoriteMessages[id] = 'Saving Favorite…';
+    _notice = _favoriteMessages[id];
+    _uncertainFavorites.add(id);
+    _notify();
+    try {
+      await api.json(
+        'PUT',
+        '/management/captures/$id/favorite',
+        workspace: workspace,
+        body: {
+          'expectedRevision': photo['retention']['captureRevision'],
+          'isFavorite': value,
+        },
+        abortTrigger: run.future,
+      );
+      if (!identical(_mutation, run)) return;
+      _favoriteMessages[id] = 'Checking current Favorite status…';
+      _notice = _favoriteMessages[id];
+    } catch (error) {
+      if (!identical(_mutation, run)) return;
+      _favoriteMessages[id] = error is ApiFailure && error.status == 409
+          ? 'Favorite changed elsewhere. Refresh the heart before trying again.'
+          : 'We could not confirm your Favorite change. Refresh the heart before trying again.';
+      _notice = _favoriteMessages[id];
+      if (error is ApiFailure && (error.status == 401 || error.status == 403)) {
+        _clearPrivate();
+        _accessProblem = error.toString();
+        _notify();
+      }
+    } finally {
+      if (identical(_mutation, run)) {
+        _mutation = null;
+        run.complete();
+        _notify();
+        await refresh();
+      }
+    }
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -196,6 +256,8 @@ class InboxModel extends ChangeNotifier {
     _draftBase.clear();
     _unfinishedTags.clear();
     outcomes.clear();
+    _favoriteMessages.clear();
+    _uncertainFavorites.clear();
     _pending.clear();
   }
 
@@ -290,6 +352,16 @@ class InboxModel extends ChangeNotifier {
       }
       if (exportRevoked) _authorizationGeneration++;
       _byId = fresh;
+      for (final id in _uncertainFavorites) {
+        final previous = _favoriteMessages[id];
+        final resolved = fresh.containsKey(id)
+            ? 'Favorite refreshed. Review the current heart.'
+            : 'The photograph is no longer in this view. Favorite status could not be checked.';
+        _favoriteMessages[id] = resolved;
+        if (_notice == previous) _notice = resolved;
+      }
+      _uncertainFavorites.removeAll(fresh.keys);
+      _favoriteMessages.removeWhere((id, _) => !fresh.containsKey(id));
       items = List.unmodifiable(
         refreshed.where((item) => fresh.containsKey(item['id'])),
       );
@@ -352,6 +424,11 @@ class InboxModel extends ChangeNotifier {
       _pagingProblem = problem;
     } else {
       _accessProblem = problem;
+    }
+    for (final id in _uncertainFavorites) {
+      final previous = _favoriteMessages[id];
+      _favoriteMessages[id] = 'Favorite status could not be refreshed. The displayed heart may be out of date. Refresh before trying again.';
+      if (_notice == previous) _notice = _favoriteMessages[id];
     }
   }
 

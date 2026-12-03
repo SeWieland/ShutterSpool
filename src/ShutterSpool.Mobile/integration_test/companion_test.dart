@@ -9,6 +9,7 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
+  await tester.pump(const Duration(milliseconds: 350));
   await tester.pumpAndSettle();
 }
 
@@ -96,8 +97,32 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Curation'), findsOneWidget);
+      await tester.tap(find.text('Checkerboard.jpg'));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.text('Checkerboard.jpg'));
+      await tester.pumpAndSettle();
+      expect(workspace.favorites, contains(photoId));
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(find.byTooltip('Remove Favorite'), findsNothing);
+      expect(find.text('Photograph'), findsNothing);
+      await binding.convertFlutterSurfaceToImage();
+      await tester.pump();
+      await binding.takeScreenshot('synthetic-favorite-heart');
       await tap(tester, find.text('Checkerboard.jpg'));
       expect(find.text('Automatic release pending'), findsOneWidget);
+      workspace.failRefresh = true;
+      await tap(tester, find.byTooltip('Remove Favorite'));
+      expect(workspace.favorites, isEmpty);
+      await tester.ensureVisible(find.text('Refresh Favorite'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('out of date'), findsOneWidget);
+      await binding.takeScreenshot('synthetic-favorite-recovery');
+      workspace.failRefresh = false;
+      await tap(tester, find.text('Refresh Favorite'));
+      await tester.drag(find.byType(ListView), const Offset(0, 700));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mark Favorite'), findsOneWidget);
+      expect(find.text('Refresh Favorite'), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -107,7 +132,6 @@ void main() {
       await tap(tester, find.text('Curate selected (2)'));
       await tap(tester, find.byTooltip('Rate 4 stars'));
       expect(find.text('Picked · 4 stars'), findsOneWidget);
-      await binding.convertFlutterSurfaceToImage();
       await tester.pump();
       await binding.takeScreenshot('synthetic-bulk-rating');
       await tester.enterText(find.byType(TextField), 'calibration');

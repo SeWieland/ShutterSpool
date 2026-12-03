@@ -82,6 +82,8 @@ Json _photo(String id, String name, {bool jpeg = true}) => {
     {'id': '$id-asset', 'isPrimary': true, 'variant': jpeg ? 'JPEG' : 'Raw'},
   ],
   'previewAssetId': jpeg ? '$id-asset' : null,
+  'isFavorite': false,
+  'retention': {'captureRevision': 7, 'isFavorite': false},
   'curation': <String, dynamic>{
     'revision': 1,
     'rating': 0,
@@ -115,6 +117,7 @@ class _Api extends CompanionApi {
   bool workspaceAccess = true;
   bool incomplete = false;
   bool conflictOnce = false;
+  bool failFavoriteRefresh = false;
   List<Json> workspaces = [
     {'id': 'studio', 'name': 'Studio', 'role': 'Viewer'},
   ];
@@ -157,6 +160,10 @@ class _Api extends CompanionApi {
       };
     }
     if (path == '/management/captures') {
+      if (failFavoriteRefresh &&
+          commands.any((entry) => entry.$1 == 'favorite')) {
+        throw const ApiFailure(503);
+      }
       if (pageGate case final gate?) return await gate.future;
       return {'items': photos.map(_current).toList(), 'nextCursor': null};
     }
@@ -171,6 +178,15 @@ class _Api extends CompanionApi {
       };
     }
     for (final photo in photos) {
+      if (path == '/management/captures/${photo['id']}/favorite') {
+        commands.add(('favorite', body!));
+        photo['isFavorite'] = body['isFavorite'];
+        photo['retention'] = {
+          'captureRevision': 8,
+          'isFavorite': body['isFavorite'],
+        };
+        return {};
+      }
       if (path == '/management/captures/${photo['id']}') return _current(photo);
     }
     throw const ApiFailure(503);
@@ -217,6 +233,7 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
+  await tester.pump(const Duration(milliseconds: 350));
   await tester.pumpAndSettle();
 }
 
@@ -243,6 +260,102 @@ const _foreground = [
 ];
 
 void main() {
+  testWidgets('Favorite detail exposes failed reconciliation and retry', (
+    tester,
+  ) async {
+    final api = _Api(curator: true)..failFavoriteRefresh = true;
+    await _launch(tester, api, _Exporter());
+    await _tap(tester, find.text('Amber.jpg'));
+    await _tap(tester, find.byTooltip('Mark Favorite'));
+    expect(api.commands.single.$1, 'favorite');
+    expect(find.textContaining('out of date'), findsOneWidget);
+    expect(find.text('Favorite saved.'), findsNothing);
+    api.failFavoriteRefresh = false;
+    await _tap(tester, find.text('Refresh Favorite'));
+    await tester.drag(find.byType(ListView), const Offset(0, 700));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove Favorite'), findsOneWidget);
+    expect(find.text('Refresh Favorite'), findsNothing);
+    expect(find.textContaining('out of date'), findsNothing);
+    await _exit(tester);
+  });
+
+  testWidgets('double tap during refresh gives feedback without navigating', (
+    tester,
+  ) async {
+    final api = _Api(curator: true);
+    await _launch(tester, api, _Exporter());
+    final gate = api.pageGate = Completer<Json>();
+    await tester.pump(const Duration(seconds: 40));
+    final tile = find.text('Amber.jpg');
+    await tester.tap(tile);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(tile);
+    await tester.pump();
+    expect(find.textContaining('Double-tap again'), findsOneWidget);
+    expect(find.text('Photograph'), findsNothing);
+    expect(api.commands, isEmpty);
+    api.pageGate = null;
+    gate.complete({
+      'items': api.photos.map(api._current).toList(),
+      'nextCursor': null,
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(api.commands.single.$1, 'favorite');
+    await _exit(tester);
+  });
+
+  testWidgets(
+    'double tap adds a heart without opening detail or toggling it off',
+    (tester) async {
+      final api = _Api(curator: true);
+      await _launch(tester, api, _Exporter());
+      expect(find.byIcon(Icons.favorite_border), findsNothing);
+      expect(find.byTooltip('Mark Favorite'), findsNothing);
+      final tile = find.text('Amber.jpg');
+      await tester.tap(tile);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(api.commands.single.$1, 'favorite');
+      expect(api.commands.single.$2, {
+        'expectedRevision': 7,
+        'isFavorite': true,
+      });
+      expect(find.text('Photograph'), findsNothing);
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(find.byTooltip('Remove Favorite'), findsNothing);
+      await tester.tap(tile);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(api.commands.length, 1);
+      await _tap(tester, tile);
+      await _tap(tester, find.byTooltip('Remove Favorite'));
+      expect(api.photos.first['isFavorite'], isFalse);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets('Viewer sees a favorite without being able to change it', (
+    tester,
+  ) async {
+    final api = _Api();
+    api.photos.first['isFavorite'] = true;
+    api.photos.first['retention'] = null;
+    await _launch(tester, api, _Exporter());
+    expect(find.byTooltip('Mark Favorite'), findsNothing);
+    expect(find.byTooltip('Remove Favorite'), findsNothing);
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    await _tap(tester, find.text('Amber.jpg'));
+    expect(find.text('Photograph'), findsOneWidget);
+    expect(api.commands, isEmpty);
+    await _exit(tester);
+  });
   testWidgets(
     'sign-in sends the edited instance to the browser flow and cancellation returns to that instance',
     (tester) async {

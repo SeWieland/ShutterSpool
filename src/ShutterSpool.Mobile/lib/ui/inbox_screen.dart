@@ -478,6 +478,23 @@ class _PhotoTile extends StatelessWidget {
             : theme.colorScheme.surfaceContainer,
         child: InkWell(
           onTap: open,
+          onDoubleTap: !selecting && model.canCurate
+              ? () {
+                  if (model.canFavorite(id)) {
+                    model.setFavorite(id, true);
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          model.busy
+                              ? 'Another update is in progress. Double-tap again when it finishes.'
+                              : 'Refresh the gallery, then double-tap to add Favorite.',
+                        ),
+                      ),
+                    );
+                  }
+                }
+              : null,
           onLongPress: selecting ? null : select,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -491,6 +508,22 @@ class _PhotoTile extends StatelessWidget {
                       model: model,
                       id: id,
                     ),
+                    if (captureIsFavorite(capture))
+                      Positioned(
+                        right: 8,
+                        top: 8,
+                        child: Semantics(
+                          label: 'Favorite',
+                          child: const Icon(
+                            Icons.favorite,
+                            size: 20,
+                            color: Color(0xfff3a6a0),
+                            shadows: [
+                              Shadow(blurRadius: 4, color: Colors.black),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (selecting)
                       Positioned(
                         left: 8,

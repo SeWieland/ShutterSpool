@@ -97,6 +97,15 @@ class _CompanionHomeState extends State<CompanionHome> {
       if (mounted && _authAttempt == attempt) _signInMessage = failure.message;
     } finally {
       if (mounted && _authAttempt == attempt) {
+        final notice = widget.auth.signInNotice;
+        if (notice.isNotEmpty) {
+          if (_inbox == null) {
+            _signInMessage = [?_signInMessage, notice].join(' ');
+          } else {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(notice)));
+          }
+        }
         setState(() => _signingIn = false);
       }
     }
