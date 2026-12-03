@@ -26,9 +26,9 @@ Choose **Save next file** to start the next download or **Retry** beside a file 
 ## Mark or remove a Favorite on Android
 
 In the [Android development build](../src/ShutterSpool.Mobile/README.md#connect-and-sign-in), double-tap a photograph in the grid to mark it as a Favorite.
-A filled heart appears on the tile once the change is saved. Double-tap only adds a Favorite.
+A filled heart appears on the tile once the change is saved. Double-tap a photograph with a filled heart to remove it from Favorites.
 
-You can also open a photograph and choose **Mark Favorite** or **Remove Favorite**.
+Choose **Mark Favorite** or **Remove Favorite** in photograph detail, or tap **Select**, tap the photographs, and open **Curate selected** to apply either action to the selection.
 Owners, Administrators and Curators can make changes. Viewers can see the filled heart on photographs they can access.
 
 Removing a Favorite applies ordinary cleanup rules immediately.

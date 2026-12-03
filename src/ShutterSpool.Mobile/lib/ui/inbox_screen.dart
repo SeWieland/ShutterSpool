@@ -481,14 +481,14 @@ class _PhotoTile extends StatelessWidget {
           onDoubleTap: !selecting && model.canCurate
               ? () {
                   if (model.canFavorite(id)) {
-                    model.setFavorite(id, true);
+                    model.setFavorite(id, !captureIsFavorite(capture));
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
                           model.busy
                               ? 'Another update is in progress. Double-tap again when it finishes.'
-                              : 'Refresh the gallery, then double-tap to add Favorite.',
+                              : 'Refresh the gallery, then double-tap to change Favorite.',
                         ),
                       ),
                     );
