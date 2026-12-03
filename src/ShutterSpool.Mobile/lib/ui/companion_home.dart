@@ -253,9 +253,6 @@ class _CompanionHomeState extends State<CompanionHome> {
         (live) {
           if (current()) model.setLive(live);
         },
-        onWorkspaceDenied: () {
-          if (current()) unawaited(model.workspaceDenied(workspace));
-        },
       );
       _live = connection;
       unawaited(connection.start());

@@ -26,6 +26,7 @@ class FakeSignalR {
   var cancelled = 0;
   bool redirect = false;
   String? deny;
+  bool membershipRevoked = false;
 
   Future<http.StreamedResponse> _respond(
     http.BaseRequest request,
@@ -33,7 +34,14 @@ class FakeSignalR {
   ) async {
     methods.add('${request.method} ${request.url.path}');
     if (deny == methods.last) {
-      return http.StreamedResponse(const Stream.empty(), 403);
+      return http.StreamedResponse(
+        const Stream.empty(),
+        403,
+        headers: {
+          if (membershipRevoked)
+            'x-shutterspool-access-denial': 'membership-revoked',
+        },
+      );
     }
     expectSync(request.url.origin, _host);
     expectSync(request.followRedirects, isFalse);
@@ -97,17 +105,15 @@ class FakeSignalR {
 void main() {
   for (final stage in ['negotiate', 'stream', 'handshake', 'ping']) {
     testWidgets(
-      'a member denial during $stage ends the current live connection',
+      'marked membership revocation during $stage closes the live connection',
       (tester) async {
-        final server = FakeSignalR();
-        var denials = 0;
-        final live = LiveUpdates(
-          server.api,
-          _workspace,
-          () {},
-          (_) {},
-          onWorkspaceDenied: () => denials++,
-        );
+        final server = FakeSignalR()..membershipRevoked = true;
+        final denials = <String>[];
+        final live = LiveUpdates(server.api, _workspace, () {}, (_) {});
+        server.api.onMembershipRevoked = (workspace) {
+          denials.add(workspace);
+          live.close();
+        };
         try {
           server.deny = switch (stage) {
             'negotiate' => 'POST /live/changes/negotiate',
@@ -123,7 +129,7 @@ void main() {
             server.deny = 'POST /live/changes';
             await tester.pump(const Duration(seconds: 15));
           }
-          expect(denials, 1);
+          expect(denials, [_workspace]);
           final count = server.methods.length;
           await tester.pump(const Duration(seconds: 40));
           expect(server.methods, hasLength(count));
@@ -134,6 +140,38 @@ void main() {
       },
     );
   }
+  testWidgets('a forbidden live stream without revocation reconnects', (
+    tester,
+  ) async {
+    final server = FakeSignalR()..deny = 'GET /live/changes';
+    final denials = <String>[];
+    final connections = <bool>[];
+    var hints = 0;
+    server.api.onMembershipRevoked = denials.add;
+    final live = LiveUpdates(
+      server.api,
+      _workspace,
+      () => hints++,
+      connections.add,
+    );
+    try {
+      await live.start();
+      expect(connections, [false]);
+      expect(denials, isEmpty);
+      expect(hints, 0);
+
+      server.deny = null;
+      await tester.pump(const Duration(seconds: 10));
+      server.sendChunk('data: {}$_recordEnd\n\n');
+      await tester.pump();
+      expect(connections, [false, true]);
+      expect(denials, isEmpty);
+      expect(hints, 1);
+    } finally {
+      live.close();
+      server.close();
+    }
+  });
   testWidgets('SSE negotiates, reassembles frames and rereads on reconnect', (
     tester,
   ) async {

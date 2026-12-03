@@ -5,19 +5,12 @@ import 'api.dart';
 
 /// SignalR JSON over SSE. Hints always trigger authorized HTTP reconciliation.
 class LiveUpdates {
-  LiveUpdates(
-    this.api,
-    this.workspace,
-    this.onHint,
-    this.onConnection, {
-    this.onWorkspaceDenied,
-  });
+  LiveUpdates(this.api, this.workspace, this.onHint, this.onConnection);
 
   final CompanionApi api;
   final String workspace;
   final void Function() onHint;
   final void Function(bool) onConnection;
-  final void Function()? onWorkspaceDenied;
   _LiveAttempt? _attempt;
   Timer? _retry;
   bool _closed = false;
@@ -88,8 +81,8 @@ class LiveUpdates {
       if (!identical(_attempt, attempt)) return;
       attempt.sentHandshake = true;
       _ready(attempt, query);
-    } catch (error) {
-      _disconnect(attempt, error);
+    } catch (_) {
+      _disconnect(attempt);
     }
   }
 
@@ -126,8 +119,8 @@ class LiveUpdates {
       attempt.pinging = true;
       try {
         await _post(attempt, query, '{"type":6}$_separator');
-      } catch (error) {
-        _disconnect(attempt, error);
+      } catch (_) {
+        _disconnect(attempt);
       } finally {
         attempt.pinging = false;
       }
@@ -218,15 +211,8 @@ class LiveUpdates {
         .transform(parser);
   }
 
-  void _disconnect(_LiveAttempt attempt, [Object? error]) {
+  void _disconnect(_LiveAttempt attempt) {
     if (!identical(_attempt, attempt)) return;
-    if (error is ApiFailure &&
-        error.status == 403 &&
-        onWorkspaceDenied != null) {
-      close();
-      onWorkspaceDenied!();
-      return;
-    }
     _attempt = null;
     attempt.close();
     if (_closed) return;
