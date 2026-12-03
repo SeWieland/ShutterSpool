@@ -52,29 +52,29 @@
   },
   {
     "packages": [
-      "Microsoft.Extensions.AmbientMetadata.Application/11.0.0",
-      "Microsoft.Extensions.Caching.Hybrid/11.0.0",
-      "Microsoft.Extensions.Compliance.Abstractions/11.0.0",
-      "Microsoft.Extensions.Compliance.Redaction/11.0.0",
-      "Microsoft.Extensions.DependencyInjection.AutoActivation/11.0.0",
-      "Microsoft.Extensions.Diagnostics.ExceptionSummarization/11.0.0",
-      "Microsoft.Extensions.Http.Diagnostics/11.0.0",
-      "Microsoft.Extensions.Http.Resilience/11.0.0",
-      "Microsoft.Extensions.Resilience/11.0.0",
-      "Microsoft.Extensions.ServiceDiscovery/11.0.0",
-      "Microsoft.Extensions.ServiceDiscovery.Abstractions/11.0.0",
-      "Microsoft.Extensions.Telemetry/11.0.0",
-      "Microsoft.Extensions.Telemetry.Abstractions/11.0.0"
+      "Microsoft.Extensions.AmbientMetadata.Application/11.0.1",
+      "Microsoft.Extensions.Caching.Hybrid/11.0.1",
+      "Microsoft.Extensions.Compliance.Abstractions/11.0.1",
+      "Microsoft.Extensions.Compliance.Redaction/11.0.1",
+      "Microsoft.Extensions.DependencyInjection.AutoActivation/11.0.1",
+      "Microsoft.Extensions.Diagnostics.ExceptionSummarization/11.0.1",
+      "Microsoft.Extensions.Http.Diagnostics/11.0.1",
+      "Microsoft.Extensions.Http.Resilience/11.0.1",
+      "Microsoft.Extensions.Resilience/11.0.1",
+      "Microsoft.Extensions.ServiceDiscovery/11.0.1",
+      "Microsoft.Extensions.ServiceDiscovery.Abstractions/11.0.1",
+      "Microsoft.Extensions.Telemetry/11.0.1",
+      "Microsoft.Extensions.Telemetry.Abstractions/11.0.1"
     ],
     "documents": [
       {
         "file": "extensions-LICENSE.txt",
-        "source": "https://github.com/dotnet/extensions/blob/c60d72e7973a90cd4e4300d9153e97b93315e4b7/LICENSE",
+        "source": "https://github.com/dotnet/extensions/blob/1e8c914781cf8378f3bbb547bcb024518a2be74c/LICENSE",
         "license": true
       },
       {
         "file": "extensions-THIRD-PARTY-NOTICES.txt",
-        "source": "https://github.com/dotnet/extensions/blob/c60d72e7973a90cd4e4300d9153e97b93315e4b7/THIRD-PARTY-NOTICES.TXT",
+        "source": "https://github.com/dotnet/extensions/blob/1e8c914781cf8378f3bbb547bcb024518a2be74c/THIRD-PARTY-NOTICES.TXT",
         "license": false
       }
     ]

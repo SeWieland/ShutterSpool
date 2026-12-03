@@ -231,7 +231,7 @@ public sealed class LiveChangesHubTests(WorkspaceWebApplicationFactory factory)
     public async Task Failed_admin_resync_is_retried_with_the_same_epoch_on_the_next_batch()
     {
         Guid workspace = Guid.NewGuid();
-        var sends = new FailingGroupSends(LiveChangeNotifier.Group(workspace));
+        var sends = new FailingGroupSends($"workspace:{workspace:N}");
         using WebApplicationFactory<Program> server = factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<HubLifetimeManager<LiveChangesHub>>(sends)));
         LiveChangeBuffer buffer = server.Services.GetRequiredService<LiveChangeBuffer>();

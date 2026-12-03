@@ -56,7 +56,7 @@ public sealed class WorkspaceWorkerAndLiveTests
     [Fact]
     public void Identical_transfer_and_preview_ids_have_separate_live_observations_and_versions()
     {
-        var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeNotifier>.Instance);
+        var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
         var registry = new Registry();
         WorkspaceContext first = Context(registry.Workspaces[0]), second = Context(registry.Workspaces[1]);
         var a = new LiveChangeNotifier(buffer, first); var b = new LiveChangeNotifier(buffer, second);
@@ -79,7 +79,8 @@ public sealed class WorkspaceWorkerAndLiveTests
     public void Authentication_observation_overflow_does_not_change_another_workspaces_completeness()
     {
         using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
-        var changes = new LiveChangeNotifier(null!, NullLogger<LiveChangeNotifier>.Instance);
+        using var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
+        var changes = new LiveChangeNotifier(buffer, null);
         var worker = new SourceAuthenticationObservationWorker(services.GetRequiredService<IServiceScopeFactory>(), changes,
             NullLogger<SourceAuthenticationObservationWorker>.Instance);
         var registry = new Registry();
@@ -93,7 +94,7 @@ public sealed class WorkspaceWorkerAndLiveTests
     [Fact]
     public void Flooding_one_workspaces_live_preparations_cannot_evict_anothers_observation()
     {
-        var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeNotifier>.Instance);
+        var buffer = new LiveChangeBuffer(null!, NullLogger<LiveChangeBuffer>.Instance);
         var registry = new Registry();
         var a = new LiveChangeNotifier(buffer, Context(registry.Workspaces[0]));
         var b = new LiveChangeNotifier(buffer, Context(registry.Workspaces[1]));

@@ -18,7 +18,16 @@ dotnet restore ShutterSpool.slnx --locked-mode
 dotnet build ShutterSpool.slnx --no-restore
 ```
 
-Update direct NuGet package versions in [Directory.Packages.props](Directory.Packages.props) and commit the affected lock files.
+Update direct NuGet package versions in [Directory.Packages.props](Directory.Packages.props).
+If a version update leaves a stale `packages.lock.json` (`NU1004`), run these commands from the repository root.
+
+```sh
+dotnet restore ShutterSpool.slnx --force-evaluate
+dotnet restore ShutterSpool.slnx --locked-mode
+```
+
+Review and commit the affected lockfiles with the version change, including changes in downstream projects that reference the updated dependencies.
+If the Server's NuGet notice check fails after the update, verify the upstream license and notices at the new package's source revision before updating the matching entries in the [notice manifest](tools/dotnet-notices/manifest.json).
 
 Restore, typecheck, test and build the frontend from `src/ShutterSpool.Web` using the [Web instructions](src/ShutterSpool.Web/README.md#build-and-check).
 There is no root `package.json`.

@@ -59,8 +59,10 @@ public sealed class LiveChangesHub(IServiceScopeFactory scopes, IOptions<Securit
             initialPolicy = await grants.GetViewerPolicyAsync(timeout.Token);
         }
         catch (Exception) { abort(); return; }
-        await Groups.AddToGroupAsync(Context.ConnectionId, initial.Role is WorkspaceRole.Owner or WorkspaceRole.Administrator
-            ? LiveChangeNotifier.Group(workspace.Id ?? Guid.Empty) : LiveChangeNotifier.MemberGroup(workspace.Id ?? Guid.Empty), disconnected);
+        Guid workspaceId = workspace.Id ?? Guid.Empty;
+        string group = initial.Role is WorkspaceRole.Owner or WorkspaceRole.Administrator
+            ? LiveChangeGroups.Administrators(workspaceId) : LiveChangeGroups.Members(workspaceId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, group, disconnected);
         _ = MonitorGrantAsync(issuer, subject, selected, initial, initialPolicy, abort, disconnected);
         await base.OnConnectedAsync();
     }
@@ -121,7 +123,7 @@ public sealed class LiveChangesHub(IServiceScopeFactory scopes, IOptions<Securit
         || System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? address) && System.Net.IPAddress.IsLoopback(address);
 }
 
-public sealed class LiveChangeBuffer(IHubContext<LiveChangesHub> hub, ILogger<LiveChangeNotifier> logger) : BackgroundService
+public sealed class LiveChangeBuffer(IHubContext<LiveChangesHub> hub, ILogger<LiveChangeBuffer> logger) : BackgroundService
 {
     private const int Capacity = 256;
     private const string ResyncEvent = "resyncRequired";
@@ -286,13 +288,13 @@ public sealed class LiveChangeBuffer(IHubContext<LiveChangesHub> hub, ILogger<Li
         {
             MaxDegreeOfParallelism = 16,
             CancellationToken = timeout.Token,
-        }, async (item, token) => await hub.Clients.Group(LiveChangeNotifier.Group(item.Workspace))
+        }, async (item, token) => await hub.Clients.Group(LiveChangeGroups.Administrators(item.Workspace))
             .SendAsync(item.EventName, item.Payload, token));
         bool resyncRequired = Interlocked.Exchange(ref _resyncRequired, 0) != 0;
         foreach (Guid workspace in workspaces)
         {
-            await SendResyncAsync(LiveChangeNotifier.MemberGroup(workspace), timeout.Token);
-            if (resyncRequired) await SendResyncAsync(LiveChangeNotifier.Group(workspace), timeout.Token);
+            await SendResyncAsync(LiveChangeGroups.Members(workspace), timeout.Token);
+            if (resyncRequired) await SendResyncAsync(LiveChangeGroups.Administrators(workspace), timeout.Token);
         }
     }
 
@@ -303,7 +305,7 @@ public sealed class LiveChangeBuffer(IHubContext<LiveChangesHub> hub, ILogger<Li
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(1));
             foreach (Guid workspace in workspaces)
-                await SendResyncAsync(LiveChangeNotifier.Group(workspace), timeout.Token);
+                await SendResyncAsync(LiveChangeGroups.Administrators(workspace), timeout.Token);
             Interlocked.Exchange(ref _resyncRequired, 0);
         }
         catch (Exception)
@@ -335,11 +337,7 @@ public sealed class LiveChangeNotifier : ICameraTransferActivityPublisher, IPrev
     private readonly WorkspaceContext? workspace;
     public LiveChangeNotifier(LiveChangeBuffer buffer, WorkspaceContext? workspace)
     { this.buffer = buffer; this.workspace = workspace; }
-    public LiveChangeNotifier(IHubContext<LiveChangesHub> hub, ILogger<LiveChangeNotifier> logger)
-        : this(new LiveChangeBuffer(hub, logger), null) { }
     private Guid Id => workspace?.Id ?? Guid.Empty;
-    public static string Group(Guid id) => $"workspace:{id:N}";
-    public static string MemberGroup(Guid id) => $"workspace-members:{id:N}";
     public string Epoch => buffer.Epoch;
     public bool ActivityCoverageComplete => buffer.IsActivityCoverageComplete(Id);
     public void CaptureChanged(Guid id, string kind) => buffer.CaptureChanged(Id, id, kind);
