@@ -137,8 +137,8 @@ Camera/tags appear on hover, with paired-Asset camera identities deduplicated an
 as the caption. Selection and details icons share round semitransparent hover/focus surfaces.
 Per-Asset metadata and delivery attempts belong in detail without internal UUID clutter.
 Use the full-color mark at 56px in the desktop header, 44px on phones (40px at 350px or less), and 72px on app sign-in.
-Tiny contexts use the crisp six-blade SVG outline with a hexagonal aperture; blue, white and navy variants share the geometry.
-The favicon uses a navy ground and blue outline. Preserve the full-color primary artwork.
+Tiny contexts use the one-ink SVG with three ribbon folds and an open six-blade shutter.
+The blue, white and navy variants share the same geometry. The favicon uses blue on a navy ground.
 Curation uses signed ratings -1/0/1–5, an optional fixed color label and individual Unicode text tags.
 Rating filters show visible numbers beside the 1–5 star icons and use signed controls for exact clicks and inclusive
 drag/Shift ranges, without duplicate From/Through selectors. Highlight every included value, including Not Rated when

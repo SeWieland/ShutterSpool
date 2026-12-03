@@ -13,8 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'src/ShutterSpool.AppHost/Realms/select-login-theme.sh'
 KEYCLOAK_IMAGES = load_image_pins(ROOT / 'deploy/package/components/compose.keycloak.yaml',
                                   required=('keycloak', 'keycloak-reconciler'))
-RESOURCES = ['theme.properties', 'resources/css/shutterspool.v1.css',
-             'resources/img/aperture.svg', 'resources/img/shutter-color.png', 'resources/img/favicon.ico',
+RESOURCES = ['theme.properties', 'resources/css/shutterspool.v2.css',
+             'resources/img/aperture.svg', 'resources/img/shutter-color.v2.png', 'resources/img/favicon.ico',
              'resources/fonts/Manrope.ttf', 'resources/fonts/Manrope-OFL.txt']
 
 
@@ -57,7 +57,7 @@ class ThemeSelectionTests(unittest.TestCase):
             if missing:
                 (theme_root / missing).unlink()
             if pointer:
-                (theme_root / 'resources/img/shutter-color.png').write_bytes(b'version https://git-lfs.github.com/spec/v1\n')
+                (theme_root / 'resources/img/shutter-color.v2.png').write_bytes(b'version https://git-lfs.github.com/spec/v1\n')
             mock = fixture / 'kcadm.sh'
             mock.write_bytes(b'#!/bin/sh\nprintf "%s\\n" "$*" >> /test/calls\n')
             command = ['docker', 'run', '--rm', '--entrypoint', '/bin/sh',
