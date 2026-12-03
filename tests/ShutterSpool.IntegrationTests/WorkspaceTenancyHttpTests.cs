@@ -113,6 +113,7 @@ public sealed partial class WorkspaceTenancyHttpTests
             Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
             using HttpResponseMessage unknown = await SendAsync(client, method, path, Guid.NewGuid());
             Assert.Equal(HttpStatusCode.Forbidden, unknown.StatusCode);
+            Assert.Equal("membership-revoked", Assert.Single(unknown.Headers.GetValues("X-ShutterSpool-Access-Denial")));
         }
         using (var ambiguous = new HttpRequestMessage(HttpMethod.Get, "/management/captures"))
         {

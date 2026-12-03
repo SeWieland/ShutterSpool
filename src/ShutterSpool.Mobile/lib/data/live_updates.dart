@@ -5,12 +5,19 @@ import 'api.dart';
 
 /// SignalR JSON over SSE. Hints always trigger authorized HTTP reconciliation.
 class LiveUpdates {
-  LiveUpdates(this.api, this.workspace, this.onHint, this.onConnection);
+  LiveUpdates(
+    this.api,
+    this.workspace,
+    this.onHint,
+    this.onConnection, {
+    this.onWorkspaceDenied,
+  });
 
   final CompanionApi api;
   final String workspace;
   final void Function() onHint;
   final void Function(bool) onConnection;
+  final void Function()? onWorkspaceDenied;
   _LiveAttempt? _attempt;
   Timer? _retry;
   bool _closed = false;
@@ -64,7 +71,7 @@ class LiveUpdates {
                   .toLowerCase() !=
               'text/event-stream') {
         CompanionApi.discard(response);
-        throw const ApiFailure(0);
+        throw ApiFailure(response.statusCode);
       }
 
       attempt.handshake = Timer(
@@ -81,8 +88,8 @@ class LiveUpdates {
       if (!identical(_attempt, attempt)) return;
       attempt.sentHandshake = true;
       _ready(attempt, query);
-    } catch (_) {
-      _disconnect(attempt);
+    } catch (error) {
+      _disconnect(attempt, error);
     }
   }
 
@@ -119,8 +126,8 @@ class LiveUpdates {
       attempt.pinging = true;
       try {
         await _post(attempt, query, '{"type":6}$_separator');
-      } catch (_) {
-        _disconnect(attempt);
+      } catch (error) {
+        _disconnect(attempt, error);
       } finally {
         attempt.pinging = false;
       }
@@ -143,12 +150,15 @@ class LiveUpdates {
       contentType: 'text/plain',
       abortTrigger: attempt.abort.future,
     );
+    if (response.statusCode != 200) {
+      CompanionApi.discard(response);
+      throw ApiFailure(response.statusCode);
+    }
     await CompanionApi.boundedBytes(
       response,
       _frameLimit,
       abortTrigger: attempt.abort.future,
     );
-    if (response.statusCode != 200) throw const ApiFailure(0);
   }
 
   Stream<String> _frames(Stream<List<int>> stream) {
@@ -208,8 +218,15 @@ class LiveUpdates {
         .transform(parser);
   }
 
-  void _disconnect(_LiveAttempt attempt) {
+  void _disconnect(_LiveAttempt attempt, [Object? error]) {
     if (!identical(_attempt, attempt)) return;
+    if (error is ApiFailure &&
+        error.status == 403 &&
+        onWorkspaceDenied != null) {
+      close();
+      onWorkspaceDenied!();
+      return;
+    }
     _attempt = null;
     attempt.close();
     if (_closed) return;

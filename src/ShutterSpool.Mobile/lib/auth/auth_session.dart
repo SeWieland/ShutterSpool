@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:http/http.dart' as http;
 
+import '../data/offline_store.dart';
 import 'oidc.dart';
 import 'token_verifier.dart';
 
@@ -44,6 +45,7 @@ class AuthSession {
     http.Client Function()? clientFactory,
     Future<String> Function(Uri)? browser,
     DateTime Function()? clock,
+    this.offlineStore,
   }) : _clientFactory = clientFactory ?? http.Client.new,
        _browser = browser ?? _openBrowser,
        _clock = clock ?? DateTime.now;
@@ -51,9 +53,16 @@ class AuthSession {
   final http.Client Function() _clientFactory;
   final Future<String> Function(Uri) _browser;
   final DateTime Function() _clock;
+  final OfflineStore? offlineStore;
+  VoidCallback? onIdentityLocked;
   final _storage = const FlutterSecureStorage();
   Future<void> _storageQueue = Future.value();
   _Connection? _session;
+  OfflineIdentity? _identity;
+  bool _needsVerification = false;
+  bool _cacheFenced = true;
+  Future<void>? _reconnecting;
+  bool _locked = false;
   Future<String>? _refreshing;
   AuthTransport? _transport;
   Completer<void>? _cancellation;
@@ -64,8 +73,12 @@ class AuthSession {
   final List<String> _notices = [];
 
   String get signInNotice => _notices.join(' ');
-  Uri? get origin => _session?.verifier.provider.origin;
-  String? get subject => _session?.subject;
+  OfflineIdentity? get identity => _locked ? null : _identity;
+  OfflineStore? get availablePhotoStore => _cacheFenced ? offlineStore : null;
+  bool get locked => _locked;
+  bool get awaitingVerification => _needsVerification;
+  Uri? get origin => identity == null ? null : Uri.parse(identity!.origin);
+  String? get subject => identity?.subject;
   int get generation => _generation;
 
   static Future<String> _openBrowser(Uri uri) async {
@@ -98,6 +111,11 @@ class AuthSession {
     _grantUnconfirmed = false;
     _notices.clear();
     _session = null;
+    _identity = null;
+    _needsVerification = false;
+    _cacheFenced = true;
+    _reconnecting = null;
+    _locked = false;
     _refreshing = null;
     _cancellation?.complete();
     _cancellation = null;
@@ -132,21 +150,55 @@ class AuthSession {
     final uncertain = _exchanging || _grantUnconfirmed;
     _reset();
     return _safe(() async {
-      if (!await _forget(previous) || uncertain) throw _unconfirmedSignOut;
+      if (!await _forget(previous, clearPhotos: true) || uncertain) {
+        throw _unconfirmedSignOut;
+      }
     });
   }
 
-  Future<bool> _forget(OidcProvider? previous) =>
-      _forgetting ??= _forgetStored(previous)
-          .whenComplete(() => _forgetting = null);
+  Future<bool> _forget(
+    OidcProvider? previous, {
+    bool clearPhotos = false,
+  }) async {
+    final pending = _forgetting;
+    final current = _forgetStored(previous, clearPhotos);
+    _forgetting = current;
+    try {
+      final cleared = await current;
+      return (await pending ?? true) && cleared;
+    } finally {
+      if (identical(_forgetting, current)) _forgetting = null;
+    }
+  }
 
-  Future<bool> _forgetStored(OidcProvider? previous) async {
+  Future<bool> _forgetStored(OidcProvider? previous, bool clearPhotos) async {
     final saved = await _stored(() async {
-      try {
-        return await _storage.read(key: _storageKey);
-      } finally {
-        await _storage.delete(key: _storageKey);
+      final saved = await _storage.read(key: _storageKey);
+      if (saved != null && offlineStore != null) {
+        Object? record;
+        try {
+          record = jsonDecode(saved);
+        } on FormatException {
+          // A malformed saved connection cannot identify a cache to reopen.
+        }
+        if (record is Map<String, dynamic>) {
+          final remove = clearPhotos || record['signedOut'] == true;
+          // Keep the account addressable until interrupted removal or reauthentication finishes.
+          await _storage.write(
+            key: _storageKey,
+            value: jsonEncode({
+              'binding': record['binding'],
+              'subject': record['subject'],
+              'locked': true,
+              if (remove) 'signedOut': true,
+            }),
+          );
+          if (!remove) return saved;
+          await offlineStore!.signOut(_savedIdentity(record));
+        }
       }
+      await _storage.delete(key: _storageKey);
+      return saved;
     });
     if (saved == null) return true;
     try {
@@ -303,6 +355,21 @@ class AuthSession {
             );
       if (old != null && subject != old.subject) throw invalidSession;
       final expiry = await validator.accessExpiry(access, subject);
+      if (old == null) {
+        _check(expected);
+        // A fresh login must recheck photos retained from an invalid session.
+        try {
+          await offlineStore?.lockIdentity((
+            origin: provider.origin.origin,
+            issuer: provider.issuer,
+            subject: subject,
+          ));
+        } on Exception {
+          _check(expected);
+          // Use the verified login online, but keep old copies inaccessible.
+          _cacheFenced = false;
+        }
+      }
       await _publish(
         expected,
         _Connection(
@@ -332,6 +399,12 @@ class AuthSession {
           await _revoke(endpoint, provider.clientId, issued);
         } catch (_) {
           if (generation == expected) _grantUnconfirmed = true;
+          if (generation == expected &&
+              old != null &&
+              failure is AuthFailure &&
+              failure.transient) {
+            throw failure;
+          }
           throw const AuthFailure(
             'App access could not be revoked. You can revoke it in your identity account.',
           );
@@ -376,11 +449,27 @@ class AuthSession {
           'access': next.access,
           'expiry': next.expiry,
           'refresh': next.refresh,
+          if (!_cacheFenced) 'offlineDisabled': true,
         }),
       );
     });
     _check(expected);
     _session = next;
+    final provider = next.verifier.provider;
+    _identity = (
+      origin: provider.origin.origin,
+      issuer: provider.issuer,
+      subject: next.subject,
+    );
+  }
+
+  OfflineIdentity _savedIdentity(Map<String, dynamic> record) {
+    final binding = record['binding'] as Map<String, dynamic>;
+    return (
+      origin: instanceOrigin(requiredText(binding['origin'])).origin,
+      issuer: requiredText(binding['issuer']),
+      subject: requiredText(record['subject']),
+    );
   }
 
   Future<bool> restore() => _safe(() async {
@@ -389,8 +478,93 @@ class AuthSession {
     _check(expected);
     if (saved == null) return false;
     final record = jsonDecode(saved) as Map<String, dynamic>;
+    _identity = _savedIdentity(record);
+    _cacheFenced = record['offlineDisabled'] != true;
+    if (record['signedOut'] == true) {
+      await _forget(null, clearPhotos: true);
+      _check(expected);
+      _identity = null;
+      return false;
+    }
+    if (record['locked'] == true) {
+      _locked = true;
+      throw invalidSession;
+    }
+    _needsVerification = true;
+    try {
+      await _reconnect(expected, record: record);
+    } on AuthFailure catch (failure) {
+      if (!failure.transient) rethrow;
+    }
+    return true;
+  });
+
+  void verifyOnReconnect() {
+    if (identity != null) _needsVerification = true;
+  }
+
+  Future<void> _reconnect(int expected, {Map<String, dynamic>? record}) async {
+    final pending = _reconnecting ??= _verify(expected, record);
+    try {
+      await pending;
+    } finally {
+      if (identical(_reconnecting, pending)) _reconnecting = null;
+    }
+  }
+
+  Future<void> _verify(int expected, Map<String, dynamic>? record) async {
+    await _guardIdentity(expected, () async {
+      await _refreshing;
+      _check(expected);
+      final saved =
+          record ??
+          jsonDecode(
+            requiredText(await _stored(() => _storage.read(key: _storageKey))),
+          ) as Map<String, dynamic>;
+      if (saved['locked'] == true ||
+          saved['signedOut'] == true ||
+          _savedIdentity(saved) != identity) {
+        throw invalidSession;
+      }
+      await _restoreConnection(expected, saved);
+      _check(expected);
+      _needsVerification = false;
+    });
+  }
+
+  Future<T> _guardIdentity<T>(int expected, Future<T> Function() verify) async {
+    try {
+      return await _safe(verify);
+    } on AuthFailure catch (failure) {
+      _check(expected);
+      if (!failure.transient && failure != cancelled) {
+        _locked = true;
+        _session = null;
+        _needsVerification = false;
+        onIdentityLocked?.call();
+        await _stored(() async {
+          _check(expected);
+          final saved = await _storage.read(key: _storageKey);
+          if (saved == null) return;
+          final record = jsonDecode(saved) as Map<String, dynamic>;
+          await _storage.write(
+            key: _storageKey,
+            value: jsonEncode({...record, 'locked': true}),
+          );
+          await offlineStore?.lockIdentity(_savedIdentity(record));
+        });
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _restoreConnection(
+    int expected,
+    Map<String, dynamic> record,
+  ) async {
     final binding = record['binding'] as Map<String, dynamic>;
     final selected = instanceOrigin(requiredText(binding['origin']));
+    _transport?.client.close();
     final transport = _transport = AuthTransport(_clientFactory());
     final provider = await OidcProvider.discover(transport, selected);
     _check(expected);
@@ -412,11 +586,18 @@ class AuthSession {
     // A long-idle device can outlive the access token's signing key. An
     // expired cached token is never reused; its replacement is fully verified.
     final cachedExpiry = record['expiry'];
-    final expiry =
-        cachedExpiry is int &&
-            cachedExpiry <= _clock().millisecondsSinceEpoch ~/ 1000
-        ? cachedExpiry
-        : await verifier.accessExpiry(access, sub, allowExpired: true);
+    final int expiry;
+    if (cachedExpiry is int &&
+        cachedExpiry <= _clock().millisecondsSinceEpoch ~/ 1000) {
+      expiry = cachedExpiry;
+    } else {
+      try {
+        expiry = await verifier.accessExpiry(access, sub, allowExpired: true);
+      } on AuthFailure catch (failure) {
+        if (failure == signingKeyUnavailable) throw invalidSession;
+        rethrow;
+      }
+    }
     _check(expected);
     final restored = _Connection(
       verifier,
@@ -431,25 +612,40 @@ class AuthSession {
     } else {
       await _refresh(expected, restored);
     }
-    return true;
-  });
+  }
 
   bool _valid(_Connection session) =>
       session.expiry > _clock().millisecondsSinceEpoch ~/ 1000;
 
   Future<String> bearer(Uri recipient, {required int generation}) =>
+      _bearer(recipient, generation, null);
+
+  Future<String> refreshBearer(
+    Uri recipient,
+    String rejected, {
+    required int generation,
+  }) => _bearer(recipient, generation, rejected);
+
+  Future<String> _bearer(Uri recipient, int generation, String? rejected) =>
       _safe(() async {
         _check(generation);
-        final session = _session;
-        if (session == null ||
+        if (identity == null ||
             recipient.scheme != 'https' ||
             recipient.authority.contains('@') ||
             recipient.hasFragment ||
-            recipient.origin != session.verifier.provider.origin.origin) {
+            recipient.origin != identity!.origin) {
           throw invalidSession;
         }
-        if (_valid(session)) return session.access;
-        final refresh = _refreshing ??= _refresh(generation, session);
+        if (_needsVerification) await _reconnect(generation);
+        _check(generation);
+        final session = _session;
+        if (session == null) throw invalidSession;
+        if (_valid(session) && session.access != rejected)
+          return session.access;
+        final refresh = _refreshing ??= _guardIdentity(
+          generation,
+          () => _refresh(generation, session),
+        );
         try {
           final token = await refresh;
           _check(generation);

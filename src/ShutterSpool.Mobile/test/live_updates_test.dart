@@ -25,12 +25,16 @@ class FakeSignalR {
   final methods = <String>[];
   var cancelled = 0;
   bool redirect = false;
+  String? deny;
 
   Future<http.StreamedResponse> _respond(
     http.BaseRequest request,
     http.ByteStream _,
   ) async {
     methods.add('${request.method} ${request.url.path}');
+    if (deny == methods.last) {
+      return http.StreamedResponse(const Stream.empty(), 403);
+    }
     expectSync(request.url.origin, _host);
     expectSync(request.followRedirects, isFalse);
     expectSync(request.headers['authorization'], 'Bearer synthetic');
@@ -91,6 +95,45 @@ class FakeSignalR {
 }
 
 void main() {
+  for (final stage in ['negotiate', 'stream', 'handshake', 'ping']) {
+    testWidgets(
+      'a member denial during $stage ends the current live connection',
+      (tester) async {
+        final server = FakeSignalR();
+        var denials = 0;
+        final live = LiveUpdates(
+          server.api,
+          _workspace,
+          () {},
+          (_) {},
+          onWorkspaceDenied: () => denials++,
+        );
+        try {
+          server.deny = switch (stage) {
+            'negotiate' => 'POST /live/changes/negotiate',
+            'stream' => 'GET /live/changes',
+            'handshake' => 'POST /live/changes',
+            _ => null,
+          };
+          unawaited(live.start());
+          await tester.pump();
+          if (stage == 'ping') {
+            server.sendChunk('data: {}$_recordEnd\n\n');
+            await tester.pump();
+            server.deny = 'POST /live/changes';
+            await tester.pump(const Duration(seconds: 15));
+          }
+          expect(denials, 1);
+          final count = server.methods.length;
+          await tester.pump(const Duration(seconds: 40));
+          expect(server.methods, hasLength(count));
+        } finally {
+          live.close();
+          server.close();
+        }
+      },
+    );
+  }
   testWidgets('SSE negotiates, reassembles frames and rereads on reconnect', (
     tester,
   ) async {

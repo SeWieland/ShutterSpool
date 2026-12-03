@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/api.dart' show inspectionPreviewDimension;
 import '../inbox/inbox_model.dart';
 import 'focus_inspection.dart';
+import 'offline_browsing.dart';
 import 'photo_widgets.dart';
 
 class PhotoInspection extends StatefulWidget {
@@ -33,16 +34,17 @@ class _PhotoInspectionState extends State<PhotoInspection> {
   late final _filter = widget.model.filter;
   late String _id = widget.id;
   bool _moving = false;
+  late bool _wasOffline = widget.model.offline;
   String? _pagingNotice;
   Offset? _swipeStart;
   Offset _swipeDistance = Offset.zero;
 
   InboxModel get _model => widget.model;
   bool get _inScope =>
-      _model.active &&
-      _model.access != null &&
+      _model.canBrowse &&
+      !_model.offlineLocked &&
       _model.workspaceId == _workspace &&
-      _model.filter == _filter;
+      (_model.offline || _model.filter == _filter);
   double get _scale => _transform.value.getMaxScaleOnAxis();
   bool get _atFit => _scale < _fitThreshold;
   double _maximumZoom(Size? canvas, Size? frame) {
@@ -63,7 +65,10 @@ class _PhotoInspectionState extends State<PhotoInspection> {
   }
 
   bool _canPage(int position, int direction) =>
-      (position < 0 || direction > 0) && _model.cursor != null && !_model.busy;
+      !_model.offline &&
+      (position < 0 || direction > 0) &&
+      _model.cursor != null &&
+      !_model.busy;
 
   Future<void> _navigate(int direction) async {
     if (_moving || !_inScope || _model.detail?['id'] != _id) return;
@@ -113,6 +118,20 @@ class _PhotoInspectionState extends State<PhotoInspection> {
   }
 
   void _fit() => _transform.value = Matrix4.identity();
+
+  @override
+  void initState() {
+    super.initState();
+    _model.addListener(_connectionChanged);
+  }
+
+  void _connectionChanged() {
+    if (_wasOffline == _model.offline) return;
+    _wasOffline = _model.offline;
+    _pagingNotice = null;
+    _swipeStart = null;
+    _fit();
+  }
 
   Size? get _canvasSize {
     final box = _canvas.currentContext?.findRenderObject() as RenderBox?;
@@ -171,6 +190,7 @@ class _PhotoInspectionState extends State<PhotoInspection> {
 
   @override
   void dispose() {
+    _model.removeListener(_connectionChanged);
     _transform.dispose();
     super.dispose();
   }
@@ -189,7 +209,7 @@ class _PhotoInspectionState extends State<PhotoInspection> {
       final next =
           canNavigate &&
           (_adjacent(position, 1) != null || _canPage(position, 1));
-      final message = _pagingNotice ?? _model.message;
+      final message = _model.offline ? null : _pagingNotice ?? _model.message;
       return Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
@@ -208,7 +228,9 @@ class _PhotoInspectionState extends State<PhotoInspection> {
         ),
         body: SafeArea(
           top: false,
-          child: photo == null
+          child: _model.offlineLocked
+              ? OfflineUnlock(model: _model)
+              : photo == null
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -268,6 +290,13 @@ class _PhotoInspectionState extends State<PhotoInspection> {
                                 ],
                               ),
                             ),
+                            if (_model.offline || _model.photoChecksIncomplete)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: OfflineStatus(model: _model),
+                              ),
                             if (message != null)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -297,6 +326,7 @@ class _PhotoInspectionState extends State<PhotoInspection> {
     final size = _canvasSize;
     final photo = _model.detail;
     if (size == null ||
+        _model.offline ||
         !_inScope ||
         photo == null ||
         photo['id'] != _id ||
@@ -315,7 +345,10 @@ class _PhotoInspectionState extends State<PhotoInspection> {
       source: source,
       initialCenter: center,
     );
-    Navigator.push<void>(context, MaterialPageRoute(builder: (_) => viewer));
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(allowSnapshotting: false, builder: (_) => viewer),
+    );
   }
 
   Widget _toolbar(
@@ -355,13 +388,14 @@ class _PhotoInspectionState extends State<PhotoInspection> {
                 ? () => _zoom(math.sqrt2, frameSize)
                 : null,
           ),
-          _control(
-            'Inspect at 1:1',
-            const ExcludeSemantics(child: Text('1:1')),
-            frameSize != null && !_moving && source != null
-                ? () => _inspectFocus(frameSize, source)
-                : null,
-          ),
+          if (!_model.offline)
+            _control(
+              'Inspect at 1:1',
+              const ExcludeSemantics(child: Text('1:1')),
+              frameSize != null && !_moving && source != null
+                  ? () => _inspectFocus(frameSize, source)
+                  : null,
+            ),
           _control(
             'Next photograph',
             const Icon(Icons.chevron_right),

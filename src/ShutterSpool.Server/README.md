@@ -184,6 +184,9 @@ Use `POST /management/captures/offline-preview-access` with a `captureIds` array
 The response contains one `items` entry per distinct ID with `captureId` and `sourceAssetId`. A null source means the Capture or its primary JPEG is unavailable for offline browsing under current workspace visibility.
 The lookup returns metadata only. Viewer JPEG export permission has no effect on eligibility.
 
+A `403` with `X-ShutterSpool-Access-Denial: membership-revoked` confirms loss of access to the selected workspace. The Server sends this header on confirmed membership loss even when the request is for a narrower operation such as a mutation or JPEG download.
+A `403` based solely on role or export permission leaves workspace membership intact and omits the header.
+
 For native-resolution inspection, `GET /media/previews/{captureId}/focus?sourceAssetId={primaryJpegAssetId}&x=5000&y=5000` selects the center of the visually oriented source JPEG.
 For `sourceAssetId`, pass the `previewAssetId` UUID from `GET /management/captures/{captureId}` for the primary JPEG used by the overview. This parameter is required. Both coordinates are integers from 0 to 10,000.
 The Server returns a lossless, metadata-stripped PNG with a square side of up to 1,024 source pixels and clamps the region at image edges.

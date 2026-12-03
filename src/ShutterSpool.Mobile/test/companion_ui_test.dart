@@ -264,6 +264,31 @@ class _Api extends CompanionApi {
   }
 }
 
+class _VisiblePreviews extends InboxModel {
+  _VisiblePreviews() : super(_Api());
+
+  final displayed = <String, String>{};
+
+  @override
+  bool get canBrowse => true;
+
+  @override
+  Future<PreviewData> preview(
+    String id, {
+    bool detail = false,
+    Future<void>? abortTrigger,
+  }) async => (state: 'ready', bytes: previewBytes);
+
+  @override
+  Future<void> admitDisplayed(
+    String id,
+    Uint8List bytes, {
+    bool detail = false,
+    bool inspection = false,
+    required String sourceAssetId,
+  }) async => displayed[id] = sourceAssetId;
+}
+
 Future<void> _launch(WidgetTester tester, _Api api, _Exporter exporter) async {
   await tester.pumpWidget(
     MainApp(auth: _Session(), exporter: exporter, apiFactory: (_, _) => api),
@@ -335,6 +360,52 @@ const _foreground = [
 ];
 
 void main() {
+  testWidgets('a decoded preview enters the cache only when visible', (
+    tester,
+  ) async {
+    final model = _VisiblePreviews();
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: 190,
+              child: ListView.builder(
+                itemCount: 3,
+                itemExtent: 120,
+                itemBuilder: (_, index) => PhotoPreview(
+                  model: model,
+                  capture: {
+                    ..._photo('$index', '$index.jpg'),
+                    'offlinePreviewSourceAssetId': '$index-asset',
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final offscreen = find.byWidgetPredicate(
+      (widget) => widget is PhotoPreview && widget.id == '2',
+      skipOffstage: false,
+    );
+    await _decodeGridPreview(tester, offscreen, previewBytes);
+    final offscreenImage = find.descendant(
+      of: offscreen,
+      matching: find.byType(RawImage, skipOffstage: false),
+      skipOffstage: false,
+    );
+    expect(tester.widget<RawImage>(offscreenImage).image, isNotNull);
+    expect(model.displayed, {'0': '0-asset', '1': '1-asset'});
+
+    await tester.ensureVisible(offscreen);
+    await tester.pumpAndSettle();
+    expect(model.displayed['2'], '2-asset');
+  });
+
   for (final detail in [false, true]) {
     testWidgets(
       'an unavailable SVG on wake can recover the ${detail ? 'detail' : 'grid'} preview',

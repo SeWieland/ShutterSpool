@@ -49,7 +49,12 @@ If the provider uses an ordinary session for this app, you may need to sign in a
 
 To switch accounts, open **Account and workspaces → Sign out**. Choose **Sign in with browser** and sign in with the other account.
 Sign-out clears local access and requests revocation of the saved grant when possible.
+It also clears this account’s offline photos across workspaces on the selected instance, including when the phone is disconnected.
 If the app says remote sign-out could not be confirmed, revoke app access in the previous identity account or ask your operator for help.
+
+The Keycloak session limits govern the saved sign-in. Temporary service failures preserve the connection details even if the access token expires. Saved previews have no time limit while the phone stays offline.
+If the provider rejects the grant or the app cannot verify the saved identity, reconnect and sign in to the same instance and account. The app checks workspace and photo access before it can reopen those offline copies.
+See [offline viewing and device storage](../../docs/gallery.md#browse-saved-photos-offline-on-android).
 
 ## Verification boundaries
 
@@ -80,6 +85,7 @@ java -cp build/jpeg-copy-check com.shutterspool.mobile.JpegCopyCheck
 
 Unit and widget tests use controlled responses and synthetic media.
 Emulator journeys can exercise app interactions and Android file handoff without the public callback service.
+Synthetic Android API 31 emulator checks exercised app-private storage excluded from backup, removal recovery and device PIN unlock, including cancellation and an unconfigured device.
 Live OIDC, signed App Links, the API 31 floor, physical-phone performance and third-party recipients require separate qualification.
 Use the tester signing identity and a mobile-enabled instance when qualifying live browser return.
 

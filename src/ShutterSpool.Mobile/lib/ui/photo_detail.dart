@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../inbox/inbox_model.dart';
 import 'curation_controls.dart';
+import 'offline_browsing.dart';
 import 'photo_inspection.dart';
 import 'photo_widgets.dart';
 
@@ -39,8 +40,7 @@ class _PhotoDetailState extends State<PhotoDetail> {
   Json? get _authorizedPhoto {
     final model = widget.model;
     final detail = model.detail;
-    return model.active &&
-            model.access != null &&
+    return model.canBrowse &&
             model.workspaceId == _workspace &&
             detail?['id'] == _id
         ? detail
@@ -58,7 +58,10 @@ class _PhotoDetailState extends State<PhotoDetail> {
 
   bool get _eligible {
     final photo = _authorizedPhoto;
-    return widget.model.canExport && photo != null && _hasPrimaryJpeg(photo);
+    return !widget.model.offline &&
+        widget.model.canExport &&
+        photo != null &&
+        _hasPrimaryJpeg(photo);
   }
 
   Future<void> _showCapture(String id) {
@@ -177,198 +180,272 @@ class _PhotoDetailState extends State<PhotoDetail> {
     builder: (context, _) {
       final model = widget.model;
       final photo = _authorizedPhoto;
+      final offline = model.offline;
       final theme = Theme.of(context);
       final previewHeight = MediaQuery.sizeOf(context).height * .48;
       return Scaffold(
         appBar: AppBar(title: const Text('Photograph')),
         body: SafeArea(
           top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: RefreshIndicator(
-                onRefresh: model.refresh,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  children: [
-                    SizedBox(
-                      height: 4,
-                      child: model.busy
-                          ? const LinearProgressIndicator(
-                              semanticsLabel: 'Checking photograph',
-                            )
-                          : null,
-                    ),
-                    if (photo == null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 32),
-                        child: FutureBuilder<void>(
-                          future: _read,
-                          builder: (context, snapshot) => StatusText(
-                            !model.active ||
-                                    model.busy ||
-                                    snapshot.connectionState !=
-                                        ConnectionState.done
-                                ? 'Checking photograph access…'
-                                : model.message ?? 'Photograph unavailable. Pull to refresh.',
+          child: model.offlineLocked
+              ? OfflineUnlock(model: model)
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 800),
+                    child: RefreshIndicator(
+                      onRefresh: model.refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        children: [
+                          if (model.canBrowse) OfflineStatus(model: model),
+                          SizedBox(
+                            height: 4,
+                            child: model.busy
+                                ? const LinearProgressIndicator(
+                                    semanticsLabel: 'Checking photograph',
+                                  )
+                                : null,
                           ),
-                        ),
-                      )
-                    else ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: previewHeight),
-                          child: AspectRatio(
-                            aspectRatio: 4 / 3,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                PhotoPreview(
-                                  model: model,
-                                  capture: photo,
-                                  detail: true,
+                          if (photo == null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 32),
+                              child: FutureBuilder<void>(
+                                future: _read,
+                                builder: (context, snapshot) => StatusText(
+                                  !model.active ||
+                                          model.busy ||
+                                          snapshot.connectionState !=
+                                              ConnectionState.done
+                                      ? 'Checking photograph access…'
+                                      : model.message ?? 'Photograph unavailable. Pull to refresh.',
                                 ),
-                                Material(
-                                  type: MaterialType.transparency,
-                                  child: Tooltip(
-                                    message: 'Open fullscreen',
-                                    child: Semantics(
-                                      button: true,
-                                      child: InkWell(
-                                        onTap: _inspect,
-                                        child: const Align(
-                                          alignment: Alignment.bottomRight,
-                                          child: Padding(
-                                            padding: EdgeInsets.all(8),
-                                            child: CircleAvatar(
-                                              radius: 20,
-                                              backgroundColor: Colors.black87,
-                                              foregroundColor: Colors.white,
-                                              child: Icon(Icons.fullscreen),
+                              ),
+                            )
+                          else ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: previewHeight,
+                                ),
+                                child: AspectRatio(
+                                  aspectRatio: 4 / 3,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (offline)
+                                        InteractiveViewer(
+                                          key: ValueKey((
+                                            _id,
+                                            model.previewEpoch,
+                                          )),
+                                          maxScale: 4,
+                                          child: PhotoPreview(
+                                            model: model,
+                                            capture: photo,
+                                            detail: true,
+                                          ),
+                                        )
+                                      else
+                                        PhotoPreview(
+                                          model: model,
+                                          capture: photo,
+                                          detail: true,
+                                        ),
+                                      if (offline)
+                                        PositionedDirectional(
+                                          end: 8,
+                                          bottom: 8,
+                                          child: IconButton.filledTonal(
+                                            tooltip: 'Open fullscreen',
+                                            onPressed: _inspect,
+                                            icon: const Icon(Icons.fullscreen),
+                                            constraints: const BoxConstraints(
+                                              minWidth: 48,
+                                              minHeight: 48,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Material(
+                                          type: MaterialType.transparency,
+                                          child: Tooltip(
+                                            message: 'Open fullscreen',
+                                            child: Semantics(
+                                              button: true,
+                                              child: InkWell(
+                                                onTap: _inspect,
+                                                child: const Align(
+                                                  alignment:
+                                                      Alignment.bottomRight,
+                                                  child: Padding(
+                                                    padding: EdgeInsets.all(8),
+                                                    child: CircleAvatar(
+                                                      radius: 20,
+                                                      backgroundColor:
+                                                          Colors.black87,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      child: Icon(
+                                                        Icons.fullscreen,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
+                                    ],
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          captureName(photo),
-                          style: theme.textTheme.titleLarge,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FavoriteButton(model: model, photo: photo),
-                      ),
-                      if (captureIsFavorite(photo) && model.canCurate)
-                        const StatusText(
-                          'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.',
-                        ),
-                      if (model.favoriteMessage(_id) case final message?)
-                        StatusText(message),
-                      if (model.favoriteNeedsRefresh(_id) && !model.busy)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: model.refresh,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Refresh Favorite'),
-                          ),
-                        ),
-                      Text(
-                        releaseLabel(photo),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      if (model.canCurate && isReleased(photo)) ...[
-                        const SizedBox(height: 4),
-                        Text(_deliveryLabel(photo)),
-                      ],
-                      if (model.canExport) ...[
-                        const SizedBox(height: 12),
-                        if (_hasPrimaryJpeg(photo))
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.tonalIcon(
-                                onPressed: _exporting
-                                    ? null
-                                    : () => _export(false),
-                                icon: const Icon(Icons.download),
-                                label: const Text('Download JPEG'),
+                            const SizedBox(height: 12),
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                captureName(photo),
+                                style: theme.textTheme.titleLarge,
                               ),
-                              OutlinedButton.icon(
-                                onPressed: _exporting
-                                    ? null
-                                    : () => _export(true),
-                                icon: const Icon(Icons.share_outlined),
-                                label: const Text('Share JPEG'),
-                              ),
-                            ],
-                          )
-                        else
-                          const StatusText(
-                            'JPEG export unavailable. This photograph has no primary JPEG.',
-                          ),
-                        if (_exportMessage case final message?)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: StatusText(message),
-                          ),
-                      ],
-                      for (final asset
-                          in (photo['assets'] as List? ?? const []))
-                        if (asset case {
-                          'displayName': final String name,
-                          'variant': final String variant,
-                        })
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Wrap(
-                              spacing: 12,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  variant.toUpperCase(),
-                                  style: theme.textTheme.labelLarge,
+                            ),
+                            if (offline)
+                              _offlineNavigation()
+                            else ...[
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: FavoriteButton(
+                                  model: model,
+                                  photo: photo,
                                 ),
-                                Text(name),
+                              ),
+                              if (captureIsFavorite(photo) && model.canCurate)
+                                const StatusText(
+                                  'Removing Favorite applies regular cleanup rules immediately; automatic cleanup keeps the Trash recovery window.',
+                                ),
+                              if (model.favoriteMessage(_id)
+                                  case final message?)
+                                StatusText(message),
+                              if (model.favoriteNeedsRefresh(_id) &&
+                                  !model.busy)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: model.refresh,
+                                    icon: const Icon(Icons.refresh),
+                                    label: const Text('Refresh Favorite'),
+                                  ),
+                                ),
+                              Text(
+                                releaseLabel(photo),
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              if (model.canCurate && isReleased(photo)) ...[
+                                const SizedBox(height: 4),
+                                Text(_deliveryLabel(photo)),
                               ],
-                            ),
-                          ),
-                      if (model.canCurate) ...[
-                        const SizedBox(height: 16),
-                        const Divider(),
-                        CurationControls(
-                          key: ValueKey(_id),
-                          model: model,
-                          ids: [_id],
-                          single: true,
-                        ),
-                      ],
-                    ],
-                  ],
+                              if (model.canExport) ...[
+                                const SizedBox(height: 12),
+                                if (_hasPrimaryJpeg(photo))
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        onPressed: _exporting
+                                            ? null
+                                            : () => _export(false),
+                                        icon: const Icon(Icons.download),
+                                        label: const Text('Download JPEG'),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: _exporting
+                                            ? null
+                                            : () => _export(true),
+                                        icon: const Icon(Icons.share_outlined),
+                                        label: const Text('Share JPEG'),
+                                      ),
+                                    ],
+                                  )
+                                else
+                                  const StatusText(
+                                    'JPEG export unavailable. This photograph has no primary JPEG.',
+                                  ),
+                                if (_exportMessage case final message?)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: StatusText(message),
+                                  ),
+                              ],
+                              for (final asset
+                                  in (photo['assets'] as List? ?? const []))
+                                if (asset case {
+                                  'displayName': final String name,
+                                  'variant': final String variant,
+                                })
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Wrap(
+                                      spacing: 12,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          variant.toUpperCase(),
+                                          style: theme.textTheme.labelLarge,
+                                        ),
+                                        Text(name),
+                                      ],
+                                    ),
+                                  ),
+                              if (model.canCurate) ...[
+                                const SizedBox(height: 16),
+                                const Divider(),
+                                CurationControls(
+                                  key: ValueKey(_id),
+                                  model: model,
+                                  ids: [_id],
+                                  single: true,
+                                ),
+                              ],
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
       );
     },
   );
+
+  Widget _offlineNavigation() {
+    final items = widget.model.items;
+    final index = items.indexWhere((item) => captureId(item) == _id);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        IconButton(
+          tooltip: 'Previous photograph',
+          onPressed: index > 0
+              ? () => _showCapture(captureId(items[index - 1]))
+              : null,
+          icon: const Icon(Icons.chevron_left),
+        ),
+        IconButton(
+          tooltip: 'Next photograph',
+          onPressed: index >= 0 && index < items.length - 1
+              ? () => _showCapture(captureId(items[index + 1]))
+              : null,
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
 
   String _deliveryLabel(Json photo) {
     final confirmed =

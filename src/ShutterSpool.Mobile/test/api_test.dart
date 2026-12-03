@@ -7,6 +7,60 @@ import 'package:http/testing.dart';
 import 'package:shutterspool_mobile/data/api.dart';
 
 void main() {
+  test('workspace denial is reported for streaming and mutation requests only with a revocation marker', () async {
+    var marked = false;
+    final revoked = <String>[];
+    final api = CompanionApi(
+      Uri.parse('https://photos.example'),
+      (_) async => 'synthetic',
+      client: MockClient(
+        (_) async => http.Response(
+          '',
+          403,
+          headers: {
+            if (marked) 'X-ShutterSpool-Access-Denial': 'membership-revoked',
+          },
+        ),
+      ),
+    )..onMembershipRevoked = revoked.add;
+    addTearDown(api.close);
+    for (final signal in [false, true]) {
+      marked = signal;
+      await expectLater(
+        api.json('PUT', '/management/captures/one/favorite', workspace: 'a'),
+        throwsA(isA<ApiFailure>()),
+      );
+      final download = await api.send('GET', '/media/export', workspace: 'b');
+      CompanionApi.discard(download);
+      expect(revoked, signal ? ['a', 'b'] : isEmpty);
+    }
+  });
+  test(
+    'a rejected bearer gets one verified replacement at the same origin',
+    () async {
+      final tokens = <String?>[];
+      final api =
+          CompanionApi(
+              Uri.parse('https://photos.example'),
+              (_) async => 'first',
+              client: MockClient((request) async {
+                tokens.add(request.headers['authorization']);
+                return http.Response('', 401);
+              }),
+            )
+            ..refreshBearer = (recipient, rejected) async {
+              expect(recipient.origin, 'https://photos.example');
+              expect(rejected, 'first');
+              return 'replacement';
+            };
+      addTearDown(api.close);
+      await expectLater(
+        api.json('GET', '/management/access'),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(tokens, ['Bearer first', 'Bearer replacement']);
+    },
+  );
   test(
     'private requests bind bearer and workspace and never follow redirects',
     () async {
@@ -239,7 +293,7 @@ void main() {
         '/media/previews/photo/detail',
       ]);
       expect(requests.map((request) => request.queryParameters), [
-        <String, String>{},
+        {'sourceAssetId': source},
         <String, String>{},
         {'sourceAssetId': source},
         {'maximumDimension': '4096', 'sourceAssetId': source},

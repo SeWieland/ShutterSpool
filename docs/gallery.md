@@ -31,7 +31,7 @@ In the grid under your workspace name, tap a photograph to open its details. Tap
 
 From the fullscreen overview, **Close fullscreen** or Android Back returns to the details of the photograph on screen.
 
-Browsing requires a connection. After the phone wakes, the app checks your access and automatically retries temporary preview failures.
+After the phone wakes, the app checks your workspace access. If the service is unreachable, see [browse saved photos offline on Android](#browse-saved-photos-offline-on-android).
 
 ### Check focus at 1:1
 
@@ -44,6 +44,26 @@ Drag or use the directional controls to inspect another area.
 
 Viewers can inspect photographs they can see even when JPEG downloads are disabled.
 If the detail fails to load, choose **Retry focus detail** when offered, or use **Close focus view** to return to the fullscreen overview.
+
+## Browse saved photos offline on Android
+
+Open your workspace while connected to a Server that supports offline browsing. After the app confirms the workspace policy, it saves eligible previews as you view them.
+Every workspace role can reopen those photos in the same workspace without service, including after restarting the app.
+If the offline grid is empty, reconnect and view the photos you want to have available.
+
+If the [workspace Owner requires device unlock](workspaces.md#require-device-unlock-for-offline-browsing), use Android’s screen lock or supported biometrics before viewing offline and again when returning from the background.
+After cancelling, choose **Unlock offline photos** to try again. If the phone has no screen lock set, configure one in Android settings or reconnect to browse online.
+
+Open a saved photo to pan, zoom or browse fullscreen. A photo you only saw in the grid opens at thumbnail resolution.
+Native **1:1**, Favorites changes, edits, release, saving JPEGs and sharing require a connection.
+
+The grid shows the last successful workspace access check. A separate message indicates when checks of individual photos are still pending.
+The app retries when service returns and removes copies when it confirms that a photo or workspace is unavailable to you or the primary JPEG has changed.
+A phone that stays offline can retain a withdrawn photo indefinitely.
+
+Previews and their photo details stay in app-private storage outside the device backup and photo library.
+Under **Account and workspaces → Offline photo storage**, choose **100 MiB**, **250 MiB** (default) or **1 GiB** for the whole device. The app removes the least recently viewed photos first.
+**Clear offline photos** removes the previews and their photo details for all accounts and workspaces on the phone and keeps you signed in.
 
 ## Mark or remove a Favorite on Android
 

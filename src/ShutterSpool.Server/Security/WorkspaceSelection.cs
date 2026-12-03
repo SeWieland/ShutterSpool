@@ -53,8 +53,7 @@ internal sealed class WorkspaceSelectionMiddleware(RequestDelegate next)
         WorkspaceDefinition? selected = await registry.FindReadyAsync(id, http.RequestAborted);
         if (selected is null)
         {
-            await Results.Problem(statusCode: 403, title: "Workspace membership is unavailable",
-                extensions: new Dictionary<string, object?> { ["errorCode"] = "membership-revoked" }).ExecuteAsync(http);
+            await WorkspaceAuthorizationResultHandler.Denied(http, "membership-revoked").ExecuteAsync(http);
             return;
         }
         workspace.Bind(selected);
