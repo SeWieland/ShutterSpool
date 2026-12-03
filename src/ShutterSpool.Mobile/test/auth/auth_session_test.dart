@@ -477,6 +477,48 @@ void main() {
     );
   }
 
+  for (final seconds in [3, 30]) {
+    test('signs in when the issuer clock is $seconds seconds ahead', () async {
+      final issued = clock.millisecondsSinceEpoch ~/ 1000 + seconds;
+      idOverrides = {'iat': issued, 'nbf': issued, 'exp': issued + 300};
+      accessOverrides = {'iat': issued, 'nbf': issued, 'exp': issued + 300};
+      final auth = session();
+      await auth.signIn(origin);
+      expect(
+        await auth.bearer(Uri.parse(origin), generation: auth.generation),
+        access,
+      );
+    });
+  }
+
+  for (final tokenType in ['ID', 'access']) {
+    for (final claim in ['iat', 'nbf']) {
+      test('rejects a $tokenType token with $claim 31 seconds ahead', () async {
+        final overrides = tokenType == 'ID' ? idOverrides : accessOverrides;
+        overrides[claim] = clock.millisecondsSinceEpoch ~/ 1000 + 31;
+        await expectLater(
+          session().signIn(origin),
+          throwsA(isA<AuthFailure>()),
+        );
+      });
+    }
+  }
+
+  for (final (reason, claims) in [
+    ('at exact expiry', (int now) => {'iat': now - 60, 'exp': now}),
+    (
+      'with nbf equal to expiry',
+      (int now) => {'nbf': now + 10, 'exp': now + 10},
+    ),
+    ('with nbf after expiry', (int now) => {'nbf': now + 11, 'exp': now + 10}),
+    ('with a nonnumeric nbf', (int _) => {'nbf': 'tomorrow'}),
+  ]) {
+    test('rejects a signed bearer $reason', () async {
+      accessOverrides = claims(clock.millisecondsSinceEpoch ~/ 1000);
+      await expectLater(session().signIn(origin), throwsA(isA<AuthFailure>()));
+    });
+  }
+
   for (final invalid in <Map<String, dynamic>>[
     {
       'aud': [origin, 'web'],

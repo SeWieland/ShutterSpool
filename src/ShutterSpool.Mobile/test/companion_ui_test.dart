@@ -18,6 +18,7 @@ class _Session extends AuthSession {
   bool signedIn;
   String? requestedInstance;
   final attempt = Completer<void>();
+  Completer<bool>? restoreGate;
 
   @override
   Uri? get origin => signedIn ? _origin : null;
@@ -26,7 +27,10 @@ class _Session extends AuthSession {
   String? get subject => signedIn ? 'synthetic-photographer' : null;
 
   @override
-  Future<bool> restore() async => signedIn;
+  Future<bool> restore() async {
+    if (restoreGate case final gate?) signedIn = await gate.future;
+    return signedIn;
+  }
 
   @override
   Future<void> signIn(String instance) {
@@ -357,10 +361,57 @@ void main() {
     await _exit(tester);
   });
   testWidgets(
-    'sign-in sends the edited instance to the browser flow and cancellation returns to that instance',
+    'Startup shows the logo until the saved session opens the workspace',
     (tester) async {
-      final auth = _Session(signedIn: false);
+      final restore = Completer<bool>();
+      final auth = _Session(signedIn: false)..restoreGate = restore;
+      final api = _Api();
+      final logo = find.image(const AssetImage('assets/shutter-color.png'));
+      final loading = find.bySemanticsLabel('Restoring sign-in…');
+
+      await tester.pumpWidget(
+        MainApp(auth: auth, exporter: _Exporter(), apiFactory: (_, _) => api),
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Amber.jpg'), findsNothing);
+      expect(logo, findsOneWidget);
+      expect(loading, findsOneWidget);
+
+      restore.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Amber.jpg'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(loading, findsNothing);
+      await _exit(tester);
+    },
+  );
+
+  testWidgets('A restore failure shows the error and enables browser sign-in', (
+    tester,
+  ) async {
+    final restore = Completer<bool>();
+    final auth = _Session(signedIn: false)..restoreGate = restore;
+    await tester.pumpWidget(MainApp(auth: auth, exporter: _Exporter()));
+    expect(find.byType(TextField), findsNothing);
+
+    const message = 'Your session expired. Please sign in again.';
+    restore.completeError(const AuthFailure(message));
+    await tester.pumpAndSettle();
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('Instance URL'), findsOneWidget);
+    final signIn = find.widgetWithText(FilledButton, 'Sign in with browser');
+    expect(tester.widget<FilledButton>(signIn).onPressed, isNotNull);
+  });
+
+  testWidgets(
+    'Without a saved session, signs in to the edited instance and can cancel',
+    (tester) async {
+      final restore = Completer<bool>();
+      final auth = _Session(signedIn: false)..restoreGate = restore;
       await tester.pumpWidget(MainApp(auth: auth, exporter: _Exporter()));
+      expect(find.byType(TextField), findsNothing);
+
+      restore.complete(false);
       await tester.pumpAndSettle();
       expect(find.text('Instance URL'), findsOneWidget);
       expect(find.text('https://demo.shutterspool.com'), findsOneWidget);
