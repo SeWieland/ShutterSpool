@@ -420,6 +420,10 @@ export interface CaptureDetailResponse extends Parsable {
      */
     isFavorite?: boolean | null;
     /**
+     * The offlinePreviewSourceAssetId property
+     */
+    offlinePreviewSourceAssetId?: Guid | null;
+    /**
      * The previewAssetId property
      */
     previewAssetId?: Guid | null;
@@ -543,6 +547,10 @@ export interface CaptureInboxItemResponse extends Parsable {
      * The isFavorite property
      */
     isFavorite?: boolean | null;
+    /**
+     * The offlinePreviewSourceAssetId property
+     */
+    offlinePreviewSourceAssetId?: Guid | null;
     /**
      * The releasedCollection property
      */
@@ -1315,6 +1323,33 @@ export function createMobileAuthConfigResponseFromDiscriminatorValue(parseNode: 
 // @ts-ignore
 export function createMoveCaptureCollectionRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoMoveCaptureCollectionRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {OfflinePreviewAccessItemResponse}
+ */
+// @ts-ignore
+export function createOfflinePreviewAccessItemResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoOfflinePreviewAccessItemResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {OfflinePreviewAccessRequest}
+ */
+// @ts-ignore
+export function createOfflinePreviewAccessRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoOfflinePreviewAccessRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {OfflinePreviewAccessResponse}
+ */
+// @ts-ignore
+export function createOfflinePreviewAccessResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoOfflinePreviewAccessResponse;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -2544,6 +2579,7 @@ export function deserializeIntoCaptureDetailResponse(captureDetailResponse: Part
         "displayName": n => { captureDetailResponse.displayName = n.getStringValue(); },
         "id": n => { captureDetailResponse.id = n.getGuidValue(); },
         "isFavorite": n => { captureDetailResponse.isFavorite = n.getBooleanValue(); },
+        "offlinePreviewSourceAssetId": n => { captureDetailResponse.offlinePreviewSourceAssetId = n.getGuidValue(); },
         "previewAssetId": n => { captureDetailResponse.previewAssetId = n.getGuidValue(); },
         "releasedCollection": n => { captureDetailResponse.releasedCollection = n.getObjectValue<CaptureCollectionResponse>(createCaptureCollectionResponseFromDiscriminatorValue); },
         "retention": n => { captureDetailResponse.retention = n.getObjectValue<CaptureRetentionSummaryResponse>(createCaptureRetentionSummaryResponseFromDiscriminatorValue); },
@@ -2613,6 +2649,7 @@ export function deserializeIntoCaptureInboxItemResponse(captureInboxItemResponse
         "displayName": n => { captureInboxItemResponse.displayName = n.getStringValue(); },
         "id": n => { captureInboxItemResponse.id = n.getGuidValue(); },
         "isFavorite": n => { captureInboxItemResponse.isFavorite = n.getBooleanValue(); },
+        "offlinePreviewSourceAssetId": n => { captureInboxItemResponse.offlinePreviewSourceAssetId = n.getGuidValue(); },
         "releasedCollection": n => { captureInboxItemResponse.releasedCollection = n.getObjectValue<CaptureCollectionResponse>(createCaptureCollectionResponseFromDiscriminatorValue); },
         "retention": n => { captureInboxItemResponse.retention = n.getObjectValue<CaptureRetentionSummaryResponse>(createCaptureRetentionSummaryResponseFromDiscriminatorValue); },
         "source": n => { captureInboxItemResponse.source = n.getObjectValue<CaptureSourceResponse>(createCaptureSourceResponseFromDiscriminatorValue); },
@@ -3101,6 +3138,40 @@ export function deserializeIntoMoveCaptureCollectionRequest(moveCaptureCollectio
     return {
         "collectionId": n => { moveCaptureCollectionRequest.collectionId = n.getGuidValue(); },
         "expectedRevision": n => { moveCaptureCollectionRequest.expectedRevision = n.getNumberValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param OfflinePreviewAccessItemResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoOfflinePreviewAccessItemResponse(offlinePreviewAccessItemResponse: Partial<OfflinePreviewAccessItemResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "captureId": n => { offlinePreviewAccessItemResponse.captureId = n.getGuidValue(); },
+        "sourceAssetId": n => { offlinePreviewAccessItemResponse.sourceAssetId = n.getGuidValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param OfflinePreviewAccessRequest The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoOfflinePreviewAccessRequest(offlinePreviewAccessRequest: Partial<OfflinePreviewAccessRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "captureIds": n => { offlinePreviewAccessRequest.captureIds = n.getCollectionOfPrimitiveValues<Guid>("string"); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param OfflinePreviewAccessResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoOfflinePreviewAccessResponse(offlinePreviewAccessResponse: Partial<OfflinePreviewAccessResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "items": n => { offlinePreviewAccessResponse.items = n.getCollectionOfObjectValues<OfflinePreviewAccessItemResponse>(createOfflinePreviewAccessItemResponseFromDiscriminatorValue); },
     }
 }
 /**
@@ -4607,6 +4678,7 @@ export function deserializeIntoWorkspaceViewerPolicyRequest(workspaceViewerPolic
         "expectedRevision": n => { workspaceViewerPolicyRequest.expectedRevision = n.getNumberValue(); },
         "includeUnreleased": n => { workspaceViewerPolicyRequest.includeUnreleased = n.getBooleanValue(); },
         "operationId": n => { workspaceViewerPolicyRequest.operationId = n.getGuidValue(); },
+        "requireDeviceUnlockForOfflineBrowsing": n => { workspaceViewerPolicyRequest.requireDeviceUnlockForOfflineBrowsing = n.getBooleanValue(); },
     }
 }
 /**
@@ -4619,6 +4691,7 @@ export function deserializeIntoWorkspaceViewerPolicyResponse(workspaceViewerPoli
     return {
         "allowViewerJpegDownloadsAndSharing": n => { workspaceViewerPolicyResponse.allowViewerJpegDownloadsAndSharing = n.getBooleanValue(); },
         "includeUnreleased": n => { workspaceViewerPolicyResponse.includeUnreleased = n.getBooleanValue(); },
+        "requireDeviceUnlockForOfflineBrowsing": n => { workspaceViewerPolicyResponse.requireDeviceUnlockForOfflineBrowsing = n.getBooleanValue(); },
         "revision": n => { workspaceViewerPolicyResponse.revision = n.getNumberValue(); },
     }
 }
@@ -4939,6 +5012,28 @@ export interface MoveCaptureCollectionRequest extends Parsable {
      * The expectedRevision property
      */
     expectedRevision?: number | null;
+}
+export interface OfflinePreviewAccessItemResponse extends Parsable {
+    /**
+     * The captureId property
+     */
+    captureId?: Guid | null;
+    /**
+     * The sourceAssetId property
+     */
+    sourceAssetId?: Guid | null;
+}
+export interface OfflinePreviewAccessRequest extends Parsable {
+    /**
+     * The captureIds property
+     */
+    captureIds?: Guid[] | null;
+}
+export interface OfflinePreviewAccessResponse extends Parsable {
+    /**
+     * The items property
+     */
+    items?: OfflinePreviewAccessItemResponse[] | null;
 }
 export interface PreservationHoldActionResponse extends Parsable {
     /**
@@ -6325,6 +6420,7 @@ export function serializeCaptureDetailResponse(writer: SerializationWriter, capt
     writer.writeStringValue("displayName", captureDetailResponse.displayName);
     writer.writeGuidValue("id", captureDetailResponse.id);
     writer.writeBooleanValue("isFavorite", captureDetailResponse.isFavorite);
+    writer.writeGuidValue("offlinePreviewSourceAssetId", captureDetailResponse.offlinePreviewSourceAssetId);
     writer.writeGuidValue("previewAssetId", captureDetailResponse.previewAssetId);
     writer.writeObjectValue<CaptureCollectionResponse>("releasedCollection", captureDetailResponse.releasedCollection, serializeCaptureCollectionResponse);
     writer.writeObjectValue<CaptureRetentionSummaryResponse>("retention", captureDetailResponse.retention, serializeCaptureRetentionSummaryResponse);
@@ -6394,6 +6490,7 @@ export function serializeCaptureInboxItemResponse(writer: SerializationWriter, c
     writer.writeStringValue("displayName", captureInboxItemResponse.displayName);
     writer.writeGuidValue("id", captureInboxItemResponse.id);
     writer.writeBooleanValue("isFavorite", captureInboxItemResponse.isFavorite);
+    writer.writeGuidValue("offlinePreviewSourceAssetId", captureInboxItemResponse.offlinePreviewSourceAssetId);
     writer.writeObjectValue<CaptureCollectionResponse>("releasedCollection", captureInboxItemResponse.releasedCollection, serializeCaptureCollectionResponse);
     writer.writeObjectValue<CaptureRetentionSummaryResponse>("retention", captureInboxItemResponse.retention, serializeCaptureRetentionSummaryResponse);
     writer.writeObjectValue<CaptureSourceResponse>("source", captureInboxItemResponse.source, serializeCaptureSourceResponse);
@@ -6883,6 +6980,40 @@ export function serializeMoveCaptureCollectionRequest(writer: SerializationWrite
     if (!moveCaptureCollectionRequest || isSerializingDerivedType) { return; }
     writer.writeGuidValue("collectionId", moveCaptureCollectionRequest.collectionId);
     writer.writeNumberValue("expectedRevision", moveCaptureCollectionRequest.expectedRevision);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param OfflinePreviewAccessItemResponse The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeOfflinePreviewAccessItemResponse(writer: SerializationWriter, offlinePreviewAccessItemResponse: Partial<OfflinePreviewAccessItemResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!offlinePreviewAccessItemResponse || isSerializingDerivedType) { return; }
+    writer.writeGuidValue("captureId", offlinePreviewAccessItemResponse.captureId);
+    writer.writeGuidValue("sourceAssetId", offlinePreviewAccessItemResponse.sourceAssetId);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param OfflinePreviewAccessRequest The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeOfflinePreviewAccessRequest(writer: SerializationWriter, offlinePreviewAccessRequest: Partial<OfflinePreviewAccessRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!offlinePreviewAccessRequest || isSerializingDerivedType) { return; }
+    writer.writeCollectionOfPrimitiveValues<Guid>("captureIds", offlinePreviewAccessRequest.captureIds);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param OfflinePreviewAccessResponse The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeOfflinePreviewAccessResponse(writer: SerializationWriter, offlinePreviewAccessResponse: Partial<OfflinePreviewAccessResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!offlinePreviewAccessResponse || isSerializingDerivedType) { return; }
+    writer.writeCollectionOfObjectValues<OfflinePreviewAccessItemResponse>("items", offlinePreviewAccessResponse.items, serializeOfflinePreviewAccessItemResponse);
 }
 /**
  * Serializes information the current object
@@ -8389,6 +8520,7 @@ export function serializeWorkspaceViewerPolicyRequest(writer: SerializationWrite
     writer.writeNumberValue("expectedRevision", workspaceViewerPolicyRequest.expectedRevision);
     writer.writeBooleanValue("includeUnreleased", workspaceViewerPolicyRequest.includeUnreleased);
     writer.writeGuidValue("operationId", workspaceViewerPolicyRequest.operationId);
+    writer.writeBooleanValue("requireDeviceUnlockForOfflineBrowsing", workspaceViewerPolicyRequest.requireDeviceUnlockForOfflineBrowsing);
 }
 /**
  * Serializes information the current object
@@ -8401,6 +8533,7 @@ export function serializeWorkspaceViewerPolicyResponse(writer: SerializationWrit
     if (!workspaceViewerPolicyResponse || isSerializingDerivedType) { return; }
     writer.writeBooleanValue("allowViewerJpegDownloadsAndSharing", workspaceViewerPolicyResponse.allowViewerJpegDownloadsAndSharing);
     writer.writeBooleanValue("includeUnreleased", workspaceViewerPolicyResponse.includeUnreleased);
+    writer.writeBooleanValue("requireDeviceUnlockForOfflineBrowsing", workspaceViewerPolicyResponse.requireDeviceUnlockForOfflineBrowsing);
     writer.writeNumberValue("revision", workspaceViewerPolicyResponse.revision);
 }
 export interface SetSourceIngressRequest extends Parsable {
@@ -9458,6 +9591,10 @@ export interface WorkspaceViewerPolicyRequest extends Parsable {
      * The operationId property
      */
     operationId?: Guid | null;
+    /**
+     * The requireDeviceUnlockForOfflineBrowsing property
+     */
+    requireDeviceUnlockForOfflineBrowsing?: boolean | null;
 }
 export interface WorkspaceViewerPolicyResponse extends Parsable {
     /**
@@ -9468,6 +9605,10 @@ export interface WorkspaceViewerPolicyResponse extends Parsable {
      * The includeUnreleased property
      */
     includeUnreleased?: boolean | null;
+    /**
+     * The requireDeviceUnlockForOfflineBrowsing property
+     */
+    requireDeviceUnlockForOfflineBrowsing?: boolean | null;
     /**
      * The revision property
      */

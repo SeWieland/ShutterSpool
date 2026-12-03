@@ -155,6 +155,36 @@ public sealed class ArchitectureDatabaseTests
     }
 
     [Fact]
+    public async Task Offline_unlock_migration_preserves_preceding_policy_and_legacy_operation_replay()
+    {
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var database = new ShutterSpoolDbContext(fixture.Options);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261201221920_ViewerJpegDownloads", token);
+        Guid operation = Guid.NewGuid();
+        const string issuer = "https://issuer.test", subject = "owner";
+        const string kind = nameof(AccessChangeKind.ViewerPolicy);
+        string request = $$"""{"OperationId":"{{operation}}","ActorIssuer":"{{issuer}}","ActorSubject":"{{subject}}","TargetId":"{{Guid.Empty}}","ExpectedRevision":6,"Kind":4,"Role":null,"Confirmed":false,"IncludeUnreleased":true,"AllowViewerJpegDownloadsAndSharing":true}""";
+        string result = $$$"""{"OperationId":"{{{operation}}}","Status":"applied","Membership":null,"ViewerPolicy":{"IncludeUnreleased":true,"Revision":7,"AllowViewerJpegDownloadsAndSharing":true}}""";
+        await database.Database.ExecuteSqlAsync($"""
+            UPDATE workspace_viewer_policy SET "IncludeUnreleased" = true, "AllowViewerJpegDownloadsAndSharing" = true, "Revision" = 7;
+            INSERT INTO workspace_access_operations ("Id", "ActorIssuer", "ActorSubject", "Kind", "TargetId", "RecordedAt", "Request", "Result")
+            VALUES ({operation}, {issuer}, {subject}, {kind}, {Guid.Empty}, now(), {request}, {result});
+            """, token);
+        await migrator.MigrateAsync(cancellationToken: token);
+
+        var store = new EfAccessGrantStore(database);
+        WorkspaceViewerPolicy expected = new(IncludeUnreleased: true, Revision: 7,
+            AllowViewerJpegDownloadsAndSharing: true, RequireDeviceUnlockForOfflineBrowsing: false);
+        Assert.Equal(expected, await store.GetViewerPolicyAsync(token));
+        var replay = await store.ChangeAsync(new(operation, issuer, subject, Guid.Empty, 6, AccessChangeKind.ViewerPolicy,
+            IncludeUnreleased: true, AllowViewerJpegDownloadsAndSharing: true), token);
+        Assert.True(replay.WasReplayed());
+        Assert.Equal(expected, replay.ViewerPolicy);
+    }
+
+    [Fact]
     public async Task Concurrent_operator_provisioning_preserves_one_identity_owner_and_setup_audit()
     {
         await using var fixture = await WorkspaceTenancyPostgresTests.WorkspaceFixture.CreateAsync(workspaceCount: 1);

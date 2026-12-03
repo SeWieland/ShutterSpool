@@ -15,7 +15,7 @@ public static class PreviewEndpoint
         [FromQuery(Name = "sourceAssetId")] public Guid? SourceAssetId { get; init; }
 
         public bool RequiresRevalidation(PreviewProfile profile) =>
-            profile == PreviewProfile.Detail && (MaximumDimension == 4096 || SourceAssetId.HasValue);
+            SourceAssetId.HasValue || (profile == PreviewProfile.Detail && MaximumDimension == 4096);
     }
 
     private const string Placeholder = """
@@ -30,13 +30,15 @@ public static class PreviewEndpoint
     {
         FocusPreviewEndpoint.Map(endpoints);
         Describe(endpoints.MapGet("/media/previews/{id}",
-            (string id, PreviewService previews, LiveChangeNotifier changes, HttpContext context, PreviewPublicationAccess publication) =>
-                GetAsync(id, "grid", default, previews, changes, context, publication)));
+            (string id, Guid? sourceAssetId, PreviewService previews, LiveChangeNotifier changes, HttpContext context, PreviewPublicationAccess publication) =>
+                GetAsync(id, "grid", new RenditionQuery { SourceAssetId = sourceAssetId }, previews, changes, context, publication))
+            .WithDescription("Request a grid preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG.")
+            .Produces(401).ProducesProblem(403).ProducesProblem(503));
         Describe(endpoints.MapGet("/media/previews/{id}/{profile}",
             (string id, string profile, [AsParameters] RenditionQuery query, PreviewService previews,
                 LiveChangeNotifier changes, HttpContext context, PreviewPublicationAccess publication) =>
                 GetAsync(id, profile, query, previews, changes, context, publication))
-            .WithDescription("Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.")
+            .WithDescription("Request a grid or detail preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG. A withdrawn or changed source returns 404.")
             .Produces(401).ProducesProblem(403).ProducesProblem(503));
         return endpoints;
     }
@@ -70,8 +72,6 @@ public static class PreviewEndpoint
 
         if (query.MaximumDimension is < 64 or > 4096)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["maximumDimension"] = ["Provide a dimension from 64 to 4096 pixels."] });
-        if (query.SourceAssetId.HasValue && selectedProfile != PreviewProfile.Detail)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["sourceAssetId"] = ["Choose a detail preview to specify a primary JPEG."] });
 
         return await ReadAsync(captureId, selectedProfile.Value, query, previews, changes, context, publication);
     }
@@ -79,7 +79,7 @@ public static class PreviewEndpoint
     private static async Task<IResult> ReadAsync(Guid captureId, PreviewProfile profile, RenditionQuery query, PreviewService previews,
         LiveChangeNotifier changes, HttpContext context, PreviewPublicationAccess publication)
     {
-        bool protectedDetail = query.RequiresRevalidation(profile);
+        bool revalidatePublication = query.RequiresRevalidation(profile);
         bool includeTrash = !query.SourceAssetId.HasValue;
         CancellationToken token = context.RequestAborted;
         PreviewResult result;
@@ -87,10 +87,10 @@ public static class PreviewEndpoint
         {
             if (includeTrash && !await publication.CanReadUnboundCaptureAsync(captureId, token))
                 return PreviewPublicationAccess.Missing();
-            PreviewSource? source = protectedDetail ? await publication.ResolvePrimaryJpegAsync(captureId, includeTrash, token) : null;
+            PreviewSource? source = revalidatePublication ? await publication.ResolvePrimaryJpegAsync(captureId, includeTrash, token) : null;
             if (query.SourceAssetId.HasValue && source?.AssetId != query.SourceAssetId) return PreviewPublicationAccess.Missing();
             result = await previews.GetAsync(captureId, profile, query.MaximumDimension, token);
-            if (protectedDetail && result.State == PreviewState.Ready && (source is null || source.AssetId != result.SourceAssetId))
+            if (revalidatePublication && result.State == PreviewState.Ready && (source is null || source.AssetId != result.SourceAssetId))
                 return PreviewPublicationAccess.Missing();
             if (source is not null)
             {
@@ -98,7 +98,7 @@ public static class PreviewEndpoint
                 if (denied is not null) return denied;
             }
         }
-        catch (Exception) when (protectedDetail && !token.IsCancellationRequested)
+        catch (Exception) when (revalidatePublication && !token.IsCancellationRequested)
         {
             return PreviewPublicationAccess.Unavailable();
         }

@@ -357,6 +357,7 @@
         "tags": [
           "ShutterSpool.Server"
         ],
+        "description": "Request a grid preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG.",
         "parameters": [
           {
             "name": "id",
@@ -364,6 +365,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "sourceAssetId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -398,8 +407,31 @@
               }
             }
           },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -416,7 +448,7 @@
         "tags": [
           "ShutterSpool.Server"
         ],
-        "description": "Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.",
+        "description": "Request a grid or detail preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG. A withdrawn or changed source returns 404.",
         "parameters": [
           {
             "name": "id",
@@ -933,19 +965,12 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
+            "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
@@ -955,7 +980,7 @@
           "503": {
             "description": "Service Unavailable",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
@@ -6699,6 +6724,80 @@
         }
       }
     },
+    "/management/captures/offline-preview-access": {
+      "post": {
+        "tags": [
+          "CaptureReadEndpoints"
+        ],
+        "summary": "Check current offline preview eligibility for 1 to 100 Capture IDs",
+        "description": "A null sourceAssetId means the Capture or its active primary JPEG is unavailable to the member. Returns metadata only.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflinePreviewAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflinePreviewAccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/management/captures/{id}/collection": {
       "put": {
         "tags": [
@@ -9925,7 +10024,8 @@
           "isFavorite",
           "retention",
           "currentCollection",
-          "releasedCollection"
+          "releasedCollection",
+          "offlinePreviewSourceAssetId"
         ],
         "type": "object",
         "properties": {
@@ -10006,6 +10106,13 @@
                 "$ref": "#/components/schemas/CaptureCollectionResponse"
               }
             ]
+          },
+          "offlinePreviewSourceAssetId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -10132,7 +10239,8 @@
           "isFavorite",
           "retention",
           "currentCollection",
-          "releasedCollection"
+          "releasedCollection",
+          "offlinePreviewSourceAssetId"
         ],
         "type": "object",
         "properties": {
@@ -10209,6 +10317,13 @@
                 "$ref": "#/components/schemas/CaptureCollectionResponse"
               }
             ]
+          },
+          "offlinePreviewSourceAssetId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -11351,6 +11466,58 @@
           "collectionId": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflinePreviewAccessItemResponse": {
+        "required": [
+          "captureId",
+          "sourceAssetId"
+        ],
+        "type": "object",
+        "properties": {
+          "captureId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceAssetId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflinePreviewAccessRequest": {
+        "required": [
+          "captureIds"
+        ],
+        "type": "object",
+        "properties": {
+          "captureIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflinePreviewAccessResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflinePreviewAccessItemResponse"
+            }
           }
         },
         "additionalProperties": false
@@ -15268,6 +15435,12 @@
               "null",
               "boolean"
             ]
+          },
+          "requireDeviceUnlockForOfflineBrowsing": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -15276,7 +15449,8 @@
         "required": [
           "includeUnreleased",
           "revision",
-          "allowViewerJpegDownloadsAndSharing"
+          "allowViewerJpegDownloadsAndSharing",
+          "requireDeviceUnlockForOfflineBrowsing"
         ],
         "type": "object",
         "properties": {
@@ -15292,6 +15466,9 @@
             "format": "int64"
           },
           "allowViewerJpegDownloadsAndSharing": {
+            "type": "boolean"
+          },
+          "requireDeviceUnlockForOfflineBrowsing": {
             "type": "boolean"
           }
         },

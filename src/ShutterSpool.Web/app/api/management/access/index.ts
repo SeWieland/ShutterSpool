@@ -13,7 +13,6 @@ export interface AccessRequestBuilder extends BaseRequestBuilder<AccessRequestBu
     /**
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<WorkspaceAccessResponse>}
-     * @throws {ProblemDetails} error when the service returns a 401 status code
      * @throws {ProblemDetails} error when the service returns a 403 status code
      * @throws {ProblemDetails} error when the service returns a 503 status code
      */
@@ -36,7 +35,6 @@ export const AccessRequestBuilderRequestsMetadata: RequestsMetadata = {
         uriTemplate: AccessRequestBuilderUriTemplate,
         responseBodyContentType: "application/json",
         errorMappings: {
-            401: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
             403: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
             503: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
         },

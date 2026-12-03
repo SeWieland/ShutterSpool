@@ -2,7 +2,9 @@ using ShutterSpool.Server.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using ShutterSpool.Application.Captures;
+using ShutterSpool.Application.Preview;
 using ShutterSpool.Application.Retention;
+using ShutterSpool.Application.Security;
 using ShutterSpool.Domain.Captures;
 using ShutterSpool.Domain.Retention;
 using System.Globalization;
@@ -51,7 +53,7 @@ public sealed record CaptureInboxItemResponse(Guid Id, string DisplayName, DateT
     CaptureCurationResponse Curation, CaptureInboxAssetResponse[] Assets, CaptureDeliverySummaryResponse DeliverySummary,
     Guid SourceId, CaptureSourceResponse Source, int AssetsAvailable, bool AssetsTruncated, bool IsFavorite,
     CaptureRetentionSummaryResponse? Retention, CaptureCollectionResponse? CurrentCollection,
-    CaptureCollectionResponse? ReleasedCollection)
+    CaptureCollectionResponse? ReleasedCollection, Guid? OfflinePreviewSourceAssetId)
 {
     internal static CaptureInboxItemResponse From(CaptureRead item, CaptureRetentionSummary? retention, bool includeSourceConfiguration) => new(item.Id, item.DisplayName,
         item.AcceptedAt, CaptureCurationResponse.From(item.Curation), [.. item.Assets.Select(asset =>
@@ -63,7 +65,8 @@ public sealed record CaptureInboxItemResponse(Guid Id, string DisplayName, DateT
         item.AssetsAvailable, item.AssetsTruncated, item.IsFavorite,
         retention is null ? null : CaptureRetentionSummaryResponse.From(retention),
         item.CurrentCollection is null ? null : new(item.CurrentCollection.Id, item.CurrentCollection.Name, item.CurrentCollection.Path),
-        item.ReleasedCollection is null ? null : new(item.ReleasedCollection.Id, item.ReleasedCollection.Name, item.ReleasedCollection.Path));
+        item.ReleasedCollection is null ? null : new(item.ReleasedCollection.Id, item.ReleasedCollection.Name, item.ReleasedCollection.Path),
+        item.OfflinePreviewSourceAssetId);
 }
 public sealed record CaptureInboxResponse(CaptureInboxItemResponse[] Items, string? NextCursor,
     bool AnySourceUsesCuration, bool AnyCaptureNeedsCuration);
@@ -78,7 +81,7 @@ public sealed record CaptureDetailResponse(Guid Id, string DisplayName, DateTime
     CaptureCurationResponse Curation, CaptureDetailAssetResponse[] Assets, Guid? PreviewAssetId,
     CaptureDeliverySummaryResponse DeliverySummary, Guid SourceId, CaptureSourceResponse Source, int AssetsAvailable,
     bool IsFavorite, CaptureRetentionSummaryResponse? Retention, CaptureCollectionResponse? CurrentCollection,
-    CaptureCollectionResponse? ReleasedCollection)
+    CaptureCollectionResponse? ReleasedCollection, Guid? OfflinePreviewSourceAssetId)
 {
     internal static CaptureDetailResponse From(CaptureRead capture, CaptureRetentionSummary? retention, bool includeSourceConfiguration) => new(
         capture.Id, capture.DisplayName, capture.AcceptedAt, CaptureCurationResponse.From(capture.Curation),
@@ -96,8 +99,13 @@ public sealed record CaptureDetailResponse(Guid Id, string DisplayName, DateTime
         capture.SourceId, CaptureSourceResponse.From(capture.Source, includeSourceConfiguration), capture.AssetsAvailable, capture.IsFavorite,
         retention is null ? null : CaptureRetentionSummaryResponse.From(retention),
         capture.CurrentCollection is null ? null : new(capture.CurrentCollection.Id, capture.CurrentCollection.Name, capture.CurrentCollection.Path),
-        capture.ReleasedCollection is null ? null : new(capture.ReleasedCollection.Id, capture.ReleasedCollection.Name, capture.ReleasedCollection.Path));
+        capture.ReleasedCollection is null ? null : new(capture.ReleasedCollection.Id, capture.ReleasedCollection.Name, capture.ReleasedCollection.Path),
+        capture.OfflinePreviewSourceAssetId);
 }
+
+public sealed record OfflinePreviewAccessRequest(Guid[] CaptureIds);
+public sealed record OfflinePreviewAccessItemResponse(Guid CaptureId, Guid? SourceAssetId);
+public sealed record OfflinePreviewAccessResponse(OfflinePreviewAccessItemResponse[] Items);
 
 public static class CaptureReadEndpoints
 {
@@ -132,14 +140,33 @@ public static class CaptureReadEndpoints
             .Produces<CaptureInboxResponse>().ProducesValidationProblem();
         captures.MapGet("/{id:guid}", GetAsync).RequireAuthorization(WorkspacePolicies.Member).WithSummary("Read a Capture and its delivery history")
             .Produces<CaptureDetailResponse>().ProducesProblem(StatusCodes.Status404NotFound);
+        captures.MapPost("/offline-preview-access", CheckOfflinePreviewAccessAsync)
+            .RequireAuthorization(WorkspacePolicies.Member)
+            .WithSummary("Check current offline preview eligibility for 1 to 100 Capture IDs")
+            .WithDescription("A null sourceAssetId means the Capture or its active primary JPEG is unavailable to the member. Returns metadata only.")
+            .Produces<OfflinePreviewAccessResponse>().ProducesValidationProblem()
+            .Produces(401).ProducesProblem(403).ProducesProblem(413).ProducesProblem(503);
         return management;
+    }
+
+    private static async Task<IResult> CheckOfflinePreviewAccessAsync(OfflinePreviewAccessRequest request,
+        IVisiblePrimaryJpegResolver previews, WorkspaceAccessContext access, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (request.CaptureIds.Length is < 1 or > 100 || request.CaptureIds.Contains(Guid.Empty))
+            return Invalid("captureIds", "Provide 1 to 100 Capture IDs.");
+        Guid[] ids = [.. request.CaptureIds.Distinct()];
+        var visible = await previews.GetActivePrimaryJpegIdsAsync(ids, access, cancellationToken);
+        return Results.Ok(new OfflinePreviewAccessResponse([.. ids.Select(id =>
+            new OfflinePreviewAccessItemResponse(id, visible.TryGetValue(id, out Guid source) ? source : null))]));
     }
 
     private static async Task<IResult> GetInboxAsync([AsParameters] CaptureInboxQuery query, CaptureReadService reads,
         ICaptureRetentionReadStore retention,
-        ShutterSpool.Application.Security.WorkspaceAccessContext access,
+        WorkspaceAccessContext access, HttpContext http,
         CancellationToken cancellationToken)
     {
+        http.Response.Headers.CacheControl = "private, no-store";
         int pageSize = query.Limit ?? 30;
         if (pageSize is < 1 or > 100) return Invalid("limit", "Provide a page size from 1 to 100.");
         if (query.Cursor is not null && query.StartAt.HasValue) return Invalid("startAt", "Use startAt only on the first Capture page.");
@@ -203,7 +230,7 @@ public static class CaptureReadEndpoints
 
     private static async Task<IResult> ReadPageAsync(int pageSize, string? cursor, CaptureReadFilter filter,
         CaptureReadService reads, ICaptureRetentionReadStore retention,
-        ShutterSpool.Application.Security.WorkspaceAccessContext access, CancellationToken cancellationToken)
+        WorkspaceAccessContext access, CancellationToken cancellationToken)
     {
         DateTimeOffset? boundary = null;
         Guid? boundaryId = null;
@@ -232,8 +259,9 @@ public static class CaptureReadEndpoints
     }
 
     private static async Task<IResult> GetAsync(Guid id, CaptureReadService reads, ICaptureRetentionReadStore retention,
-        ShutterSpool.Application.Security.WorkspaceAccessContext access, CancellationToken cancellationToken)
+        WorkspaceAccessContext access, HttpContext http, CancellationToken cancellationToken)
     {
+        http.Response.Headers.CacheControl = "private, no-store";
         CaptureRead? capture = await reads.GetAsync(id, cancellationToken);
         if (capture is null) return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Capture not found");
         CaptureRetentionSummary? summary = await retention.GetCaptureSummaryAsync(id, DateTimeOffset.UtcNow, cancellationToken);

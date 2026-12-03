@@ -10,6 +10,8 @@ const roles = reactive<Record<string, Exclude<WorkspaceRole, 'Owner'>>>({});
 const includeUnreleased = ref(false);
 const savedIncludeUnreleased = ref(false);
 const allowJpegSharing = ref(false);
+const requireDeviceUnlock = shallowRef<boolean>();
+const canSetOfflineUnlock = computed(() => workspaceAccess.value?.capabilities.canManageOwners === true && requireDeviceUnlock.value !== undefined);
 const policyRevision = ref<number>();
 const loading = ref(false);
 const busy = ref(false);
@@ -17,7 +19,7 @@ const feedback = ref('');
 const error = ref('');
 const loaded = ref(false);
 const hasDraft = computed(() => includeUnreleased.value !== savedIncludeUnreleased.value || members.value.some(member => roles[String(member.id)] !== roleChoice(member)));
-type PolicyChange = { includeUnreleased: boolean } | { allowViewerJpegDownloadsAndSharing: boolean };
+type PolicyChange = { includeUnreleased: boolean } | { allowViewerJpegDownloadsAndSharing: boolean } | { requireDeviceUnlockForOfflineBrowsing: boolean };
 type Pending = { operationId: string; expectedRevision: number } & ({ kind: 'policy'; change: PolicyChange } | { kind: 'role'; id: string; role: Exclude<WorkspaceRole, 'Owner'> } | { kind: 'promote' | 'remove'; id: string });
 const pending = shallowRef<Pending>();
 const controlsDisabled = computed(() => busy.value || loading.value || !!error.value || !!pending.value || !props.online);
@@ -78,12 +80,14 @@ async function read() {
         const resetRoles = mergeRoleDrafts(page.items);
         const resetPolicy = mergeViewerVisibility(policy.includeUnreleased, policy.revision!);
         allowJpegSharing.value = policy.allowViewerJpegDownloadsAndSharing === true;
+        const offlineUnlock = policy.requireDeviceUnlockForOfflineBrowsing;
+        requireDeviceUnlock.value = typeof offlineUnlock === 'boolean' ? offlineUnlock : undefined;
         members.value = page.items;
         if (resetRoles) feedback.value += `${feedback.value ? ' ' : ''}Some unsaved role choices were reset because those memberships changed or are no longer editable.`;
         if (resetPolicy) feedback.value += `${feedback.value ? ' ' : ''}Your unsaved Viewer visibility choice was reset because the policy changed elsewhere.`;
         loaded.value = true;
     } catch (failure) {
-        if (!disposed && !signal.aborted && request === sequence && access === accessGeneration()) { handleFailure(failure); error.value = 'Members and Viewer policy could not be loaded. Refresh to try again.'; }
+        if (!disposed && !signal.aborted && request === sequence && access === accessGeneration()) { handleFailure(failure); error.value = 'Members and workspace policy could not be loaded. Refresh to try again.'; }
     } finally { if (request === sequence) loading.value = false; }
 }
 function requestChange(operation: Pending) {
@@ -103,9 +107,10 @@ async function refreshMembership(isCurrent: () => boolean) {
 }
 async function submit(change?: Pending) {
     if (busy.value || loading.value || error.value || !props.online || !mayAdminister.value || pending.value && change) return;
-    pending.value ??= change;
-    const operation = pending.value;
+    const operation = pending.value ?? change;
     if (!operation) return;
+    if (operation.kind === 'policy' && 'requireDeviceUnlockForOfflineBrowsing' in operation.change && !canSetOfflineUnlock.value) return;
+    pending.value = operation;
     const access = accessGeneration();
     const isCurrent = () => !disposed && access === accessGeneration();
     busy.value = true;
@@ -115,8 +120,10 @@ async function submit(change?: Pending) {
         if (!isCurrent()) return;
         if (result?.status !== 'applied') throw new Error('Membership outcome unavailable');
         pending.value = undefined;
-        if (operation.kind === 'policy' && 'allowViewerJpegDownloadsAndSharing' in operation.change) {
-            feedback.value = 'Viewer JPEG download and sharing setting saved.';
+        if (operation.kind === 'policy' && !('includeUnreleased' in operation.change)) {
+            feedback.value = 'requireDeviceUnlockForOfflineBrowsing' in operation.change
+                ? 'Offline browsing setting saved.'
+                : 'Viewer JPEG download and sharing setting saved.';
             const policy = result.viewerPolicy;
             // Keep a visibility draft if the reread confirms this tab's policy revision.
             if (policyRevision.value === operation.expectedRevision && policy?.includeUnreleased === savedIncludeUnreleased.value && typeof policy.revision === 'number') {
@@ -134,7 +141,7 @@ async function submit(change?: Pending) {
             return;
         }
         pending.value = undefined;
-        feedback.value = workspaceChangeError(failure) ?? 'This change is no longer permitted. Review the refreshed membership and Viewer policy.';
+        feedback.value = workspaceChangeError(failure) ?? 'This change is no longer permitted. Review the refreshed membership and workspace policy.';
         await refreshMembership(isCurrent);
     } finally { if (isCurrent()) busy.value = false; }
 }
@@ -167,20 +174,31 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
         <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
         <button v-if="pending" type="button" :disabled="busy || !online" @click="submit()">Check previous change</button>
-        <p v-if="loading && !loaded" role="status">Loading members and Viewer policy…</p>
+        <p v-if="loading && !loaded" role="status">Loading members and workspace policy…</p>
         <template v-if="loaded">
             <section class="member-policy" aria-labelledby="viewer-visibility-title">
                 <h3 id="viewer-visibility-title">Viewer visibility</h3>
                 <p>Released only shows active, released photographs that are not currently rejected. The broader setting also shows unreleased and rejected active photographs. This applies to every Viewer in this workspace; neither setting includes Trash.</p>
                 <label>Photographs visible to Viewers<select v-model="includeUnreleased" :disabled="controlsDisabled"><option :value="false">Released only</option><option :value="true">Also unreleased and rejected</option></select></label>
                 <button type="button" :disabled="controlsDisabled" @click="savePolicy({ includeUnreleased })">Save Viewer visibility</button>
-                <div class="viewer-jpeg-policy">
-                    <button type="button" role="switch" class="viewer-jpeg-toggle" :aria-checked="allowJpegSharing" aria-describedby="viewer-jpeg-description"
+                <div class="policy-toggle-row">
+                    <button type="button" role="switch" class="policy-toggle" :aria-checked="allowJpegSharing" aria-describedby="viewer-jpeg-description"
                         :aria-disabled="controlsDisabled" @click="savePolicy({ allowViewerJpegDownloadsAndSharing: !allowJpegSharing })">
-                        <span class="viewer-jpeg-track" aria-hidden="true"></span>
+                        <span class="policy-toggle-track" aria-hidden="true"></span>
                         Allow Viewer JPEG downloads and sharing
                     </button>
                     <p id="viewer-jpeg-description" class="muted">This includes the Original JPEG and any embedded camera or location metadata.</p>
+                </div>
+            </section>
+            <section v-if="canSetOfflineUnlock" class="member-policy" aria-labelledby="offline-browsing-title">
+                <h3 id="offline-browsing-title">Offline browsing</h3>
+                <div class="policy-toggle-row">
+                    <button type="button" role="switch" class="policy-toggle" :aria-checked="requireDeviceUnlock" aria-describedby="offline-unlock-description"
+                        :aria-disabled="controlsDisabled" @click="savePolicy({ requireDeviceUnlockForOfflineBrowsing: !requireDeviceUnlock })">
+                        <span class="policy-toggle-track" aria-hidden="true"></span>
+                        Require device unlock for offline browsing
+                    </button>
+                    <p id="offline-unlock-description" class="muted">When on, everyone in this workspace must unlock their phone to view offline photos, including when returning to the app.</p>
                 </div>
             </section>
             <h3>Members</h3>

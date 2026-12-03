@@ -8,7 +8,7 @@ import { FocusRequestBuilderRequestsMetadata, type FocusRequestBuilder } from '.
 // @ts-ignore
 import { type WithProfileItemRequestBuilder, WithProfileItemRequestBuilderRequestsMetadata } from './item/index.js';
 // @ts-ignore
-import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
+import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
 
 /**
  * Builds and executes requests for operations under /media/previews/{id}
@@ -25,22 +25,32 @@ export interface PreviewsItemRequestBuilder extends BaseRequestBuilder<PreviewsI
      */
      byProfile(profile: string) : WithProfileItemRequestBuilder;
     /**
+     * Request a grid preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      * @throws {HttpValidationProblemDetails} error when the service returns a 400 status code
+     * @throws {ProblemDetails} error when the service returns a 403 status code
      * @throws {ProblemDetails} error when the service returns a 404 status code
+     * @throws {ProblemDetails} error when the service returns a 503 status code
      */
-     get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<ArrayBuffer | undefined>;
+     get(requestConfiguration?: RequestConfiguration<PreviewsItemRequestBuilderGetQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * Request a grid preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
-     toGetRequestInformation(requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
+     toGetRequestInformation(requestConfiguration?: RequestConfiguration<PreviewsItemRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
+}
+/**
+ * Request a grid preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG.
+ */
+export interface PreviewsItemRequestBuilderGetQueryParameters {
+    sourceAssetId?: Guid;
 }
 /**
  * Uri template for the request builder.
  */
-export const PreviewsItemRequestBuilderUriTemplate = "{+baseurl}/media/previews/{id}";
+export const PreviewsItemRequestBuilderUriTemplate = "{+baseurl}/media/previews/{id}{?sourceAssetId*}";
 /**
  * Metadata for all the navigation properties in the request builder.
  */
@@ -62,7 +72,9 @@ export const PreviewsItemRequestBuilderRequestsMetadata: RequestsMetadata = {
         responseBodyContentType: "image/webp",
         errorMappings: {
             400: createHttpValidationProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
+            403: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
             404: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
+            503: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
         },
         adapterMethodName: "sendPrimitive",
         responseBodyFactory:  "ArrayBuffer",

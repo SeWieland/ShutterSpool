@@ -73,7 +73,7 @@ async function members() {
         wrapper, row,
         role: (id: string) => row(id).get<HTMLSelectElement>('select'),
         visibility: () => wrapper.get<HTMLSelectElement>('.member-policy select'),
-        jpegSharing: () => wrapper.get<HTMLButtonElement>('button[role="switch"]'),
+        jpegSharing: () => wrapper.get<HTMLButtonElement>('button[role="switch"][aria-describedby="viewer-jpeg-description"]'),
         act: async (label: string, scope: SearchScope = wrapper) => {
             await button(scope, label).trigger('click');
             await flushPromises();
@@ -225,6 +225,52 @@ test('Viewer JPEG sharing waits for current policy on conflict and uses a new co
     assert.notEqual(applied.operationId, rejected.operationId);
     assert.equal(view.jpegSharing().attributes('aria-checked'), 'false');
     assert.equal(view.visibility().element.value, 'true');
+});
+
+test('Owner saves the offline unlock requirement independently of a Viewer visibility draft', async () => {
+    let policy = { includeUnreleased: false, requireDeviceUnlockForOfflineBrowsing: false, revision: 4 };
+    management.viewerPolicy.get.mockImplementation(async () => ({ ...policy }));
+    management.viewerPolicy.put.mockImplementation(async ({ expectedRevision, operationId, ...patch }) => {
+        assert.equal(expectedRevision, policy.revision);
+        assert.ok(operationId);
+        policy = { ...policy, ...patch, revision: policy.revision + 1 };
+        return { status: 'applied', viewerPolicy: { ...policy } };
+    });
+    const view = await members();
+    const unlock = button(view.wrapper, 'Require device unlock for offline browsing');
+    assert.equal(unlock.attributes('role'), 'switch');
+    assert.equal(unlock.attributes('aria-checked'), 'false');
+
+    await view.visibility().setValue('true');
+    await view.act('Require device unlock for offline browsing');
+    assert.equal(unlock.attributes('aria-checked'), 'true');
+    assert.equal(view.visibility().element.value, 'true');
+    assert.equal(policy.includeUnreleased, false);
+
+    await view.act('Save Viewer visibility');
+    const patches = management.viewerPolicy.put.mock.calls.map(([{ operationId, ...patch }]) => patch);
+    assert.deepEqual(patches, [
+        { expectedRevision: 4, requireDeviceUnlockForOfflineBrowsing: true },
+        { expectedRevision: 5, includeUnreleased: true },
+    ]);
+    assert.equal(unlock.attributes('aria-checked'), 'true');
+});
+
+test('an Administrator cannot submit the offline unlock setting from a stale Owner control', async () => {
+    management.viewerPolicy.get.mockResolvedValue({
+        includeUnreleased: false, requireDeviceUnlockForOfflineBrowsing: true, revision: 4,
+    });
+    const view = await members();
+    const stale = button(view.wrapper, 'Require device unlock for offline browsing');
+    workspaceAccess.value = {
+        ...mockOwner, role: 'Administrator',
+        capabilities: { ...mockOwner.capabilities, canManageOwners: false },
+    };
+    await stale.trigger('click');
+    await flushPromises();
+    assert.doesNotMatch(view.wrapper.text(), /Require device unlock for offline browsing/);
+    assert.equal(management.viewerPolicy.put.mock.calls.length, 0);
+    assert.equal(view.jpegSharing().attributes('aria-disabled'), 'false');
 });
 
 test('membership reads keep edits made during a delayed read and explain drafts invalidated by changed authority', async () => {

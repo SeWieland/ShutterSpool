@@ -10,6 +10,8 @@ import { CollectionMovesRequestBuilderRequestsMetadata, type CollectionMovesRequ
 // @ts-ignore
 import { CapturesItemRequestBuilderNavigationMetadata, CapturesItemRequestBuilderRequestsMetadata, type CapturesItemRequestBuilder } from './item/index.js';
 // @ts-ignore
+import { OfflinePreviewAccessRequestBuilderRequestsMetadata, type OfflinePreviewAccessRequestBuilder } from './offlinePreviewAccess/index.js';
+// @ts-ignore
 import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
 
 /**
@@ -24,6 +26,10 @@ export interface CapturesRequestBuilder extends BaseRequestBuilder<CapturesReque
      * The collectionMoves property
      */
     get collectionMoves(): CollectionMovesRequestBuilder;
+    /**
+     * The offlinePreviewAccess property
+     */
+    get offlinePreviewAccess(): OfflinePreviewAccessRequestBuilder;
     /**
      * Gets an item from the ShutterSpool.Api.management.captures.item collection
      * @param id Unique identifier of the item
@@ -88,6 +94,9 @@ export const CapturesRequestBuilderNavigationMetadata: Record<Exclude<keyof Capt
     },
     collectionMoves: {
         requestsMetadata: CollectionMovesRequestBuilderRequestsMetadata,
+    },
+    offlinePreviewAccess: {
+        requestsMetadata: OfflinePreviewAccessRequestBuilderRequestsMetadata,
     },
 };
 /**

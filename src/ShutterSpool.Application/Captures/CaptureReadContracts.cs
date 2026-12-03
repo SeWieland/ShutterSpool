@@ -20,7 +20,8 @@ public sealed record CaptureDeliverySummary(int WaitingForRouting, int NoRoute, 
 public sealed record CaptureRead(Guid Id, string DisplayName, DateTimeOffset AcceptedAt,
     Guid SourceId, CaptureSourceRead Source, CaptureCurationState Curation, CaptureAssetRead[] Assets,
     int AssetsAvailable, bool AssetsTruncated, CaptureDeliverySummary DeliverySummary, bool IsFavorite = false,
-    CaptureCollectionRead? CurrentCollection = null, CaptureCollectionRead? ReleasedCollection = null);
+    CaptureCollectionRead? CurrentCollection = null, CaptureCollectionRead? ReleasedCollection = null,
+    Guid? OfflinePreviewSourceAssetId = null);
 
 public sealed record CaptureInboxPage(CaptureRead[] Items, DateTimeOffset? NextBefore, Guid? NextBeforeId,
     bool AnySourceUsesCuration, bool AnyCaptureNeedsCuration);

@@ -33,7 +33,7 @@ export function authorizationFailure(status?: number, code?: string) {
 export function workspaceChangeError(error: unknown) {
     switch ((error as { errorCode?: string })?.errorCode) {
         case 'last-owner': return 'This workspace must keep an active Owner. Appoint another Owner before leaving, demoting or removing the last Owner.';
-        case 'membership-conflict': return 'Membership or Viewer policy changed elsewhere. Review the refreshed values before trying again.';
+        case 'membership-conflict': return 'Membership or workspace policy changed elsewhere. Review the refreshed values before trying again.';
         case 'permission-denied': return 'Your current role does not permit this change. Review current workspace access.';
         case 'membership-not-found': return 'This membership is no longer available. Review the refreshed member list.';
         case 'invitation-conflict': return 'This invitation changed elsewhere. Review its refreshed status before choosing another action.';
