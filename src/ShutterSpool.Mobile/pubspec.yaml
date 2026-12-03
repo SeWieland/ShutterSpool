@@ -28,6 +28,8 @@ flutter:
   assets:
     - assets/Manrope-OFL.txt
     - assets/shutter-color.png
+    - assets/startup-ribbons.png
+    - assets/startup-shutter.png
   fonts:
     - family: Manrope
       fonts:

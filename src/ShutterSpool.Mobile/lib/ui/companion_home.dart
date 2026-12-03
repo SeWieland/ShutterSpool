@@ -9,6 +9,7 @@ import '../data/media_export.dart';
 import '../inbox/inbox_model.dart';
 import 'inbox_screen.dart';
 import 'photo_widgets.dart';
+import 'startup_logo.dart';
 
 typedef CompanionApiFactory = CompanionApi Function(
   Uri origin,
@@ -276,31 +277,7 @@ class _CompanionHomeState extends State<CompanionHome> {
   @override
   Widget build(BuildContext context) {
     if (_restoring) {
-      return Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Image.asset(
-                  'assets/shutter-color.png',
-                  width: 72,
-                  height: 72,
-                  excludeFromSemantics: true,
-                ),
-                const SizedBox(height: 20),
-                const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: 'Restoring sign-in…',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      return const Scaffold(body: SafeArea(child: Center(child: StartupLogo())));
     }
 
     final model = _inbox;
