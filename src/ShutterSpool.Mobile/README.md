@@ -46,6 +46,8 @@ Before testing sign-in from a Play install, use the SHA-256 fingerprint of the *
 
 In `SeWieland/ShutterSpool`, the [tagged release workflow](../../.github/workflows/release.yml) runs for eligible `vX.Y.Z` and `vX.Y.Z-suffix` tags pushed on commits in `main`. After the matching GitHub Release is public, the workflow submits the Android bundle to **Internal testing**, including for stable tags. Configure Google and the GitHub environment before pushing the next release tag.
 
+The Play release notes use the generated GitHub Release notes in English (US), after removing the server installation preamble. Google Play limits notes to 500 Unicode characters per language, so longer notes are truncated with an ellipsis. Empty notes fail the Play job.
+
 ### Google Cloud and Play Console
 
 1. Use a Google Cloud project with billing enabled. Enable the Google Play Android Developer API (`androidpublisher.googleapis.com`), IAM, Resource Manager, IAM Service Account Credentials and Security Token Service APIs. Create a dedicated service account for Play uploads. [Play Developer API setup](https://developers.google.com/android-publisher/getting_started)
@@ -100,7 +102,7 @@ Before tagging, check **Publishing overview** in Play Console. Wait for in-progr
 
 After the Play job succeeds, confirm the tag and build number under **Internal testing → Releases** and check availability through the tester opt-in link. A successful API submission can precede availability to testers.
 
-If GitHub publication succeeded and the Play job failed, inspect **Internal testing → Releases** for the tag and build number. Correct the reported problem and choose **Re-run failed jobs** on the original Actions run. A completed matching release succeeds without another upload. A newer build, a conflicting code or an unfinished internal rollout requires inspection in Play Console.
+If GitHub publication succeeded and the Play job failed, inspect **Internal testing → Releases** for the tag and build number. Correct the reported problem and choose **Re-run failed jobs** on the original Actions run. A completed release with matching tag, build number and notes succeeds without another upload. Different notes, a newer build, a conflicting code or an unfinished internal rollout requires inspection in Play Console.
 
 ## Connect and sign in
 

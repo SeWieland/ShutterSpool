@@ -25,7 +25,14 @@ def request(method, path, *, payload=None, bundle=None):
         return json.load(response) if method != "DELETE" else None
 
 
-def publish(bundle_path, tag, code):
+def publish(bundle_path, tag, code, notes):
+    notes = notes.strip()
+    if notes.startswith(("Fresh installations only.", "Supports a stopped-writer upgrade from ")):
+        notes = notes.partition("\n")[2].strip()
+    if not notes:
+        raise SystemExit("The GitHub release has no release notes.")
+    if len(notes) > 500:
+        notes = notes[:499].rstrip() + "…"
     edit_id = request("POST", EDITS, payload={})["id"]
     edit = f"{EDITS}/{edit_id}"
     track = f"{edit}/tracks/internal"
@@ -36,6 +43,8 @@ def publish(bundle_path, tag, code):
             raise SystemExit("Internal testing has a pending or newer release. Inspect it in Play Console.")
         if code in codes and (release.get("name") != tag or codes != [code]):
             raise SystemExit("This version code is already assigned to a different internal release.")
+        if code in codes and {"language": "en-US", "text": notes} not in release.get("releaseNotes", []):
+            raise SystemExit("The existing internal release has different notes. Inspect it in Play Console.")
     if any(str(code) in release.get("versionCodes", []) for release in releases):
         request("DELETE", edit)
         print(f"{tag} (build {code}) is already on internal testing.")
@@ -45,7 +54,8 @@ def publish(bundle_path, tag, code):
         uploaded = request("POST", f"/upload{edit}/bundles?uploadType=media", bundle=bundle)
     if uploaded["versionCode"] != code:
         raise SystemExit("The uploaded bundle's version code differs from the release build number.")
-    release = {"name": tag, "versionCodes": [str(code)], "status": "completed"}
+    release = {"name": tag, "versionCodes": [str(code)], "status": "completed",
+               "releaseNotes": [{"language": "en-US", "text": notes}]}
     request("PUT", track, payload={"track": "internal", "releases": [release]})
     request("POST", edit + ":commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW")
     print(f"Published {tag} (build {code}) to Play internal testing.")
@@ -53,6 +63,7 @@ def publish(bundle_path, tag, code):
 
 if __name__ == "__main__":
     try:
-        publish(Path(sys.argv[1]), os.environ["RELEASE_TAG"], int(os.environ["PLAY_VERSION_CODE"]))
+        publish(Path(sys.argv[1]), os.environ["RELEASE_TAG"], int(os.environ["PLAY_VERSION_CODE"]),
+                Path(sys.argv[2]).read_text(encoding="utf-8"))
     except HTTPError as error:
         raise SystemExit(f"Google Play returned HTTP {error.code}: {error.read().decode(errors='replace')}") from error

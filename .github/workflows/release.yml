@@ -212,4 +212,7 @@ jobs:
       - name: Release the signed bundle to internal testers
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-        run: python3 tools/publish-play-internal.py src/ShutterSpool.Mobile/build/app/outputs/bundle/release/app-release.aab
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/play-release-notes.txt"
+          python3 tools/publish-play-internal.py src/ShutterSpool.Mobile/build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/play-release-notes.txt"
