@@ -1,4 +1,5 @@
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
+import type { InjectionKey } from 'vue';
 import { token, onAccessLost } from "./session";
 import { getPageWorkspaceId, withWorkspace } from './workspace-context';
 import type { SourceActivity } from './source-activity';
@@ -7,6 +8,12 @@ export interface PreviewInvalidation {
     ids: Set<string>;
     all: boolean;
 }
+
+export interface PreviewUpdate {
+    ids?: ReadonlySet<string>;
+    discard?: true;
+}
+export const previewUpdateListeners: InjectionKey<Set<(update: PreviewUpdate) => void>> = Symbol();
 
 export const allRefreshScopes = ['capture', 'previews', 'sources', 'delivery', 'storage', 'erasure'] as const;
 export type RefreshScope = (typeof allRefreshScopes)[number];

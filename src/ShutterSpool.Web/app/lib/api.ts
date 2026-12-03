@@ -1,7 +1,7 @@
 import { DefaultRequestAdapter } from "@microsoft/kiota-bundle";
 import { HttpClient } from "@microsoft/kiota-http-fetchlibrary";
 import { createShutterSpoolClient } from "../api/shutterSpoolClient";
-import { clearAccess, token, onAccessLost } from "./session";
+import { accessGeneration, clearAccess, token, onAccessLost } from "./session";
 import { withPreviewSlot } from "./preview-queue";
 import type { SourceActivity } from './source-activity';
 import { getPageWorkspaceId, workspaceRequestHeaders } from './workspace-context';
@@ -138,7 +138,7 @@ export async function derivative(
     etag?: string,
     maximumDimension?: number,
 ) {
-    return withPreviewSlot(async () => {
+    return withPreviewSlot(signal, async () => {
         signal.throwIfAborted();
         const headers = workspaceRequestHeaders(
             `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}`,
@@ -147,13 +147,28 @@ export async function derivative(
         );
         headers.set('Authorization', `Bearer ${await token()}`);
         if (etag) headers.set("If-None-Match", etag);
+        const errorBodyDeadline = new AbortController();
         const response = await fetch(
             `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}${maximumDimension ? `?maximumDimension=${maximumDimension}` : ''}`,
-            { headers, signal },
+            { headers, signal: AbortSignal.any([signal, errorBodyDeadline.signal]) },
         );
-        if (response.status === 401 || response.status === 403 || response.status === 503) {
-            const problem = await response.clone().json().catch(() => ({}));
-            handleFailure({ status: response.status, errorCode: problem.errorCode });
+        signal.throwIfAborted();
+        if (response.status === 401 || response.status === 403) {
+            // A forbidden preview denies workspace membership; an inaccessible capture returns 404.
+            if (response.status === 401) clearAccess();
+            else closeWorkspaceAccess(true);
+            void response.body?.cancel().catch(() => {});
+            return { response, blob: undefined };
+        }
+        if (response.status === 503) {
+            const generation = accessGeneration();
+            const timeout = setTimeout(() => errorBodyDeadline.abort(), 10_000);
+            try {
+                const problem = await response.json().catch(() => null);
+                if (generation === accessGeneration() && problem?.errorCode !== 'DEPENDENCY_UNAVAILABLE')
+                    closeWorkspaceAccess();
+                signal.throwIfAborted();
+            } finally { clearTimeout(timeout); }
             return { response, blob: undefined };
         }
         const blob = response.ok ? await response.blob() : undefined;

@@ -165,10 +165,14 @@ class _PhotoDetailState extends State<PhotoDetail> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   children: [
-                    if (model.busy)
-                      const LinearProgressIndicator(
-                        semanticsLabel: 'Checking photograph',
-                      ),
+                    SizedBox(
+                      height: 4,
+                      child: model.busy
+                          ? const LinearProgressIndicator(
+                              semanticsLabel: 'Checking photograph',
+                            )
+                          : null,
+                    ),
                     if (photo == null)
                       Padding(
                         padding: const EdgeInsets.only(top: 32),
@@ -192,11 +196,8 @@ class _PhotoDetailState extends State<PhotoDetail> {
                           child: AspectRatio(
                             aspectRatio: 4 / 3,
                             child: PhotoPreview(
-                              key: ValueKey(
-                                '${widget.id}/detail/${model.previewEpoch}',
-                              ),
                               model: model,
-                              id: widget.id,
+                              capture: photo,
                               detail: true,
                             ),
                           ),

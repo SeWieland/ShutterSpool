@@ -11,13 +11,14 @@ const { oidc, userManager } = vi.hoisted(() => {
         signinRedirect: vi.fn(),
         signinRedirectCallback: vi.fn(),
         removeUser: vi.fn(),
+        addAccessTokenExpired: vi.fn<(callback: () => void) => void>(),
     };
     return { oidc, userManager: vi.fn() };
 });
 vi.mock('oidc-client-ts', () => ({
     UserManager: class {
         constructor(readonly settings: unknown) { userManager(settings); }
-        events = { addAccessTokenExpiring() {}, addAccessTokenExpired() {}, addUserSignedOut() {} };
+        events = { addAccessTokenExpiring() {}, addAccessTokenExpired: oidc.addAccessTokenExpired, addUserSignedOut() {} };
         clearStaleState = async () => {};
         signinSilent = oidc.signinSilent;
         signinRedirect = oidc.signinRedirect;
@@ -218,4 +219,19 @@ test('offline renewal retains the active session; issuer revocation ends it', as
     await assert.rejects(auth.token(), { error: 'invalid_grant' });
     assert.equal(auth.session.value, null);
     assert.equal(oidc.removeUser.mock.calls.length, 1);
+});
+
+test('expiry withdraws private content while silent renewal waits offline', async () => {
+    await auth.getManager();
+    const pending = Promise.withResolvers<User>();
+    oidc.signinSilent.mockReturnValueOnce(pending.promise);
+    auth.session.value = user('expired', 0, { expired: true });
+    const cleared = vi.fn();
+    unsubscribers.push(auth.onAccessLost(cleared));
+    oidc.addAccessTokenExpired.mock.calls[0]![0]();
+    assert.equal(cleared.mock.calls.length, 1);
+    assert.equal(auth.session.value, null);
+    pending.reject(new TypeError('Network unavailable'));
+    await flushPromises();
+    assert.equal(auth.session.value, null);
 });

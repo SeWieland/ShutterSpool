@@ -42,6 +42,67 @@ async function client() {
     return { auth, workspace, scope, transport };
 }
 
+test.each([401, 403])('preview denial %s withdraws access when only the headers have arrived', async status => {
+    const { auth, workspace, transport } = await client();
+    vi.stubGlobal('fetch', vi.fn(async () => access('Owner')));
+    assert.equal(await workspace.refreshWorkspaceAccess(), true);
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(new ReadableStream({ start(controller) { body = controller; } }), { status });
+    vi.stubGlobal('fetch', vi.fn(async () => response));
+    const pending = transport.derivative('photo', 'thumbnail', new AbortController().signal);
+    await flushPromises();
+    try {
+        assert.equal(workspace.workspaceAccess.value, undefined);
+        assert.equal(auth.session.value, status === 401 ? null : sessionUser);
+    } finally {
+        if (!response.bodyUsed) body.close();
+        await pending;
+    }
+});
+
+test.each([
+    ['{"errorCode":"DEPENDENCY_UNAVAILABLE"}', true],
+    ['{"errorCode":"authorization-unavailable"}', false],
+    ['null', false],
+    ['service unavailable', false],
+] as const)('a preview 503 with %s preserves access only for a confirmed dependency failure', async (body, retain) => {
+    const { workspace, transport } = await client();
+    vi.stubGlobal('fetch', vi.fn(async () => access('Owner')));
+    await workspace.refreshWorkspaceAccess();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 503 })));
+    await transport.derivative('photo', 'thumbnail', new AbortController().signal);
+    assert.equal(!!workspace.workspaceAccess.value, retain);
+});
+
+test.each(['timeout', 'tile left viewport', 'new workspace generation'])('a stalled preview 503 is scoped to the access that received it on %s', async reason => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { workspace, transport } = await client();
+    vi.stubGlobal('fetch', vi.fn(async () => access('Owner')));
+    await workspace.refreshWorkspaceAccess();
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) =>
+        new Response(new ReadableStream({
+            start(controller) {
+                init.signal!.addEventListener('abort', () => controller.error(init.signal!.reason), { once: true });
+            },
+        }), { status: 503 })));
+    const request = new AbortController();
+    const pending = transport.derivative('photo', 'thumbnail', request.signal);
+    await flushPromises();
+    if (reason === 'timeout') {
+        await vi.advanceTimersByTimeAsync(10_001);
+        assert.equal((await pending).response.status, 503);
+    } else {
+        if (reason === 'new workspace generation') {
+            workspace.discardWorkspacePrivateState();
+            vi.stubGlobal('fetch', vi.fn(async () => access('Viewer')));
+            await workspace.refreshWorkspaceAccess();
+        }
+        request.abort();
+        await assert.rejects(pending, { name: 'AbortError' });
+    }
+    assert.equal(workspace.workspaceAccess.value?.role, reason === 'new workspace generation' ? 'Viewer' : undefined);
+});
+
 test('API transport distinguishes denied commands, revoked membership and expired authentication from response machine codes', async () => {
     const responses = [
         access('Owner'),
@@ -86,6 +147,10 @@ test('management and queued previews use the scope at dispatch while workspace d
     const signal = new AbortController().signal;
     const fillers = held.map((_, index) => transport.derivative(`hold-${index}`, 'thumbnail', signal));
     const preview = transport.derivative('capture', 'thumbnail', signal);
+    const obsolete = new AbortController();
+    const canceled = transport.derivative('offscreen', 'thumbnail', obsolete.signal);
+    obsolete.abort();
+    await assert.rejects(canceled, { name: 'AbortError' });
     await flushPromises();
     assert.equal(requests.length, 4, 'the fifth derivative waits for a slot');
     assert.equal(scope.bindInitialWorkspace([{ id: workspaceId, name: 'Synthetic studio' }], false), true);

@@ -2,93 +2,112 @@
 import { derivative } from "../lib/api";
 import { onAccessLost } from "../lib/session";
 import type { DisplayState } from '../lib/gallery-slideshow';
+import { previewUpdateListeners, type PreviewUpdate } from '../lib/reconcile';
 const props = defineProps<{
     captureId?: string | null;
     profile: "thumbnail" | "detail";
     name: string;
-    generation?: number;
-    forceGeneration?: number;
-    sourceId?: string;
+    sourceId?: string | null;
     maximumDimension?: number;
 }>();
 const emit = defineEmits<{ display: [state: DisplayState] }>();
 const element = ref<HTMLElement>();
-const url = ref("");
-const state = ref("pending");
+const displayedUrl = shallowRef("");
+const candidateUrl = shallowRef("");
+const arrivalUrl = shallowRef("");
+const urls = computed(() => [displayedUrl.value, candidateUrl.value].filter(Boolean));
+const state = shallowRef<DisplayState>("pending");
 let visible = false;
 let etag: string | undefined;
 let controller: AbortController | undefined;
 let observer: IntersectionObserver | undefined;
-let version = 0;
-let inFlight = false;
-let imageLoaded = false;
+const updates = inject(previewUpdateListeners, null);
+function discardCandidate() {
+    if (candidateUrl.value) URL.revokeObjectURL(candidateUrl.value);
+    candidateUrl.value = "";
+}
 function cancel() {
-    version++;
     controller?.abort();
-    inFlight = false;
+    controller = undefined;
+    discardCandidate();
 }
-function clear() {
+function clear(nextState: DisplayState = "pending") {
     cancel();
-    if (url.value) URL.revokeObjectURL(url.value);
-    url.value = "";
+    if (displayedUrl.value) URL.revokeObjectURL(displayedUrl.value);
+    displayedUrl.value = "";
+    arrivalUrl.value = "";
     etag = undefined;
-    imageLoaded = false;
-    emit('display', 'pending');
+    state.value = nextState;
 }
-function applyDerivative({ response, blob }: Awaited<ReturnType<typeof derivative>>) {
-    if (response.status === 304) {
-        if (url.value) {
-            state.value = "ready";
-            if (imageLoaded) emit('display', 'ready');
-        }
+async function applyDerivative({ response, blob }: Awaited<ReturnType<typeof derivative>>, signal: AbortSignal) {
+    if (response.status === 304) return;
+    const previewState = response.headers.get("X-Preview-State")?.toLowerCase();
+    if (response.ok && previewState && previewState !== "ready") {
+        clear(previewState === "pending" ? "pending" : "unavailable");
         return;
     }
-    state.value = response.headers.get("X-Preview-State")?.toLowerCase() ?? (response.ok ? "ready" : "unavailable");
-    if (!blob) {
-        if ([401, 403, 404, 410].includes(response.status)) clear();
-        emit('display', state.value === 'pending' ? 'pending' : 'unavailable');
+    if (!response.ok || !blob) {
+        if (response.status >= 500 && displayedUrl.value && props.sourceId) return;
+        clear("unavailable");
         return;
     }
-    if (url.value) URL.revokeObjectURL(url.value);
-    imageLoaded = false;
-    url.value = URL.createObjectURL(blob);
-    etag = response.headers.get("ETag") ?? undefined;
-    emit('display', 'pending');
+    const nextTag = response.headers.get("ETag") ?? undefined;
+    if (etag && nextTag === etag) return;
+    const url = candidateUrl.value = URL.createObjectURL(blob);
+    await nextTick();
+    signal.throwIfAborted();
+    // Reveal the same element the browser decoded while the current frame was visible.
+    const candidate = element.value!.querySelector<HTMLImageElement>("img[hidden]")!;
+    await candidate.decode();
+    signal.throwIfAborted();
+    const previousUrl = displayedUrl.value;
+    arrivalUrl.value = previousUrl ? "" : url;
+    displayedUrl.value = url;
+    candidateUrl.value = "";
+    etag = nextTag;
+    state.value = "ready";
+    await nextTick();
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
 }
 async function load(force = false) {
-    if (!visible || document.hidden) return;
-    if (!props.captureId) {
-        state.value = "pending";
+    if (!visible || document.hidden || !props.captureId || controller && !force) return;
+    if (props.sourceId === null) {
+        state.value = "unavailable";
         return;
     }
-    if (inFlight && !force) return;
-    controller?.abort();
-    controller = new AbortController();
-    const current = ++version;
-    inFlight = true;
+    cancel();
+    const request = controller = new AbortController();
+    if (!displayedUrl.value) state.value = "pending";
     try {
         const result = await derivative(
             props.captureId,
             props.profile,
-            controller.signal,
+            request.signal,
             etag,
             props.maximumDimension,
         );
-        if (current === version) applyDerivative(result);
+        request.signal.throwIfAborted();
+        await applyDerivative(result, request.signal);
     } catch {
-        if (current === version) { state.value = "unavailable"; emit('display', 'unavailable'); }
+        if (request.signal.aborted) return;
+        if (displayedUrl.value && props.sourceId) discardCandidate();
+        else clear("unavailable");
     } finally {
-        if (current === version) inFlight = false;
+        if (controller === request) controller = undefined;
     }
 }
-function displayed() { imageLoaded = true; emit('display', state.value === 'ready' ? 'ready' : state.value === 'pending' ? 'pending' : 'unavailable'); }
-function decodeFailed() { clear(); state.value = 'unavailable'; emit('display', 'unavailable'); }
 function visibilityChanged() {
     if (document.hidden) cancel();
     else if (visible) void load();
 }
-const unsubscribe = onAccessLost(clear);
+const unsubscribe = onAccessLost(() => clear());
+function updatePreview({ ids, discard }: PreviewUpdate) {
+    if (!props.captureId || ids && !ids.has(props.captureId)) return;
+    if (discard) clear("unavailable");
+    else void load(true);
+}
 onMounted(() => {
+    updates?.add(updatePreview);
     observer = new IntersectionObserver((entries) => {
         visible = !!entries[0]?.isIntersecting;
         if (visible) void load();
@@ -97,29 +116,19 @@ onMounted(() => {
     if (element.value) observer.observe(element.value);
     document.addEventListener("visibilitychange", visibilityChanged);
 });
-watch(
-    () => [props.captureId, props.sourceId],
-    () => {
+watch(state, value => emit('display', value));
+watch([
+    () => props.captureId, () => props.sourceId, () => props.profile, () => props.maximumDimension,
+], ([id, sourceId, profile, dimension], [previousId, previousSource, previousProfile, previousDimension]) => {
+    if (id !== previousId || sourceId !== previousSource || profile !== previousProfile) {
         clear();
-        void load();
-    },
-);
-watch(() => props.maximumDimension, () => {
-    cancel();
-    etag = undefined;
-    void load();
+    } else if (dimension !== previousDimension) {
+        etag = undefined;
+    }
+    void load(true);
 });
-watch(
-    () => props.forceGeneration,
-    () => { clear(); void load(true); },
-);
-watch(
-    () => props.generation,
-    () => {
-        void load();
-    },
-);
 onUnmounted(() => {
+    updates?.delete(updatePreview);
     clear();
     observer?.disconnect();
     document.removeEventListener("visibilitychange", visibilityChanged);
@@ -129,12 +138,15 @@ onUnmounted(() => {
 
 <template>
     <div ref="element" class="preview" :class="profile">
-        <img v-if="url" :src="url" :alt="state === 'ready' ? name : ''" @load="displayed" @error="decodeFailed" />
-        <div
-            v-if="!url || state !== 'ready'"
-            class="preview-message"
-            :class="{ 'preview-caption': url }"
-        >
+        <img
+            v-for="url in urls"
+            :key="url"
+            :src="url"
+            :hidden="url === candidateUrl"
+            :alt="url === displayedUrl ? name : ''"
+            :class="{ 'preview-arrival': url === arrivalUrl }"
+        />
+        <div v-if="!displayedUrl" class="preview-message">
             <span>{{
                 state === "pending" ? "Preview pending" : "Preview unavailable"
             }}</span>

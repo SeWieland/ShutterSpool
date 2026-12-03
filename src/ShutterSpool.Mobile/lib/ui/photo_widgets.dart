@@ -1,11 +1,23 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../inbox/inbox_model.dart';
 
 String captureId(Json capture) => capture['id'] as String;
+String? _previewSourceId(Json capture) {
+  if (capture['previewAssetId'] case final String id) return id;
+  for (final asset in capture['assets'] as List? ?? const []) {
+    if (asset is Map &&
+        asset['isPrimary'] == true &&
+        asset['variant'] == 'JPEG') {
+      if (asset['id'] case final String id) return id;
+    }
+  }
+  return null;
+}
+
 String captureName(Json capture) =>
     capture['displayName'] as String? ?? 'Photograph';
 Json curationOf(Json capture) => capture['curation'] as Json;
@@ -83,31 +95,152 @@ class FavoriteButton extends StatelessWidget {
 }
 
 class PhotoPreview extends StatefulWidget {
-  const PhotoPreview({
+  factory PhotoPreview({
+    required InboxModel model,
+    required Json capture,
+    bool detail = false,
+  }) {
+    final id = captureId(capture);
+    final source = _previewSourceId(capture);
+    final retention = capture['retention'];
+    final withdrawn = switch (retention?['disposition']) {
+      'trash' || 'purging' || 'purged' => true,
+      _ =>
+        source != null &&
+            (retention?['availableOriginals'] as List? ?? const []).any(
+              (original) =>
+                  original is Map &&
+                  original['assetId'] == source &&
+                  original['state'] != 'available',
+            ),
+    };
+    return PhotoPreview._(
+      key: ValueKey((id, detail, source, withdrawn, model.previewEpoch)),
+      model: model,
+      id: id,
+      revision: model.previewRevision,
+      detail: detail,
+      withdrawn: withdrawn,
+    );
+  }
+
+  const PhotoPreview._({
     super.key,
     required this.model,
     required this.id,
-    this.detail = false,
+    required this.revision,
+    required this.detail,
+    required this.withdrawn,
   });
 
   final InboxModel model;
   final String id;
+  final int revision;
   final bool detail;
+  final bool withdrawn;
 
   @override
   State<PhotoPreview> createState() => _PhotoPreviewState();
 }
 
 class _PhotoPreviewState extends State<PhotoPreview> {
-  late final Future<Uint8List?> _load = widget.model.preview(
-    widget.id,
-    detail: widget.detail,
-  );
   ImageProvider? _image;
+  ImageInfo? _frame;
+  Uint8List? _bytes;
+  VoidCallback? _cancelCandidate;
+  String _state = 'loading';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.withdrawn) {
+      _state = 'unavailable';
+    } else {
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didUpdateWidget(PhotoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.withdrawn && oldWidget.revision != widget.revision) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    _cancelCandidate?.call();
+    final model = widget.model;
+    final epoch = model.previewEpoch;
+    final revision = widget.revision;
+    bool currentRevision() =>
+        model.previewEpoch == epoch && model.previewRevision == revision;
+    final result = await model.preview(widget.id, detail: widget.detail);
+    if (!mounted || !currentRevision() || result.state == 'discarded') return;
+
+    final bytes = result.bytes;
+    if (bytes == null) {
+      if (result.state == 'retryable' && _frame != null) return;
+      setState(() {
+        _clearFrame();
+        _state = result.state;
+      });
+      return;
+    }
+    if (listEquals(bytes, _bytes)) return;
+
+    final candidate = ResizeImage(
+      MemoryImage(bytes),
+      width: widget.detail ? 1280 : 416,
+    );
+    final stream = candidate.resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    void detach() {
+      stream.removeListener(listener);
+      _cancelCandidate = null;
+    }
+
+    _cancelCandidate = () {
+      detach();
+      unawaited(candidate.evict());
+    };
+    listener = ImageStreamListener(
+      (frame, _) {
+        detach();
+        if (!mounted || !currentRevision()) {
+          frame.dispose();
+          unawaited(candidate.evict());
+          return;
+        }
+        setState(() {
+          _clearFrame();
+          _image = candidate;
+          _frame = frame;
+          _bytes = bytes;
+        });
+      },
+      onError: (_, _) {
+        _cancelCandidate?.call();
+        if (mounted && currentRevision() && _frame == null) {
+          setState(() => _state = 'unavailable');
+        }
+      },
+    );
+    stream.addListener(listener);
+  }
+
+  void _clearFrame() {
+    unawaited(_image?.evict());
+    _frame?.dispose();
+    _frame = null;
+    _image = null;
+    _bytes = null;
+  }
 
   @override
   void dispose() {
-    unawaited(_image?.evict());
+    _cancelCandidate?.call();
+    _clearFrame();
     super.dispose();
   }
 
@@ -136,37 +269,23 @@ class _PhotoPreviewState extends State<PhotoPreview> {
         ),
       ),
     );
-    return FutureBuilder<Uint8List?>(
-      future: _load,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return placeholder('Loading preview', Icons.image_outlined);
-        }
-        final bytes = snapshot.data;
-        if (bytes == null) {
-          final pending =
-              widget.model.previewState(widget.id, detail: widget.detail) ==
-              'pending';
-          return placeholder(
-            pending ? 'Preview pending' : 'Preview unavailable',
-            Icons.image_not_supported_outlined,
-          );
-        }
-        return Image(
-          image: _image ??= ResizeImage(
-            MemoryImage(bytes),
-            width: widget.detail ? 1280 : 416,
-          ),
-          width: double.infinity,
-          height: double.infinity,
-          fit: widget.detail ? BoxFit.contain : BoxFit.cover,
-          excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => placeholder(
-            'Preview unavailable',
-            Icons.image_not_supported_outlined,
-          ),
-        );
-      },
+    if (_frame case final frame?) {
+      return RawImage(
+        image: frame.image,
+        scale: frame.scale,
+        width: double.infinity,
+        height: double.infinity,
+        fit: widget.detail ? BoxFit.contain : BoxFit.cover,
+        invertColors: MediaQuery.invertColorsOf(context),
+        filterQuality: FilterQuality.medium,
+      );
+    }
+    if (_state == 'loading') {
+      return placeholder('Loading preview', Icons.image_outlined);
+    }
+    return placeholder(
+      _state == 'pending' ? 'Preview pending' : 'Preview unavailable',
+      Icons.image_not_supported_outlined,
     );
   }
 }

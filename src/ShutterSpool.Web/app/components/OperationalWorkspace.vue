@@ -6,7 +6,7 @@ import type { DisplayState } from '../lib/gallery-slideshow';
 import { FullscreenChrome, chromeState } from '../lib/fullscreen-chrome';
 import { api, handleFailure, cancellable } from '../lib/api';
 import { session, onAccessLost, accessGeneration } from '../lib/session';
-import { allRefreshScopes, useReconciliation, type PreviewInvalidation, type RefreshScope } from '../lib/reconcile';
+import { allRefreshScopes, previewUpdateListeners, useReconciliation, type PreviewInvalidation, type PreviewUpdate, type RefreshScope } from '../lib/reconcile';
 import { useGalleryGrid } from '../composables/useGalleryGrid';
 import { provideWorkspaceClock } from '../composables/useWorkspaceClock';
 import { usePhotoViewer } from '../composables/usePhotoViewer';
@@ -15,7 +15,7 @@ import { useCurationVisit } from '../composables/useCurationVisit';
 import { useCaptureCurationActions } from '../composables/useCaptureCurationActions';
 import { useWorkspacePreferences } from '../composables/useWorkspacePreferences';
 import { useCaptureBrowser } from '../composables/useCaptureBrowser';
-import { effectiveMotion, reconcileCaptures, curationTiming } from '../lib/workspace-interactions';
+import { effectiveMotion, reconcileCaptures, curationTiming, previewSourceId } from '../lib/workspace-interactions';
 import { getPageWorkspaceId, readWorkspaceId } from '../lib/workspace-context';
 import { mayCurate, mayAdminister, refreshWorkspaceAccess, closeWorkspaceAccess } from '../lib/workspace-access';
 import type { CaptureInboxItemResponse as Capture, CaptureInboxResponse, CaptureDetailResponse, CaptureCurationResponse, SourceConfigurationPageResponse, SourceConfigurationResponse } from '../api/models';
@@ -69,13 +69,15 @@ let orderSelection: string[] | undefined;
 const error = ref('');
 const detailError = ref('');
 const loading = ref(false);
+const backgroundPageRead = shallowRef(false);
 const pageError = ref('');
 const pageRetry = reactive({ next: false, reconcile: false });
 const dirtyEditors = reactive({ Sources: false, Delivery: false });
 const generation = ref(0);
 const evidenceGeneration = ref(0);
 const deliveryGeneration = ref(0);
-const previewVersions = ref<Record<string, number>>({});
+const mountedPreviews = new Set<(update: PreviewUpdate) => void>();
+provide(previewUpdateListeners, mountedPreviews);
 const full = ref(false);
 const viewerChrome = reactive(chromeState());
 const chrome = new FullscreenChrome(viewerChrome);
@@ -126,8 +128,7 @@ function retrySlideshow() {
     playback.pause();
     slideshow.retry = false;
     slideshow.message = 'Choose Play when the photograph is ready.';
-    previewVersions.value[activeId.value] = (previewVersions.value[activeId.value] ?? 0) + 1;
-    slideshowPreview.value = 'pending';
+    notifyPreviews({ ids: new Set([activeId.value]) });
     slideshowQuery = undefined;
 }
 function endSlideshow(resetInterval = true) {
@@ -507,6 +508,7 @@ async function loadPage(next: boolean, reconcile = false, parentSignal?: AbortSi
         && requestView === view.value && requestSurface === retentionSurface.value
         && requestCriteria === JSON.stringify(query(false)) && requestTagDraft === filterTagDraft.value;
     Object.assign(pageRetry, { next, reconcile });
+    backgroundPageRead.value = !!parentSignal;
     loading.value = true;
     pageError.value = '';
     try {
@@ -589,7 +591,6 @@ function updateScopeState(scopes: Set<RefreshScope>, captureActive: boolean) {
         captureBrowser.clear();
         capture.value = undefined;
         activeId.value = paneAId.value = secondId.value = galleryInspectionId.value = '';
-        previewVersions.value = {};
         endSlideshow();
     }
     if (scopes.has('capture') && !captureActive) capturesStale.value = true;
@@ -647,21 +648,21 @@ async function refreshCapturePage(ids: Set<string> | undefined, isCurrent: () =>
     if (activeId.value && (!ids || ids.has(activeId.value)))
         await openCapture(activeId.value, false, undefined, false, signal);
 }
-function invalidatePreviews(previews: PreviewInvalidation, fullRefresh: boolean) {
-    const ids = previews.all || fullRefresh && !previews.ids.size
-        ? new Set([...rows.value.map(row => String(row.id)), activeId.value, secondId.value])
-        : previews.ids;
-    for (const id of ids)
-        if (id) previewVersions.value[id] = (previewVersions.value[id] ?? 0) + 1;
+function notifyPreviews(update: PreviewUpdate) {
+    for (const receive of mountedPreviews) receive(update);
+}
+function revalidatePreviews(previews: PreviewInvalidation, fullRefresh: boolean) {
+    const all = previews.all || fullRefresh && !previews.ids.size;
+    notifyPreviews(all ? {} : { ids: previews.ids });
 }
 function finishWorkspaceRefresh(previews: PreviewInvalidation | undefined, scopes: Set<RefreshScope>, isCurrent: () => boolean) {
-    if (scopes.has('previews') && previews) invalidatePreviews(previews, scopes.size === allRefreshScopes.length);
     if (!isCurrent()) return;
     const ready = !pageError.value && !detailError.value;
     if (!mayCurate.value && !ready) {
         closeWorkspaceAccess();
         return;
     }
+    if (scopes.has('previews') && previews) revalidatePreviews(previews, scopes.size === allRefreshScopes.length);
     slideshowReady.value = ready;
 }
 async function refreshWorkspaceContent(ids: Set<string> | undefined, previews: PreviewInvalidation | undefined,
@@ -748,9 +749,8 @@ watch(() => [live.online.value, live.connected.value, live.connectionRecovery.va
 }, { flush: 'sync' });
 watch(() => live.activity.value, hint => {
     if (hint?.changeKind !== 'erasure') return;
-    previewVersions.value[hint.captureId] = (previewVersions.value[hint.captureId] ?? 0) + 1;
     void forgetUnavailableCapture(hint.captureId);
-});
+}, { flush: 'sync' });
 function selectCapture(id: string, pane: 'A' | 'B' | undefined, focusOnly: boolean) {
     if (pane)
         activePane.value = pane;
@@ -1295,6 +1295,7 @@ async function afterTrash(id: string, moved: boolean) {
     refresh(new Set([id]));
 }
 async function forgetUnavailableCapture(id: string) {
+    notifyPreviews({ ids: new Set([id]), discard: true });
     captureBrowser.cancelRequests(); loading.value = false;
     captureBrowser.forget(id);
     curationVisit.forget(id);
@@ -1310,7 +1311,6 @@ async function forgetUnavailableCapture(id: string) {
     if (galleryInspectionId.value === id) await closeGalleryInspection();
 }
 async function afterErasure(id: string) {
-    previewVersions.value[id] = (previewVersions.value[id] ?? 0) + 1;
     await forgetUnavailableCapture(id);
     refresh(new Set([id]));
 }
@@ -1463,14 +1463,13 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 </template>
             </div>
         <p v-if="preferenceNotice" class="notice preference-notice" role="status">{{ preferenceNotice }}</p>
-        <LazySourceWorkspace :grid-maximum-dimension="workspacePreferences.gridMaximumDimension" v-if="view === 'Sources'" :sources="sources" :activity="live.activity.value" :auth-activity="live.authActivity.value" :phase-activity="live.phaseActivity.value" :recovery-sequence="live.recoverySequence.value" :preview-versions="previewVersions" :connected="live.connected.value" :motion-enabled="motionEnabled" @refresh="refresh()" @dirty-change="dirtyEditors.Sources = $event" />
+        <LazySourceWorkspace :grid-maximum-dimension="workspacePreferences.gridMaximumDimension" v-if="view === 'Sources'" :sources="sources" :activity="live.activity.value" :auth-activity="live.authActivity.value" :phase-activity="live.phaseActivity.value" :recovery-sequence="live.recoverySequence.value" :connected="live.connected.value" :motion-enabled="motionEnabled" @refresh="refresh()" @dirty-change="dirtyEditors.Sources = $event" />
         <LazyDeliveryWorkspace
             :grid-maximum-dimension="workspacePreferences.gridMaximumDimension"
             v-else-if="view === 'Delivery'"
             :online="live.online.value"
             :connected="live.connected.value"
             :recovery-sequence="live.recoverySequence.value"
-            :preview-versions="previewVersions"
             :generation="deliveryGeneration"
             :motion-enabled="motionEnabled"
             @dirty-change="dirtyEditors.Delivery = $event"
@@ -1552,10 +1551,10 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                             </span>
                             <AuthorizedPreview
                                 :capture-id="compare ? paneAId : activeId"
+                                :source-id="previewSourceId(activeId === paneAId ? capture ?? paneA : paneA)"
                                 profile="detail"
                                 :name="compare ? paneA?.displayName ?? 'Capture A' : capture?.displayName ?? 'Capture'"
                                 :maximum-dimension="workspacePreferences.detailMaximumDimension"
-                                :force-generation="previewVersions[compare ? paneAId : activeId] ?? 0"
                             />
                         </button>
                         <button
@@ -1570,7 +1569,8 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                                 {{ activePane === 'B' ? 'Editing B' : 'B' }}
                             </span>
                             <AuthorizedPreview
-                                :force-generation="previewVersions[secondId] ?? 0" :capture-id="secondId"
+                                :capture-id="secondId"
+                                :source-id="previewSourceId(activeId === secondId ? capture ?? paneB : paneB)"
                                 profile="detail"
                                 name="Comparison B"
                                 :maximum-dimension="workspacePreferences.detailMaximumDimension"
@@ -1595,7 +1595,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                     </div>
                     <CaptureFilmstrip
                         :items="filmItems" :active-id="activeId" :stale="!live.online.value"
-                        :maximum-dimension="workspacePreferences.gridMaximumDimension" :preview-versions="previewVersions"
+                        :maximum-dimension="workspacePreferences.gridMaximumDimension"
                         @open="openCapture($event.id, false, compare && $event.shift ? 'B' : undefined)"
                     />
                 </div>
@@ -1702,7 +1702,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         <div class="photo-stage">
                             <button class="photo-pane" :aria-label="'Fullscreen ' + (inspectionCapture?.displayName ?? 'photograph')" @click="enterFull">
                                 <RetentionLifetime :evidence="inspectionCapture?.retention" details :stale="!live.online.value" />
-                                <AuthorizedPreview :force-generation="previewVersions[galleryInspectionId] ?? 0" :capture-id="galleryInspectionId" profile="detail" :name="inspectionCapture?.displayName ?? 'Capture'" :maximum-dimension="workspacePreferences.detailMaximumDimension" />
+                                <AuthorizedPreview :capture-id="galleryInspectionId" profile="detail" :source-id="previewSourceId(inspectionCapture)" :name="inspectionCapture?.displayName ?? 'Capture'" :maximum-dimension="workspacePreferences.detailMaximumDimension" />
                             </button>
                         </div>
                         <div class="photo-actions">
@@ -1766,7 +1766,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         :details="appearance.details"
                         :stale="!live.online.value"
                         :maximum-dimension="workspacePreferences.gridMaximumDimension"
-                        :preview-generation="previewVersions[String(row.id)] ?? 0"
                         :camera="cameraDescription(row)"
                         @start-hold="startHold"
                         @cancel-hold="cancelHold"
@@ -1834,8 +1833,8 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 </aside>
             </div>
             <div v-show="!galleryInspectionId" ref="sentinel" class="scroll-boundary" :class="{ 'focused-paging': view === 'Curation' && !expanded }" role="status">
-                <span v-if="loading">
-                    Loading next photographs…
+                <span v-if="loading && rows.length && (pageRetry.next || !backgroundPageRead || view === 'Curation' && !expanded)">
+                    {{ pageRetry.next ? 'Loading next photographs…' : 'Loading photographs…' }}
                 </span>
 
             </div>
@@ -1885,8 +1884,9 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
             >
                 <RetentionLifetime v-if="view === 'Gallery' || retentionWins(capture)" :evidence="capture?.retention" :details="view === 'Curation' || appearance.details" :stale="!live.online.value" /><ReleaseLifetime v-else :curation="workflowCuration(capture)" />
                 <AuthorizedPreview v-if="activeId"
-                    :key="activeId" :force-generation="previewVersions[activeId] ?? 0" :capture-id="activeId"
+                    :key="activeId" :capture-id="activeId"
                     profile="detail"
+                    :source-id="previewSourceId(capture)"
                     :name="capture?.displayName ?? 'Capture'"
                     :maximum-dimension="workspacePreferences.detailMaximumDimension"
                     @display="slideshowDisplayed"

@@ -3,7 +3,93 @@ import { expect, test, vi } from 'vitest';
 import { buttonIn, live, loseAccess, mountWorkspace, photo, refresh, sessionCreated, transport } from './workspace-mount';
 import ApertureBackground from '../../app/components/ApertureBackground.vue';
 import CurationControls from '../../app/components/CurationControls.vue';
+import { allRefreshScopes } from '../../app/lib/reconcile';
 import { workspaceAccess } from '../../app/lib/workspace-access';
+
+function mockReadyPreviews() {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue();
+    let urlId = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:synthetic-preview-${++urlId}`);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(private notify: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe(element: HTMLElement) { if (element.classList.contains('preview')) this.notify([{ isIntersecting: true }]); }
+        disconnect() {}
+    });
+    const etag = '"original"';
+    const ready = new Response('synthetic preview', { headers: { 'X-Preview-State': 'ready', ETag: etag } });
+    transport.derivative.mockResolvedValue({ response: ready, blob: new Blob(['synthetic preview']) });
+    return { revoke, etag };
+}
+
+test('an idle safety refresh leaves ready thumbnails in the same grid tiles while revalidating them', async () => {
+    const { revoke, etag } = mockReadyPreviews();
+    const gridPage = { items: [photo('a'), photo('b')] };
+    transport.page.mockResolvedValue(gridPage);
+    const { view } = await mountWorkspace({ realPreviews: true });
+    const visibleImages = () => view.findAll('.gallery-tile img:not([hidden])').map(img => img.element);
+    const original = visibleImages();
+    const originalUrls = original.map(img => img.getAttribute('src'));
+    expect(original).toHaveLength(2);
+    const page = Promise.withResolvers<typeof gridPage>();
+    const revalidation = Promise.withResolvers<unknown>();
+    transport.page.mockReturnValueOnce(page.promise);
+    transport.derivative.mockClear().mockReturnValue(revalidation.promise);
+    const refreshWork = refresh(undefined, allRefreshScopes, { ids: new Set(), all: true });
+    await flushPromises();
+    const pageStatus = view.get('.scroll-boundary').text();
+    page.resolve(gridPage);
+    await refreshWork;
+    await flushPromises();
+    expect(visibleImages().map((img, index) => img === original[index])).toEqual([true, true]);
+    expect(transport.derivative.mock.calls.map(([id, profile, , requestETag]) => [id, profile, requestETag])).toEqual([
+        ['a', 'thumbnail', etag],
+        ['b', 'thumbnail', etag],
+    ]);
+    expect(pageStatus).toBe('');
+    revalidation.resolve({ response: new Response(null, { status: 304 }) });
+    await flushPromises();
+    expect(visibleImages().map((img, index) => img === original[index])).toEqual([true, true]);
+    expect(original.map(img => img.getAttribute('src'))).toEqual(originalUrls);
+    expect(revoke).not.toHaveBeenCalled();
+});
+
+test('a grid metadata refresh clears a withdrawn JPEG while the capture and its other originals remain', async () => {
+    const { revoke } = mockReadyPreviews();
+    const withJpeg = (state: string) => {
+        const row = photo('a');
+        return { ...row, assets: [{ id: 'jpeg-a', variant: 'JPEG', isPrimary: true }],
+            retention: { ...row.retention, availableOriginals: [...row.retention.availableOriginals, { assetId: 'jpeg-a', variant: 'JPEG', state }] } };
+    };
+    transport.page.mockResolvedValue({ items: [withJpeg('available'), photo('b')] });
+    const { view, tiles } = await mountWorkspace({ realPreviews: true });
+    const url = view.get('[data-id="a"] img').attributes('src');
+    const neighbor = view.get('[data-id="b"] img').element;
+    transport.page.mockResolvedValue({ items: [withJpeg('pendingRemoval'), photo('b')] });
+    transport.derivative.mockClear();
+    await refresh();
+    await flushPromises();
+    expect(tiles()).toEqual(['a', 'b']);
+    expect(view.get('[data-id="a"]').text()).toContain('Preview unavailable');
+    expect(view.find('[data-id="a"] img').exists()).toBe(false);
+    expect(view.get('[data-id="b"] img').element === neighbor).toBe(true);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+    expect(transport.derivative).not.toHaveBeenCalled();
+});
+
+test('filtering a populated grid shows loading feedback while its previous tiles remain visible', async () => {
+    const { click, view, tiles } = await mountWorkspace();
+    const pending = Promise.withResolvers<unknown>();
+    transport.page.mockReturnValueOnce(pending.promise);
+    await click('Favorites only');
+    expect(transport.page.mock.lastCall?.[0].queryParameters.favoritesOnly).toBe(true);
+    expect(tiles()).toEqual(['a', 'b']);
+    expect(view.get('.scroll-boundary').text()).toBe('Loading photographs…');
+    pending.resolve({ items: [] });
+    await flushPromises();
+    expect(view.get('.scroll-boundary').text()).toBe('');
+});
 
 test('aperture receives the selected view after accepted workspace changes', async () => {
     const { view, nav } = await mountWorkspace();
@@ -312,15 +398,19 @@ test('Gallery Fullscreen is explicit, uses active or first loaded Capture, and s
     expect(view.get<HTMLButtonElement>('.gallery-fullscreen').element.disabled).toBe(true);
 });
 
-test('erasure during a targeted read cannot shift its result onto an unrelated tile', async () => {
+test('an erasure followed by another hint still clears the old tile during a targeted read', async () => {
+    const { revoke } = mockReadyPreviews();
     transport.page.mockResolvedValue({ items: [photo('a'), photo('b'), photo('c')] });
-    const { tiles, view } = await mountWorkspace();
+    const { tiles, view } = await mountWorkspace({ realPreviews: true });
+    const erased = view.get('[data-id="a"] img').attributes('src');
     const pending = Promise.withResolvers<unknown>();
     transport.detail.mockReturnValueOnce(pending.promise);
     const active = refresh(['b']);
     await flushPromises();
     expect(transport.detail.mock.lastCall?.[0]).toBe('b');
     live.activity.value = { captureId: 'a', changeKind: 'erasure', sequence: 1 };
+    live.activity.value = { captureId: 'c', changeKind: 'delivery', sequence: 2 };
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(erased);
     await flushPromises();
     expect(tiles()).toEqual(['b', 'c']);
     const page = Promise.withResolvers<unknown>();

@@ -235,7 +235,7 @@ body:has(.fullscreen-viewer) { overflow:hidden; }
     /* Workspace Full overrides the important OS duration reset for these effects. */
     .operational-workspace:not(.reduce-effects) button,
     .operational-workspace:not(.reduce-effects) .tile-detail { transition-duration:180ms!important; }
-    .operational-workspace:not(.reduce-effects) .preview img {
+    .operational-workspace:not(.reduce-effects) .preview img.preview-arrival {
         animation:preview-arrival 180ms ease-out;
         animation-duration:180ms!important;
     }

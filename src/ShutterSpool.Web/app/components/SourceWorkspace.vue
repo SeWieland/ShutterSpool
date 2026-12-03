@@ -3,6 +3,7 @@ import { api, cancellable, handleFailure, readSourceAuthenticationObservations, 
 import { SourceActivityState, activityPresentation, sourceActivityCounters, sourceStatusPosition, type SourceActivity } from '../lib/source-activity';
 import { onAccessLost, accessGeneration } from '../lib/session';
 import { createReadPool } from '../lib/read-pool';
+import { previewSourceId } from '../lib/workspace-interactions';
 import type { SourceConfigurationPageResponse, SourceConfigurationResponse, SourceDisplayResponse, CaptureInboxItemResponse } from '../api/models';
 const props = defineProps<{
     gridMaximumDimension?: number;
@@ -11,7 +12,6 @@ const props = defineProps<{
     recoverySequence?: number;
     authActivity?: SourceAuthenticationObservation;
     phaseActivity?: SourceActivity;
-    previewVersions?: Record<string, number>;
     motionEnabled?: boolean;
     activity?: { captureId: string; kind: 'captureChanged' | 'previewReady'; sequence: number };
 }>();
@@ -902,7 +902,7 @@ function retryStatus() {
                 v-for="row in (recent[String(item.id)] ?? []).slice(0, streamCapacity[String(item.id)] ?? 6)"
                 :key="String(row.id)"
                 :capture-id="String(row.id)"
-                :force-generation="previewVersions?.[String(row.id)] ?? 0"
+                :source-id="previewSourceId(row)"
                 profile="thumbnail"
                 :name="row.displayName ?? 'Capture'"
             />

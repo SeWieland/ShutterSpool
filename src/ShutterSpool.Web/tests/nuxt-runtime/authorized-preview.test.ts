@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, test, vi } from 'vitest';
 import AuthorizedPreview from '../../app/components/AuthorizedPreview.vue';
+import { previewUpdateListeners, type PreviewUpdate } from '../../app/lib/reconcile';
 
 const { derivative, accessLost } = vi.hoisted(() => ({
     derivative: vi.fn(),
@@ -25,8 +26,9 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-async function preview() {
+async function preview(knownSource = true) {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue();
     let objectId = 0;
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:synthetic-preview-${++objectId}`);
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -50,16 +52,20 @@ async function preview() {
         signal.addEventListener('abort', () => pending.reject(new DOMException('Aborted', 'AbortError')), { once: true });
         return pending.promise.then(response => ({ response, blob: response.ok ? new Blob(['synthetic preview']) : undefined }));
     });
+    const listeners = new Set<(update: PreviewUpdate) => void>();
     const wrapper = mount(AuthorizedPreview, {
-        props: { captureId: 'capture', profile: 'detail', name: 'Synthetic Capture', sourceId: 'jpeg', generation: 0, forceGeneration: 0, maximumDimension: 512 },
+        props: { captureId: 'capture', profile: 'detail', name: 'Synthetic Capture', sourceId: knownSource ? 'jpeg' : undefined, maximumDimension: 512 },
+        global: { provide: { [previewUpdateListeners as symbol]: listeners } },
     });
     cleanup = () => wrapper.unmount();
     return {
-        wrapper, requests, revoke,
-        image: () => wrapper.get('img'),
-        url: () => wrapper.find('img').exists() ? wrapper.get('img').attributes('src') : undefined,
+        wrapper, requests, revoke, decode,
+        image: () => wrapper.get('img:not([hidden])'),
+        url: () => wrapper.element.querySelector('img:not([hidden])')?.getAttribute('src'),
         display: () => (wrapper.emitted<[string]>('display') ?? []).map(([state]) => state),
         clearAccess: () => { accessLost.forEach(callback => callback()); },
+        update: (update: PreviewUpdate = {}) => listeners.forEach(receive => receive(update)),
+        unmount: () => { cleanup?.(); cleanup = undefined; },
     };
 }
 
@@ -67,20 +73,19 @@ function ready(etag?: string) {
     return new Response('synthetic preview', { headers: { 'X-Preview-State': 'ready', ...(etag ? { ETag: etag } : {}) } });
 }
 
-test('a delayed derivative survives multiple ordinary reconciliations and reports unavailable', async () => {
+test('an unavailable derivative reports its state without showing the server SVG as a photograph', async () => {
     const view = await preview();
-    await view.wrapper.setProps({ generation: 1 });
-    await view.wrapper.setProps({ generation: 2 });
-    assert.equal(view.requests.length, 1);
-    assert.equal(view.requests[0]!.signal.aborted, false);
     view.requests[0]!.resolve(new Response('<svg/>', { headers: { 'X-Preview-State': 'unavailable', 'Content-Type': 'image/svg+xml' } }));
     await flushPromises();
     assert.match(view.wrapper.text(), /Preview unavailable/);
+    assert.equal(view.wrapper.find('img').exists(), false);
 });
 
 test('a ready hint replaces an older pending read with a fresh authorized derivative request', async () => {
     const view = await preview();
-    await view.wrapper.setProps({ forceGeneration: 1 });
+    view.update({ ids: new Set(['other']) });
+    assert.equal(view.requests.length, 1);
+    view.update({ ids: new Set(['capture']) });
     assert.equal(view.requests.length, 2);
     assert.equal(view.requests[0]!.signal.aborted, true);
     assert.equal(view.requests[1]!.captureId, 'capture');
@@ -96,38 +101,80 @@ test('a ready hint replaces an older pending read with a fresh authorized deriva
     assert.deepEqual(view.revoke.mock.calls, [[url]]);
 });
 
-test('a successful 304 restores ready after a failed revalidation without replacing the cached blob', async () => {
+test('a failed revalidation and its subsequent 304 keep the visible image and readiness', async () => {
     const view = await preview();
     view.requests[0]!.resolve(ready('published'));
     await flushPromises();
     const cachedUrl = view.url();
-    await view.wrapper.setProps({ generation: 1 });
+    view.update();
     view.requests[1]!.reject(new TypeError('Network unavailable'));
     await flushPromises();
-    assert.match(view.wrapper.text(), /Preview unavailable/);
+    assert.equal(view.wrapper.text(), '');
     assert.equal(view.url(), cachedUrl);
-    await view.wrapper.setProps({ generation: 2 });
+    view.update();
     assert.equal(view.requests[2]!.etag, 'published');
     view.requests[2]!.resolve(new Response(null, { status: 304 }));
     await flushPromises();
     assert.equal(view.image().attributes('alt'), 'Synthetic Capture');
     assert.equal(view.url(), cachedUrl);
+    assert.deepEqual(view.display(), ['ready']);
 });
 
-test('explicit invalidation drops cached private bytes before revalidation and 404 cannot retain them', async () => {
+test.each(['network', 'server', 'decode'] as const)('a %s failure drops the previous preview when its source is unknown', async failure => {
+    const view = await preview(false);
+    view.requests[0]!.resolve(ready('published'));
+    await flushPromises();
+    const cachedUrl = view.url();
+    assert.ok(cachedUrl);
+    view.update();
+    switch (failure) {
+        case 'network':
+            view.requests[1]!.reject(new TypeError('Network unavailable'));
+            break;
+        case 'server':
+            view.requests[1]!.resolve(new Response(null, { status: 503 }));
+            break;
+        case 'decode':
+            view.decode.mockRejectedValueOnce(new Error('Invalid image'));
+            view.requests[1]!.resolve(ready('broken'));
+            break;
+    }
+    await flushPromises();
+    assert.equal(view.url(), undefined);
+    assert.ok(view.revoke.mock.calls.some(([url]) => url === cachedUrl));
+    assert.match(view.wrapper.text(), /Preview unavailable/);
+});
+
+test('explicit invalidation clears both the displayed frame and a decoding candidate', async () => {
     const view = await preview();
     view.requests[0]!.resolve(ready('published'));
     await flushPromises();
     const cachedUrl = view.url()!;
     assert.match(cachedUrl, /^blob:/);
-    await view.wrapper.setProps({ forceGeneration: 1 });
+    const pending = Promise.withResolvers<void>();
+    view.decode.mockReturnValueOnce(pending.promise);
+    view.update();
+    view.requests[1]!.resolve(ready('candidate'));
+    await flushPromises();
+    const staged = view.wrapper.get('img[hidden]').attributes('src');
+    view.update({ ids: new Set(['capture']), discard: true });
+    await flushPromises();
     assert.equal(view.url(), undefined);
-    assert.deepEqual(view.revoke.mock.calls, [[cachedUrl]]);
-    assert.equal(view.requests[1]!.etag, undefined);
-    view.requests[1]!.resolve(new Response(null, { status: 404 }));
+    assert.deepEqual(view.revoke.mock.calls, [[staged], [cachedUrl]]);
+    assert.equal(view.requests[1]!.signal.aborted, true);
+    assert.equal(view.requests.length, 2);
+    pending.resolve();
     await flushPromises();
     assert.equal(view.url(), undefined);
     assert.match(view.wrapper.text(), /Preview unavailable/);
+});
+
+test('a later workspace refresh does not reload an unmounted preview', async () => {
+    const view = await preview();
+    view.unmount();
+    assert.equal(view.requests[0]!.signal.aborted, true);
+    view.update();
+    assert.equal(view.requests.length, 1);
 });
 
 test('a forbidden derivative reread clears previously authorized private bytes without relying on global sign-out', async () => {
@@ -136,13 +183,13 @@ test('a forbidden derivative reread clears previously authorized private bytes w
     await flushPromises();
     const cachedUrl = view.url()!;
     assert.match(cachedUrl, /^blob:/);
-    await view.wrapper.setProps({ generation: 1 });
+    view.update();
     assert.equal(view.requests[1]!.etag, 'previous');
     view.requests[1]!.resolve(new Response(null, { status: 403 }));
     await flushPromises();
     assert.equal(view.url(), undefined);
     assert.deepEqual(view.revoke.mock.calls, [[cachedUrl]]);
-    await view.wrapper.setProps({ generation: 2 });
+    view.update();
     assert.equal(view.requests[2]!.etag, undefined);
 });
 
@@ -165,18 +212,63 @@ test('dimension replacement keeps the displayed derivative through loading and f
     assert.equal(view.image().attributes('alt'), 'Synthetic Capture');
 });
 
-test('display readiness requires browser load, cache validation cannot bypass decode, and decode failure clears bytes', async () => {
+test('display readiness waits for decode and promotes the existing hidden element in place', async () => {
     const view = await preview();
+    const initial = Promise.withResolvers<void>();
+    view.decode.mockReturnValueOnce(initial.promise);
     view.requests[0]!.resolve(ready('published'));
     await flushPromises();
-    assert.equal(view.display().includes('ready'), false);
-    await view.wrapper.setProps({ generation: 1 });
-    view.requests[1]!.resolve(new Response(null, { status: 304 }));
-    await flushPromises();
-    assert.equal(view.display().includes('ready'), false);
-    await view.image().trigger('load');
-    assert.equal(view.display().at(-1), 'ready');
-    await view.image().trigger('error');
-    assert.equal(view.display().at(-1), 'unavailable');
     assert.equal(view.url(), undefined);
+    assert.deepEqual(view.display(), []);
+    const initialImage = view.wrapper.get('img[hidden]').element;
+    initial.resolve();
+    await flushPromises();
+    assert.equal(view.image().element, initialImage);
+
+    const replacement = Promise.withResolvers<void>();
+    view.decode.mockReturnValueOnce(replacement.promise);
+    view.update();
+    view.requests[1]!.resolve(ready('replacement'));
+    await flushPromises();
+    const staged = view.wrapper.get('img[hidden]').element;
+    assert.equal(view.image().element, initialImage);
+    assert.equal(view.revoke.mock.calls.length, 0);
+    replacement.resolve();
+    await flushPromises();
+    assert.equal(view.image().element, staged);
+    assert.equal(view.image().classes().includes('preview-arrival'), false);
+    assert.deepEqual(view.display(), ['ready']);
+    assert.deepEqual(view.revoke.mock.calls, [[initialImage.getAttribute('src')]]);
+});
+
+test('a failed candidate decode preserves the displayed frame, but a pending source response clears it', async () => {
+    const view = await preview();
+    view.requests[0]!.resolve(ready('previous'));
+    await flushPromises();
+    const cachedUrl = view.url();
+    view.update();
+    view.decode.mockRejectedValueOnce(new Error('Invalid image'));
+    view.requests[1]!.resolve(ready('broken'));
+    await flushPromises();
+    assert.equal(view.url(), cachedUrl);
+    assert.deepEqual(view.display(), ['ready']);
+    assert.equal(view.wrapper.find('img[hidden]').exists(), false);
+
+    view.update();
+    assert.equal(view.requests[2]!.etag, 'previous');
+    view.requests[2]!.resolve(new Response('<svg/>', { headers: { 'X-Preview-State': 'pending' } }));
+    await flushPromises();
+    assert.equal(view.wrapper.find('img').exists(), false);
+    assert.match(view.wrapper.text(), /Preview pending/);
+});
+
+test('changing the primary JPEG clears the visible frame and forgets its validator', async () => {
+    const view = await preview();
+    view.requests[0]!.resolve(ready('previous'));
+    await flushPromises();
+    const cachedUrl = view.url();
+    await view.wrapper.setProps({ sourceId: 'another-jpeg' });
+    assert.equal(view.url(), undefined);
+    assert.deepEqual(view.revoke.mock.calls, [[cachedUrl]]);
+    assert.equal(view.requests[1]!.etag, undefined);
 });

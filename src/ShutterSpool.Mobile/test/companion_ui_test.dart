@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +11,9 @@ import 'package:shutterspool_mobile/data/api.dart';
 import 'package:shutterspool_mobile/data/media_export.dart';
 import 'package:shutterspool_mobile/inbox/inbox_model.dart';
 import 'package:shutterspool_mobile/main.dart';
+import 'package:shutterspool_mobile/ui/photo_widgets.dart';
+
+import '../integration_test/synthetic_workspace.dart' show previewBytes;
 
 final _origin = Uri.parse('https://photos.example');
 
@@ -99,25 +104,34 @@ Json _photo(String id, String name, {bool jpeg = true}) => {
 };
 
 class _Api extends CompanionApi {
-  _Api({this.curator = false, this.allowExport = false})
-    : super(
-        _origin,
-        (_) async => 'synthetic',
-        client: MockClient((request) async {
-          expect(request.url.path, startsWith('/media/previews/'));
-          return http.Response(
-            '',
-            200,
-            headers: {
-              'content-type': 'image/svg+xml',
-              'x-preview-state': 'pending',
-            },
-          );
-        }),
-      );
+  _Api({
+    this.curator = false,
+    this.allowExport = false,
+    this.includeUnreleased = false,
+    this.previewResponse,
+    Future<http.Response> Function(http.Request)? previewHttp,
+  }) : super(
+         _origin,
+         (_) async => 'synthetic',
+         client: MockClient((request) async {
+           expect(request.url.path, startsWith('/media/previews/'));
+           if (previewHttp != null) return previewHttp(request);
+           return http.Response(
+             '',
+             200,
+             headers: {
+               'content-type': 'image/svg+xml',
+               'x-preview-state': 'pending',
+             },
+           );
+         }),
+       );
 
   bool curator;
   bool allowExport;
+  bool includeUnreleased;
+  int membershipRevision = 1;
+  int policyRevision = 1;
   bool workspaceAccess = true;
   bool incomplete = false;
   bool conflictOnce = false;
@@ -131,6 +145,17 @@ class _Api extends CompanionApi {
   ];
   final commands = <(String, Json)>[];
   Completer<Json>? pageGate;
+  final Future<PreviewData> Function(String id)? previewResponse;
+
+  @override
+  Future<PreviewData> preview(
+    String id,
+    String workspace, {
+    bool detail = false,
+    Future<void>? abortTrigger,
+  }) =>
+      previewResponse?.call(id) ??
+      super.preview(id, workspace, detail: detail, abortTrigger: abortTrigger);
 
   Json _current(Json photo) => {
     ...photo,
@@ -153,13 +178,13 @@ class _Api extends CompanionApi {
     if (path == '/management/access') {
       return {
         'membershipId': 'photographer',
-        'revision': 1,
+        'revision': membershipRevision,
         'role': curator ? 'Curator' : 'Viewer',
         'capabilities': {'canCurate': curator},
         'viewerPolicy': {
           'allowViewerJpegDownloadsAndSharing': allowExport,
-          'includeUnreleased': false,
-          'revision': 1,
+          'includeUnreleased': includeUnreleased,
+          'revision': policyRevision,
         },
       };
     }
@@ -252,6 +277,31 @@ void _lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
   }
 }
 
+Finder _preview(String id) => find.byWidgetPredicate(
+  (widget) => widget is PhotoPreview && widget.id == id,
+);
+
+Future<void> _decodeGridPreview(
+  WidgetTester tester,
+  Finder preview,
+  Uint8List bytes, {
+  void Function(Object, StackTrace?)? onError,
+}) async {
+  await tester.runAsync(() async {
+    await precacheImage(
+      ResizeImage(MemoryImage(bytes), width: 416),
+      tester.element(preview),
+      onError: onError,
+    );
+  });
+  await tester.pump();
+}
+
+RawImage _gridImage(WidgetTester tester, Finder preview) =>
+    tester.widget<RawImage>(
+      find.descendant(of: preview, matching: find.byType(RawImage)),
+    );
+
 const _background = [
   AppLifecycleState.inactive,
   AppLifecycleState.hidden,
@@ -264,6 +314,258 @@ const _foreground = [
 ];
 
 void main() {
+  testWidgets('idle refresh keeps the grid image and tile position', (
+    tester,
+  ) async {
+    final replacement = Completer<PreviewData>();
+    var requests = 0;
+    final api = _Api(
+      previewResponse: (id) async => id != 'amber' || ++requests == 1
+          ? (state: 'ready', bytes: previewBytes)
+          : replacement.future,
+    );
+    await _launch(tester, api, _Exporter());
+    final photo = _preview('amber');
+    await _decodeGridPreview(tester, photo, previewBytes);
+    final tile = tester.getRect(photo);
+    final pixels = _gridImage(tester, photo).image;
+    expect(pixels, isNotNull);
+
+    final page = api.pageGate = Completer<Json>();
+    await tester.pump(const Duration(seconds: 40));
+    final pendingRect = tester.getRect(photo);
+    api.pageGate = null;
+    page.complete({
+      'items': api.photos.map(api._current).toList(),
+      'nextCursor': null,
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(requests, 2);
+    expect(
+      find.descendant(of: photo, matching: find.text('Loading preview')),
+      findsNothing,
+    );
+    expect(_gridImage(tester, photo).image, same(pixels));
+    expect(pendingRect, tile);
+    expect(tester.getRect(photo), tile);
+    replacement.complete((state: 'ready', bytes: previewBytes));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(requests, 3);
+    expect(_gridImage(tester, photo).image, same(pixels));
+    expect(tester.getRect(photo), tile);
+    await _exit(tester);
+  });
+
+  testWidgets('replacement needs a decoded frame and withdrawal clears it', (
+    tester,
+  ) async {
+    var next = Future<PreviewData>.value((state: 'ready', bytes: previewBytes));
+    final api = _Api(
+      previewResponse: (id) => id == 'amber'
+          ? next
+          : Future.value((state: 'ready', bytes: previewBytes)),
+    );
+    await _launch(tester, api, _Exporter());
+    final photo = _preview('amber');
+    await _decodeGridPreview(tester, photo, previewBytes);
+    final pixels = _gridImage(tester, photo).image;
+    expect(pixels, isNotNull);
+
+    final corrupt = Uint8List.fromList([0, 1, 2]);
+    next = Future.value((state: 'ready', bytes: corrupt));
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pump();
+    var failed = false;
+    await _decodeGridPreview(
+      tester,
+      photo,
+      corrupt,
+      onError: (_, _) => failed = true,
+    );
+    expect(failed, isTrue);
+    expect(_gridImage(tester, photo).image, same(pixels));
+
+    final replacement = base64Decode(
+      'UklGRh4AAABXRUJQVlA4TBEAAAAvD8ACAAfQkZKXo/+BiOh/AAA=',
+    );
+    next = Future.value((state: 'ready', bytes: replacement));
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pump();
+    expect(_gridImage(tester, photo).image, same(pixels));
+    await _decodeGridPreview(tester, photo, replacement);
+    expect(_gridImage(tester, photo).image, isNotNull);
+    expect(_gridImage(tester, photo).image, isNot(same(pixels)));
+
+    next = Future.value((state: 'unavailable', bytes: null));
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: photo, matching: find.byType(RawImage)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: photo, matching: find.text('Preview unavailable')),
+      findsOneWidget,
+    );
+    await _exit(tester);
+  });
+
+  testWidgets('a new arrival keeps the decoded frame on a moved tile', (
+    tester,
+  ) async {
+    final replacement = Completer<PreviewData>();
+    var requests = 0;
+    final api = _Api(
+      previewResponse: (id) async => id != 'amber' || ++requests == 1
+          ? (state: 'ready', bytes: previewBytes)
+          : replacement.future,
+    );
+    await _launch(tester, api, _Exporter());
+    final photo = _preview('amber');
+    await _decodeGridPreview(tester, photo, previewBytes);
+    final frame = _gridImage(tester, photo).image;
+    expect(frame, isNotNull);
+    final originalSlot = tester.getRect(photo);
+
+    api.photos.insert(0, _photo('blue', 'Blue.jpg'));
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pump();
+    expect(requests, 2);
+    expect(tester.getRect(photo), isNot(originalSlot));
+    expect(_gridImage(tester, photo).image, same(frame));
+
+    replacement.complete((state: 'ready', bytes: previewBytes));
+    await _exit(tester);
+  });
+
+  testWidgets('known source withdrawal clears preview before any replacement', (
+    tester,
+  ) async {
+    final replacement = Completer<PreviewData>();
+    var requests = 0;
+    final api = _Api(
+      previewResponse: (id) async => id != 'amber' || ++requests == 1
+          ? (state: 'ready', bytes: previewBytes)
+          : replacement.future,
+    );
+    await _launch(tester, api, _Exporter());
+    final photo = _preview('amber');
+    await _decodeGridPreview(tester, photo, previewBytes);
+    expect(_gridImage(tester, photo).image, isNotNull);
+
+    api.photos.first['retention'] = {
+      'disposition': 'active',
+      'captureRevision': 8,
+      'availableOriginals': [
+        {'assetId': 'amber-asset', 'state': 'pendingRemoval'},
+      ],
+    };
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pump();
+    expect(
+      find.descendant(of: photo, matching: find.byType(RawImage)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: photo, matching: find.text('Preview unavailable')),
+      findsOneWidget,
+    );
+    expect(requests, 1);
+    await _exit(tester);
+  });
+
+  testWidgets('a preview authorization outage withdraws the visible grid', (
+    tester,
+  ) async {
+    var status = 200;
+    var reason = 'DEPENDENCY_UNAVAILABLE';
+    final api = _Api(
+      previewHttp: (_) async => status == 200
+          ? http.Response.bytes(
+              previewBytes,
+              200,
+              headers: {'content-type': 'image/webp'},
+            )
+          : http.Response(
+              jsonEncode({'status': status, 'errorCode': reason}),
+              status,
+              headers: {'content-type': 'application/problem+json'},
+            ),
+    );
+    await _launch(tester, api, _Exporter());
+    final photo = _preview('amber');
+    final image = find.descendant(of: photo, matching: find.byType(RawImage));
+    // HTTP creates a separate byte buffer, so let its image stream decode first.
+    for (var attempt = 0; attempt < 20 && image.evaluate().isEmpty; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    expect(_gridImage(tester, photo).image, isNotNull);
+
+    status = 503;
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(image, findsOneWidget);
+
+    reason = 'authorization-unavailable';
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(photo, findsNothing);
+    expect(find.text('Workspace access is unavailable.'), findsOneWidget);
+    await _exit(tester);
+  });
+
+  for (final demoted in [true, false]) {
+    testWidgets(
+      'access revalidation discards an older page on ${demoted ? 'demotion' : 'Viewer policy change'}',
+      (tester) async {
+        final api = _Api(
+          curator: demoted,
+          includeUnreleased: !demoted,
+          previewResponse: (_) async => (state: 'ready', bytes: previewBytes),
+        );
+        await _launch(tester, api, _Exporter());
+        final photo = _preview('amber');
+        await _decodeGridPreview(tester, photo, previewBytes);
+        expect(_gridImage(tester, photo).image, isNotNull);
+        final staleRows = api.photos.map(api._current).toList();
+
+        final oldPage = api.pageGate = Completer<Json>();
+        await tester.pump(const Duration(seconds: 40));
+        expect(photo, findsOneWidget);
+        if (demoted) {
+          api.curator = false;
+          api.membershipRevision++;
+        } else {
+          api.includeUnreleased = false;
+          api.policyRevision++;
+        }
+        api.photos.removeAt(0);
+        final newPage = api.pageGate = Completer<Json>();
+        oldPage.complete({'items': staleRows, 'nextCursor': null});
+        await tester.pump();
+        await tester.pump();
+        expect(photo, findsNothing);
+        expect(find.text('Silver.raw'), findsNothing);
+
+        newPage.complete({
+          'items': api.photos.map(api._current).toList(),
+          'nextCursor': null,
+        });
+        await tester.pumpAndSettle();
+        expect(photo, findsNothing);
+        expect(find.text('Silver.raw'), findsOneWidget);
+        expect(find.text('Gallery'), findsOneWidget);
+        await _exit(tester);
+      },
+    );
+  }
+
   testWidgets('Favorite detail exposes failed reconciliation and retry', (
     tester,
   ) async {
