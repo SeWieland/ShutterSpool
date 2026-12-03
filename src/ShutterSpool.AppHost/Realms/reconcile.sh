@@ -69,13 +69,15 @@ reconcile_mapper() {
 }
 
 scope_id() {
-  local scopes rows id
+  local scope_name="$1" requirement="${2:-required}" scopes rows id
   scopes=$(/opt/keycloak/bin/kcadm.sh get client-scopes -r shutterspool --fields name,id --format csv) || return 1
-  rows=$(printf '%s\n' "$scopes" | sed -n "/^\"$1\",/p")
-  if [ -z "$rows" ] && [ "${2:-required}" = optional ]; then return 0; fi
-  id=$(printf '%s\n' "$rows" | sed "s/^\"$1\",\"\([a-zA-Z0-9_-]*\)\"$/\1/")
-  case "$id" in ''|*[!a-zA-Z0-9_-]*) printf 'Expected one Keycloak %s scope.\n' "$1" >&2; return 1;; esac
-  printf '%s' "$id"
+  rows=$(printf '%s\n' "$scopes" | sed -n "/^\"$scope_name\",/p")
+  if [ -z "$rows" ] && [ "$requirement" = optional ]; then return 0; fi
+  id=$(printf '%s\n' "$rows" | sed "s/^\"$scope_name\",\"\([a-zA-Z0-9_-]*\)\"$/\1/")
+  case "$id" in
+    ''|*[!a-zA-Z0-9_-]*) printf 'Expected one Keycloak %s scope.\n' "$scope_name" >&2; return 1;;
+    *) printf '%s' "$id";;
+  esac
 }
 
 server_client=$(reconcile_client shutterspool-server shutterspool-server-client.json)
