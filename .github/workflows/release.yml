@@ -153,3 +153,13 @@ jobs:
           docker --config "$RUNNER_TEMP/anonymous-docker" manifest inspect "$IMAGE@$IMAGE_DIGEST" > /dev/null
           gh release edit "$RELEASE_TAG" --repo "$REPOSITORY" --draft=false --prerelease="$PRERELEASE"
           echo "Published $RELEASE_TAG with $IMAGE:$VERSION@$IMAGE_DIGEST and Compose assets." >> "$GITHUB_STEP_SUMMARY"
+      - name: Request hosted alpha promotion
+        if: ${{ env.PRERELEASE == 'true' && contains(env.VERSION, '-alpha.') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_PROMOTION_TOKEN }}
+        run: |
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.(0|[1-9][0-9]*)$ ]]; then
+            gh workflow run propose-pilot-release.yml \
+              --repo SeWieland/ShutterSpool.Infrastructure --ref main
+          fi
