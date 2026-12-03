@@ -527,7 +527,40 @@ void main() {
     expect(inbox.authorizationGeneration, greaterThan(admitted));
   });
 
-  test('preview epoch discards inflight and queued bytes and limits concurrent requests to four', () async {
+  test('changing access twice leaves rows and open detail hidden', () async {
+    var revision = 1;
+    var unstable = false;
+    var pageReads = 0;
+    final api = FakeApi()
+      ..respond = (method, path, workspace, query, body) async {
+        if (path.endsWith('/access')) {
+          if (unstable) revision++;
+          return {...curator, 'revision': revision};
+        }
+        if (path.endsWith('/one')) return capture('one', 1);
+        pageReads++;
+        return inboxPage([capture('one', 1)]);
+      };
+    final inbox = InboxModel(api);
+    addTearDown(inbox.dispose);
+    await inbox.choose({'id': 'a'});
+    await inbox.open('one');
+    expect(inbox.detail?['id'], 'one');
+
+    unstable = true;
+    await inbox.refresh();
+    expect(pageReads, 3);
+    expect(inbox.items, isEmpty);
+    expect(inbox.detail, isNull);
+    expect(inbox.access, isNull);
+
+    unstable = false;
+    await inbox.refresh();
+    expect(inbox.items.single['id'], 'one');
+    expect(inbox.detail?['id'], 'one');
+  });
+
+  test('refresh discards superseded requests without resetting displayed preview identity', () async {
     final arriving = <Completer<PreviewData>>[];
     final api = FakeApi()
       ..respond = (method, path, workspace, query, body) async {
@@ -551,14 +584,17 @@ void main() {
     expect(arriving, hasLength(4));
     final epoch = inbox.previewEpoch;
     await inbox.refresh();
-    expect(inbox.previewEpoch, greaterThan(epoch));
+    expect(inbox.previewEpoch, epoch);
     for (final preview in arriving) {
       preview.complete((state: 'ready', bytes: Uint8List(4)));
     }
-    expect(await Future.wait(previews), everyElement(isNull));
+    expect(
+      (await Future.wait(previews)).map((item) => item.bytes),
+      everyElement(isNull),
+    );
     expect(arriving, hasLength(4));
     expect(inbox.previews, isEmpty);
-    expect(await inbox.preview('not-authorized'), isNull);
+    expect((await inbox.preview('not-authorized')).bytes, isNull);
     expect(arriving, hasLength(4));
   });
 
@@ -599,6 +635,42 @@ void main() {
     expect(inbox.previews.containsKey('64/false'), isTrue);
   });
 
+  test('preview access denial clears cached and in-flight media', () async {
+    final latePhoto = Completer<PreviewData>();
+    final denied = Completer<PreviewData>();
+    final api = FakeApi()
+      ..respond = (method, path, workspace, query, body) async {
+        return path.endsWith('/access')
+            ? curator
+            : inboxPage([
+                capture('one', 1),
+                capture('two', 1),
+                capture('three', 1),
+              ]);
+      }
+      ..photo = (id, workspace, detail) async {
+        return switch (id) {
+          'two' => await latePhoto.future,
+          'three' => await denied.future,
+          _ => (state: 'ready', bytes: Uint8List(4)),
+        };
+      };
+    final inbox = InboxModel(api);
+    addTearDown(inbox.dispose);
+    await inbox.choose({'id': 'a'});
+    expect((await inbox.preview('one')).bytes, hasLength(4));
+    final lateRequest = inbox.preview('two');
+    final forbiddenRequest = inbox.preview('three');
+
+    denied.completeError(const ApiFailure(403));
+    expect((await forbiddenRequest).bytes, isNull);
+    expect(inbox.items, isEmpty);
+    expect(inbox.previews, isEmpty);
+    latePhoto.complete((state: 'ready', bytes: Uint8List(4)));
+    expect((await lateRequest).bytes, isNull);
+    expect(inbox.previews, isEmpty);
+  });
+
   testWidgets(
     'a missed hint cannot retain an unauthorized later page, preview or export',
     (tester) async {
@@ -626,7 +698,7 @@ void main() {
       await inbox.choose({'id': 'a'});
       await inbox.loadMore();
       await inbox.open('two');
-      expect(await inbox.preview('two', detail: true), hasLength(4));
+      expect((await inbox.preview('two', detail: true)).bytes, hasLength(4));
       expect(inbox.items, hasLength(2));
       expect(inbox.canCurate, isFalse);
       expect(inbox.canExport, isTrue);
@@ -639,7 +711,7 @@ void main() {
       expect(inbox.previews, isEmpty);
       expect(inbox.canExport, isFalse);
       expect(inbox.authorizationGeneration, greaterThan(admitted));
-      expect(await inbox.preview('two', detail: true), isNull);
+      expect((await inbox.preview('two', detail: true)).bytes, isNull);
     },
   );
 }

@@ -165,4 +165,34 @@ void main() {
       ));
     },
   );
+
+  testWidgets('a stalled preview 503 body preserves the response status', (
+    tester,
+  ) async {
+    final body = StreamController<List<int>>.broadcast();
+    addTearDown(body.close);
+    final api = CompanionApi(
+      Uri.parse('https://photos.example'),
+      (_) async => 'synthetic',
+      client: MockClient.streaming(
+        (_, _) async => http.StreamedResponse(body.stream, 503),
+      ),
+    );
+    addTearDown(api.close);
+    final failure = expectLater(
+      api.preview('photo', 'workspace'),
+      throwsA(
+        isA<ApiFailure>()
+            .having((error) => error.status, 'status', 503)
+            .having(
+              (error) => error.accessUnavailable,
+              'access unavailable',
+              isTrue,
+            ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 16));
+    await failure;
+  });
 }

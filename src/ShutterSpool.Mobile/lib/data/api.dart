@@ -5,19 +5,31 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 class ApiFailure implements Exception {
-  const ApiFailure(this.status, [this.current]);
+  const ApiFailure(
+    this.status, {
+    this.current,
+    this.authorizationUnconfirmed = false,
+  });
   final int status;
   final Map<String, dynamic>? current;
+  final bool authorizationUnconfirmed;
+
+  bool get accessUnavailable =>
+      status == 401 || status == 403 || authorizationUnconfirmed;
 
   @override
-  String toString() => switch (status) {
-    401 || 403 => 'Access is unavailable. Sign in or refresh your workspaces.',
-    404 => 'This photograph is no longer available.',
-    409 =>
-      'This photograph changed. Review the current values before retrying.',
-    429 || 503 => 'The server is busy. Please try again.',
-    _ => 'The request could not be confirmed. Refresh before trying again.',
-  };
+  String toString() {
+    if (accessUnavailable) {
+      return 'Access is unavailable. Sign in or refresh your workspaces.';
+    }
+    return switch (status) {
+      404 => 'This photograph is no longer available.',
+      409 =>
+        'This photograph changed. Review the current values before retrying.',
+      429 || 503 => 'The server is busy. Please try again.',
+      _ => 'The request could not be confirmed. Refresh before trying again.',
+    };
+  }
 }
 
 typedef PreviewData = ({String state, Uint8List? bytes});
@@ -105,17 +117,7 @@ class CompanionApi {
     );
     final status = response.statusCode;
     if (status < 200 || status >= 300) {
-      Map<String, dynamic>? current;
-      try {
-        final decoded = jsonDecode(utf8.decode(bytes));
-        final value = decoded is Map<String, dynamic>
-            ? decoded['current']
-            : null;
-        if (value is Map<String, dynamic>) current = value;
-      } on FormatException {
-        // A server or proxy may return an empty or non-JSON error body.
-      }
-      throw ApiFailure(status, current);
+      throw _failure(status, bytes, workspace: workspace);
     }
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic>) throw const ApiFailure(0);
@@ -136,7 +138,9 @@ class CompanionApi {
     );
     final state = response.headers['x-preview-state'];
     if (response.statusCode == 404) return (state: 'missing', bytes: null);
-    if (response.statusCode != 200) throw ApiFailure(response.statusCode);
+    if (response.statusCode != 200) {
+      throw _failure(response.statusCode, bytes, workspace: workspace);
+    }
     final mediaType = response.headers['content-type']
         ?.split(';')
         .first
@@ -146,6 +150,26 @@ class CompanionApi {
       return (state: 'ready', bytes: bytes);
     }
     return (state: state == 'pending' ? 'pending' : 'unavailable', bytes: null);
+  }
+
+  static ApiFailure _failure(int status, Uint8List bytes, {String? workspace}) {
+    Map<String, dynamic>? problem;
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is Map<String, dynamic>) problem = decoded;
+    } on FormatException {
+      // A server or proxy may return an empty or non-JSON error body.
+    }
+    final current = problem?['current'];
+    return ApiFailure(
+      status,
+      current: current is Map<String, dynamic> ? current : null,
+      // Authorization uses 503 too. Only the server's ordinary dependency error confirms the distinction.
+      authorizationUnconfirmed:
+          workspace != null &&
+          status == 503 &&
+          problem?['errorCode'] != 'DEPENDENCY_UNAVAILABLE',
+    );
   }
 
   Future<(http.StreamedResponse, Uint8List)> _read(
@@ -175,13 +199,20 @@ class CompanionApi {
         discard(response);
         return (response, Uint8List(0));
       }
-      final bytes = await boundedBytes(
-        response,
-        _responseLimit,
-        abortTrigger: abort,
-      );
-      if (_closed) throw const ApiFailure(0);
-      return (response, bytes);
+      try {
+        final bytes = await boundedBytes(
+          response,
+          _responseLimit,
+          abortTrigger: abort,
+        );
+        if (_closed) throw const ApiFailure(0);
+        return (response, bytes);
+      } catch (_) {
+        if (workspace != null && response.statusCode == 503) {
+          throw const ApiFailure(503, authorizationUnconfirmed: true);
+        }
+        rethrow;
+      }
     } finally {
       timer.cancel();
     }

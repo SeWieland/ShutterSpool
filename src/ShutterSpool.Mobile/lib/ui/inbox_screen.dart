@@ -283,10 +283,14 @@ class _InboxScreenState extends State<InboxScreen> {
                           child: StatusText(message),
                         ),
                       ),
-                    if (_model.busy)
-                      const LinearProgressIndicator(
-                        semanticsLabel: 'Checking photographs',
-                      ),
+                    SizedBox(
+                      height: 4,
+                      child: _model.busy
+                          ? const LinearProgressIndicator(
+                              semanticsLabel: 'Checking photographs',
+                            )
+                          : null,
+                    ),
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, box) {
@@ -309,8 +313,12 @@ class _InboxScreenState extends State<InboxScreen> {
                           final items = authorized
                               ? _model.items
                               : const <Json>[];
+                          final indices = {
+                            for (final (index, item) in items.indexed)
+                              captureId(item): index,
+                          };
                           _updateAnchor(
-                            items.map(captureId).toList(),
+                            indices.keys.toList(),
                             columns,
                             extent + space,
                             authorized,
@@ -381,6 +389,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                             mainAxisExtent: extent,
                                           ),
                                       itemCount: items.length,
+                                      findChildIndexCallback: (key) =>
+                                          indices[(key as ValueKey<String>)
+                                              .value],
                                       itemBuilder: (context, index) {
                                         final capture = items[index];
                                         final id = captureId(capture);
@@ -503,11 +514,7 @@ class _PhotoTile extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    PhotoPreview(
-                      key: ValueKey('$id/${model.previewEpoch}'),
-                      model: model,
-                      id: id,
-                    ),
+                    PhotoPreview(model: model, capture: capture),
                     if (captureIsFavorite(capture))
                       Positioned(
                         right: 8,

@@ -158,7 +158,9 @@ class SyntheticWorkspace {
       });
     }
     if (path == '/management/captures') {
-      if (failRefresh) return json({}, 503);
+      if (failRefresh) {
+        return json({'errorCode': 'DEPENDENCY_UNAVAILABLE'}, 503);
+      }
       return json({
         'items': state.keys.map(capture).toList(),
         'nextCursor': null,

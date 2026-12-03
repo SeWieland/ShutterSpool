@@ -32,6 +32,7 @@ class InboxModel extends ChangeNotifier {
   String? openId;
   String filter = 'all';
   int previewEpoch = 0;
+  int previewRevision = 0;
 
   static const _reauthorization = Duration(seconds: 55);
   static const _pollInterval = Duration(seconds: 40);
@@ -40,7 +41,7 @@ class InboxModel extends ChangeNotifier {
   final _unfinishedTags = <String, String>{};
   final _pending = <String, _PendingChange>{};
   final _previewStates = <String, String>{};
-  final _previewLoads = <String, Future<Uint8List?>>{};
+  final _previewLoads = <String, Future<PreviewData>>{};
   var _byId = <String, Json>{};
   int _authorizationGeneration = 0;
   bool _exportAuthorized = false;
@@ -112,8 +113,7 @@ class InboxModel extends ChangeNotifier {
           );
         } catch (error) {
           if (!identical(_mutation, run)) return;
-          if (error is ApiFailure &&
-              (error.status == 401 || error.status == 403)) {
+          if (error is ApiFailure && error.accessUnavailable) {
             _clearPrivate();
             _accessProblem = error.toString();
             _notify();
@@ -276,7 +276,25 @@ class InboxModel extends ChangeNotifier {
     _again = false;
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh() => _refreshInbox(retryScopeChange: true);
+
+  Future<Json> _readAccess(String id, Future<void> abort) =>
+      api.json('GET', '/management/access', workspace: id, abortTrigger: abort);
+
+  static Object _mediaScope(Json access) {
+    final role = access['role'];
+    final policy = role == 'Viewer' ? access['viewerPolicy'] : null;
+    return (
+      access['membershipId'],
+      access['revision'],
+      role,
+      access['capabilities']?['canCurate'],
+      policy?['includeUnreleased'],
+      policy?['revision'],
+    );
+  }
+
+  Future<void> _refreshInbox({required bool retryScopeChange}) async {
     final id = workspaceId;
     if (!active || id == null || _disposed) return;
     if (_refresh != null || _mutation != null) {
@@ -294,6 +312,8 @@ class InboxModel extends ChangeNotifier {
     final previousDetailRead = _detailRead;
     _notify();
     try {
+      final previousAccess = access ?? await _readAccess(id, run.future);
+      if (!identical(_refresh, run)) return;
       final refreshed = <Json>[];
       String? next;
       for (var page = 0; page < _pages; page++) {
@@ -331,13 +351,21 @@ class InboxModel extends ChangeNotifier {
           fresh[captureId] = row;
         }
       }
-      final newAccess = await api.json(
-        'GET',
-        '/management/access',
-        workspace: id,
-        abortTrigger: run.future,
-      );
+      final newAccess = await _readAccess(id, run.future);
       if (!identical(_refresh, run)) return;
+      // Page and detail responses can predate a membership or visibility change.
+      if (_mediaScope(previousAccess) != _mediaScope(newAccess)) {
+        final reopen = openId;
+        _clearPrivate();
+        openId = reopen;
+        if (retryScopeChange) {
+          await _refreshInbox(retryScopeChange: false);
+        } else {
+          _accessProblem = 'Workspace access changed. Refresh to continue.';
+          _notify();
+        }
+        return;
+      }
       final previouslyExportAuthorized = _exportAuthorized;
       access = newAccess;
       _exportAuthorized = canExport;
@@ -389,7 +417,8 @@ class InboxModel extends ChangeNotifier {
         if (!fresh.containsKey(id) || !canCurate) _forgetEdits(id);
       }
       _reconcile(fresh);
-      _invalidatePreviews();
+      _resetPreviewRequests();
+      previewRevision++;
       _expiry?.cancel();
       _expiry = validity;
       _renewal = null;
@@ -429,7 +458,7 @@ class InboxModel extends ChangeNotifier {
     final problem = error is ApiFailure
         ? error.toString()
         : 'Connection unavailable. Pull to refresh.';
-    if (error is ApiFailure && (error.status == 401 || error.status == 403)) {
+    if (error is ApiFailure && error.accessUnavailable) {
       _accessProblem = problem;
       _clearPrivate();
       _notify();
@@ -470,7 +499,7 @@ class InboxModel extends ChangeNotifier {
         abortTrigger: abort,
       );
     } on ApiFailure catch (error) {
-      if (error.status != 403 && error.status != 404) rethrow;
+      if (error.status != 404) rethrow;
       return null;
     }
   }
@@ -544,7 +573,7 @@ class InboxModel extends ChangeNotifier {
       _notify();
     } catch (error) {
       if (!identical(_detailRead, run)) return;
-      if (error is ApiFailure && error.status == 401) {
+      if (error is ApiFailure && error.accessUnavailable) {
         _clearPrivate();
         _accessProblem = error.toString();
       } else {
@@ -575,33 +604,36 @@ class InboxModel extends ChangeNotifier {
   }
 
   void _invalidatePreviews() {
+    _resetPreviewRequests();
+    previewEpoch++;
+  }
+
+  void _resetPreviewRequests() {
     _previewScope.complete();
     _previewScope = Completer<void>();
     previews.clear();
     _previewStates.clear();
     _previewLoads.clear();
-    previewEpoch++;
   }
 
-  String? previewState(String id, {bool detail = false}) =>
-      _previewStates['$id/$detail'];
-
-  Future<Uint8List?> preview(String id, {bool detail = false}) async {
+  Future<PreviewData> preview(String id, {bool detail = false}) async {
     final visible = detail ? (this.detail?['id'] == id) : _byId.containsKey(id);
     if (!active || access == null || workspaceId == null || !visible) {
-      return null;
+      return (state: 'discarded', bytes: null);
     }
     final key = '$id/$detail';
     if (previews.remove(key) case final cached?) {
       previews[key] = cached;
-      return cached;
+      return (state: 'ready', bytes: cached);
     }
     final scope = _previewScope;
     final detailRead = _detailRead;
     final existing = _previewLoads[key];
     if (existing != null) return existing;
     final previous = _previewStates[key];
-    if (previous != null && previous != 'ready') return null;
+    if (previous != null && previous != 'ready') {
+      return (state: previous, bytes: null);
+    }
     final load = _loadPreview(id, workspaceId!, key, detail, scope, detailRead);
     _previewLoads[key] = load;
     try {
@@ -611,7 +643,7 @@ class InboxModel extends ChangeNotifier {
     }
   }
 
-  Future<Uint8List?> _loadPreview(
+  Future<PreviewData> _loadPreview(
     String id,
     String workspace,
     String key,
@@ -621,14 +653,16 @@ class InboxModel extends ChangeNotifier {
   ) async {
     bool current() =>
         identical(_previewScope, scope) &&
-        (!detail || openId == id && identical(_detailRead, detailRead));
+        (detail
+            ? openId == id && identical(_detailRead, detailRead)
+            : _byId.containsKey(id));
     final abort = detail && detailRead != null
         ? Future.any([scope.future, detailRead.future])
         : scope.future;
     while (_previewRequests >= 4 && current()) {
       await Future.any([_previewSlot.future, abort]);
     }
-    if (!current()) return null;
+    if (!current()) return (state: 'discarded', bytes: null);
 
     _previewRequests++;
     try {
@@ -638,10 +672,13 @@ class InboxModel extends ChangeNotifier {
         detail: detail,
         abortTrigger: abort,
       );
-      if (!current()) return null;
-      _rememberPreviewState(key, preview.state);
+      if (!current()) return (state: 'discarded', bytes: null);
       final bytes = preview.bytes;
-      if (bytes == null || bytes.length > _previewBudget) return null;
+      if (bytes == null || bytes.length > _previewBudget) {
+        final state = bytes == null ? preview.state : 'unavailable';
+        _rememberPreviewState(key, state);
+        return (state: state, bytes: null);
+      }
       while (previews.isNotEmpty &&
           (previews.length >= 60 ||
               previews.values.fold<int>(
@@ -652,10 +689,24 @@ class InboxModel extends ChangeNotifier {
         previews.remove(previews.keys.first);
       }
       previews[key] = bytes;
-      return bytes;
-    } catch (_) {
-      if (current()) _rememberPreviewState(key, 'unavailable');
-      return null;
+      _rememberPreviewState(key, 'ready');
+      return preview;
+    } catch (error) {
+      if (!current()) return (state: 'discarded', bytes: null);
+      if (error is ApiFailure && error.accessUnavailable) {
+        _clearPrivate();
+        _accessProblem = error.toString();
+        _notify();
+        return (state: 'discarded', bytes: null);
+      }
+      final retryable =
+          error is! ApiFailure ||
+          error.status == 0 ||
+          error.status == 429 ||
+          error.status >= 500;
+      final state = retryable ? 'retryable' : 'unavailable';
+      _rememberPreviewState(key, state);
+      return (state: state, bytes: null);
     } finally {
       _previewRequests--;
       _previewSlot.complete();
