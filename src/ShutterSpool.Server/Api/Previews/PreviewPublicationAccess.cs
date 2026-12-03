@@ -6,9 +6,12 @@ using ShutterSpool.Server.Security;
 
 namespace ShutterSpool.Server.Api.Previews;
 
-internal sealed class PreviewPublicationAccess(IVisiblePrimaryJpegResolver sources, WorkspaceAccessContext access,
+internal sealed class PreviewPublicationAccess(IVisiblePrimaryJpegResolver sources, WorkspaceAccessContext access, IWorkspaceMediaScope media,
     IAuthorizationService authorization, TimeProvider clock)
 {
+    public async Task<bool> CanReadUnboundCaptureAsync(Guid captureId, CancellationToken token) =>
+        !access.IsViewer || await media.CanReadCaptureAsync(captureId, token);
+
     public Task<PreviewSource?> ResolvePrimaryJpegAsync(Guid captureId, bool includeTrash, CancellationToken token) =>
         sources.ResolvePrimaryJpegAsync(captureId, access, includeTrash, token);
 

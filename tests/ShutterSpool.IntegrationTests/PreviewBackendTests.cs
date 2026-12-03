@@ -309,16 +309,18 @@ public sealed class PreviewBackendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task JPEG_metadata_segments_are_skipped_and_the_full_original_is_uploaded(bool nonseekable)
+    public async Task Preview_upload_sends_the_full_JPEG_and_releases_the_committed_stream_once(bool nonseekable)
     {
         byte[] header = JpegHeader(1, 1);
         byte[] jpeg = [.. header[..2], 0xff, 0xe1, 0, 6, 1, 2, 3, 4, .. header[2..]];
         byte[] webp = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
-        var handler = new CountingHandler(body: webp);
+        var original = new CountingOriginal(jpeg, nonseekable);
+        var handler = new CountingHandler(body: webp,
+            beforeUpload: () => Assert.Equal(nonseekable ? 1 : 0, original.Disposals),
+            afterUpload: () => Assert.Equal(1, original.Disposals));
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://imaginary.test/") };
         var settings = new PreviewSettings();
         using var gate = new PreviewGenerationGate(settings);
-        ICommittedOriginalReader original = nonseekable ? new NonSeekableOriginal(jpeg) : new MemoryOriginal(jpeg);
         var generator = new ImaginaryPreviewGenerator(original, client, settings, gate);
 
         byte[] output = await generator.GenerateAsync(new PreviewSource(Guid.NewGuid(), "spool/test", jpeg.Length),
@@ -327,6 +329,7 @@ public sealed class PreviewBackendTests
         Assert.Equal(webp, output);
         Assert.Equal(jpeg, handler.UploadedContent);
         Assert.Equal(1, handler.Requests);
+        Assert.Equal(1, original.Disposals);
     }
 
     [Fact]
@@ -539,8 +542,21 @@ public sealed class PreviewBackendTests
         public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
     }
 
+    private sealed class CountingOriginal(byte[] bytes, bool nonseekable) : MemoryStream(bytes), ICommittedOriginalReader
+    {
+        public int Disposals { get; private set; }
+        public override bool CanSeek => !nonseekable && base.CanSeek;
+        public Task<Stream> OpenReadAsync(string spoolKey, CancellationToken cancellationToken) => Task.FromResult<Stream>(this);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Disposals++;
+            base.Dispose(disposing);
+        }
+    }
+
     private sealed class CountingHandler(System.Net.HttpStatusCode status = System.Net.HttpStatusCode.OK, byte[]? body = null,
-        Action? afterUpload = null) : HttpMessageHandler
+        Action? afterUpload = null, Action? beforeUpload = null) : HttpMessageHandler
     {
         public int Requests { get; private set; }
         public string? Path { get; private set; }
@@ -549,6 +565,7 @@ public sealed class PreviewBackendTests
         {
             Requests++;
             Path = request.RequestUri!.PathAndQuery;
+            beforeUpload?.Invoke();
             UploadedContent = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
             afterUpload?.Invoke();
             return new HttpResponseMessage(status) { Content = new ByteArrayContent(body ?? []) };

@@ -10,6 +10,11 @@ namespace ShutterSpool.Server.Api.Previews;
 internal static class FocusPreviewEndpoint
 {
     internal const string PolicyName = "focus-preview";
+    private const string SourceWidth = "X-Source-Width";
+    private const string SourceHeight = "X-Source-Height";
+    private const string CropLeft = "X-Crop-Left";
+    private const string CropTop = "X-Crop-Top";
+    private static readonly string[] GeometryHeaders = [SourceWidth, SourceHeight, CropLeft, CropTop];
 
     internal static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet("/media/previews/{id}/focus", GetAsync)
@@ -23,15 +28,16 @@ internal static class FocusPreviewEndpoint
                 var response = (OpenApiResponse)operation.Responses!["200"];
                 ((OpenApiMediaType)response.Content!["image/png"]).Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
                 response.Headers = new Dictionary<string, IOpenApiHeader>();
-                foreach (string name in new[] { "X-Source-Width", "X-Source-Height", "X-Crop-Left", "X-Crop-Top" })
+                foreach (string name in GeometryHeaders)
                     response.Headers[name] = new OpenApiHeader { Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.Integer } };
                 return Task.CompletedTask;
             });
 
     private static async Task<IResult> GetAsync(string id, Guid sourceAssetId, [Range(0, 10000)] int x, [Range(0, 10000)] int y,
-        PreviewPublicationAccess publication, IFocusCropGenerator generator, HttpContext http, CancellationToken token)
+        PreviewPublicationAccess publication, IFocusCropGenerator generator, HttpContext http)
     {
         http.Response.Headers.XContentTypeOptions = "nosniff";
+        CancellationToken token = http.RequestAborted;
         if (!Guid.TryParse(id, out Guid captureId)) return Missing();
         if (x is < 0 or > 10000 || y is < 0 or > 10000)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["coordinates"] = ["Provide x and y from 0 to 10000."] });
@@ -43,10 +49,10 @@ internal static class FocusPreviewEndpoint
             var denied = await publication.RevalidateAsync(http, captureId, source, includeTrash: false, token);
             if (denied is not null) return denied;
             var headers = http.Response.Headers;
-            headers["X-Source-Width"] = crop.Source.Width.ToString(CultureInfo.InvariantCulture);
-            headers["X-Source-Height"] = crop.Source.Height.ToString(CultureInfo.InvariantCulture);
-            headers["X-Crop-Left"] = crop.Left.ToString(CultureInfo.InvariantCulture);
-            headers["X-Crop-Top"] = crop.Top.ToString(CultureInfo.InvariantCulture);
+            headers[SourceWidth] = crop.Source.Width.ToString(CultureInfo.InvariantCulture);
+            headers[SourceHeight] = crop.Source.Height.ToString(CultureInfo.InvariantCulture);
+            headers[CropLeft] = crop.Left.ToString(CultureInfo.InvariantCulture);
+            headers[CropTop] = crop.Top.ToString(CultureInfo.InvariantCulture);
             return Results.Bytes(crop.Png, "image/png");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
