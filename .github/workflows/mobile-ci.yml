@@ -6,11 +6,13 @@ on:
     paths:
       - src/ShutterSpool.Mobile/**
       - .github/workflows/mobile-ci.yml
+      - .github/actions/setup-flutter/**
       - .gitattributes
   pull_request:
     paths:
       - src/ShutterSpool.Mobile/**
       - .github/workflows/mobile-ci.yml
+      - .github/actions/setup-flutter/**
       - .gitattributes
   workflow_dispatch:
 
@@ -35,16 +37,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
-          sparse-checkout: src/ShutterSpool.Mobile
+          sparse-checkout: |
+            src/ShutterSpool.Mobile
+            .github/actions/setup-flutter
           persist-credentials: false
       - name: Set up Flutter
-        run: |
-          archive="$RUNNER_TEMP/flutter.tar.xz"
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$archive" \
-            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
-          printf '%s  %s\n' '4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678' "$archive" | sha256sum --check
-          tar -xJf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/setup-flutter
       - name: Restore locked Flutter dependencies
         run: flutter pub get --enforce-lockfile
       - name: Analyze Flutter

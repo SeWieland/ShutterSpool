@@ -4,6 +4,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystore = providers.environmentVariable("SHUTTERSPOOL_ANDROID_KEYSTORE").orNull
+val releaseStorePassword = providers.environmentVariable("SHUTTERSPOOL_ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("SHUTTERSPOOL_ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("SHUTTERSPOOL_ANDROID_KEY_PASSWORD").orNull
+val releaseSigningConfigured = listOf(releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    .none { it.isNullOrBlank() }
+
 android {
     namespace = "com.shutterspool.mobile"
     compileSdk = flutter.compileSdkVersion
@@ -28,6 +35,30 @@ android {
         versionName = flutter.versionName
     }
 
+    if (releaseSigningConfigured) {
+        val releaseSigning = signingConfigs.create("release") {
+            storeFile = releaseKeystore?.let { file(it) }
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+        buildTypes.named("release") {
+            signingConfig = releaseSigning
+        }
+    }
+}
+
+val requireReleaseSigning = tasks.register("requireReleaseSigning") {
+    doLast {
+        check(releaseSigningConfigured) {
+            "Set SHUTTERSPOOL_ANDROID_KEYSTORE, SHUTTERSPOOL_ANDROID_KEYSTORE_PASSWORD, " +
+                "SHUTTERSPOOL_ANDROID_KEY_ALIAS and SHUTTERSPOOL_ANDROID_KEY_PASSWORD to package a release."
+        }
+    }
+}
+
+tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }.configureEach {
+    dependsOn(requireReleaseSigning)
 }
 
 kotlin {

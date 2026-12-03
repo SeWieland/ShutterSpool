@@ -6,6 +6,8 @@ Applicable license and security requirements, and truthful compatibility claims,
 See [package installation](../deploy/README.md) and [maintenance](../deploy/operations/README.md) for operational requirements.
 
 Pushing an eligible release tag authorizes publication of its matching container and complete GitHub Release.
+After the GitHub Release is public, the same workflow submits its Android bundle to Google Play internal testing using the configured `play-internal` environment.
+See the [mobile release guide](../src/ShutterSpool.Mobile/README.md#publish-to-google-play-from-github) for setup and how to retry a failed Play job.
 
 ## One version identifies the release
 
@@ -48,7 +50,7 @@ The Compose ZIP carries the deployment assets and their notices.
 SFTPGo attribution is generated at build time from the image selected in `deploy/images/compose.yaml`. The generator reads the Linux amd64 image metadata, then produces the app metadata and packaged notices with matching source and terms links. The package builder uses Node.js to run the same generator and checks every camera-edge profile against the resulting image digest. Builds need Docker Hub access; the running app makes no registry request for attribution.
 Image updates require no manual version/source-link edits. Missing metadata or mismatched images fail the build; upstream LICENSE/NOTICE changes remain part of dependency review, without a separate hash-approval mechanism. Independently replacing an operator's SFTPGo image requires rebuilding matching attribution.
 
-GitHub's generated notes provide the initial release inventory. The tag authorizes the complete release; there is no separate manual publication gate. Experimental versions receive normal CI and basic package checks. Stable releases require qualification for their documented product and compatibility promises before tagging.
+GitHub's generated notes provide the initial release inventory. The tag authorizes automatic publication of the GitHub Release. Experimental versions receive normal CI and basic package checks. Stable releases require qualification for their documented product and compatibility promises before tagging.
 
 The workflow verifies anonymous image-manifest retrieval and complete release assets before publishing the release. GitHub and GHCR do not publish atomically: a failure may leave a public image or draft release. Available package files remain in a seven-day Actions artifact. Use standard GitHub facilities to inspect recovery; never rebuild over an existing version or replace different content. If recovery inputs are missing or their identity differs, stop for manual inspection. No custom resume system is provided.
 

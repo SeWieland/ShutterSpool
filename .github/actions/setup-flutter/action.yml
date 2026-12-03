@@ -1,0 +1,13 @@
+name: Set up Flutter
+description: Install the pinned Flutter SDK on a Linux runner.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        archive="$RUNNER_TEMP/flutter.tar.xz"
+        curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$archive" \
+          https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
+        printf '%s  %s\n' '4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678' "$archive" | sha256sum --check
+        tar -xJf "$archive" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
