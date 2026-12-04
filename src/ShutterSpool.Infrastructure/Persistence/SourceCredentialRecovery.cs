@@ -74,6 +74,9 @@ internal sealed partial class EfSourceConfigurationStore
         if (request.NewRoute is { } handle)
         {
             if (control is null) throw new InvalidOperationException("A prepared ingress claim requires sealed control reconciliation.");
+            if (!await database.Set<RecoveryAccessIntent>().AnyAsync(i => i.Id == operationId && i.Applied == null && !i.Confirmed
+                && database.Set<WorkspaceRecoveryStateEntity>().Any(s => s.Id == 1 && s.AccessRevision == i.ExpectedRevision), token))
+                throw new InvalidOperationException("The prepared credential outcome is ambiguous.");
             // Only a new handle from this exact aborted change can be released under the whole-instance lease.
             await control.IngressRoutes.Where(x => x.Handle == handle && x.WorkspaceId == workspace!.Required.Id && x.SourceId == request.Change.Id)
                 .ExecuteDeleteAsync(token);

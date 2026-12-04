@@ -148,7 +148,7 @@ public sealed partial class ConfigurationApiTests
         var request = await PrepareCheckpointCaptureAsync(fixture, token);
         var services = fixture.Services;
         await BindCheckpointOwnerAsync(services, token);
-        var connection = new NpgsqlConnectionStringBuilder(services.GetRequiredService<ShutterSpoolDbContext>().Database.GetConnectionString())
+        var connection = new NpgsqlConnectionStringBuilder(services.GetRequiredService<IConfiguration>().GetConnectionString("Workspaces:studio0:Runtime"))
             { MaxPoolSize = 1, Timeout = 1 };
         await using var pool = NpgsqlDataSource.Create(connection.ConnectionString);
         await using var db = new ShutterSpoolDbContext(new DbContextOptionsBuilder<ShutterSpoolDbContext>().UseNpgsql(pool).Options);

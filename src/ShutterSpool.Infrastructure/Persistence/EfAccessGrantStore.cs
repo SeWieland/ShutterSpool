@@ -8,7 +8,7 @@ namespace ShutterSpool.Infrastructure.Persistence;
 internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database, RecoveryCheckpoint? recovery = null) : IAccessGrantStore
 {
     private readonly WorkspaceAccessCheckpoint checkpoint = new(database, recovery);
-    private sealed record AuthorizedAccessRequest(string Request, Guid? ActorId, long? ActorRevision);
+    private sealed record AccessIntentPayload(string Request, Guid? ActorId, long? ActorRevision);
     private const string Applied = "applied";
     private const string Conflict = "conflict";
     private const string Denied = "denied";
@@ -66,13 +66,13 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
         WorkspaceViewerPolicyEntity policy = await database.Set<WorkspaceViewerPolicyEntity>().SingleAsync(cancellationToken);
         string beforeState = JsonSerializer.Serialize(new { Actor = actor is null ? null : Membership(actor),
             Target = target is null ? null : Membership(target), Policy = ViewerPolicy(policy) });
-        string authorized = AuthorizedRequest(request, actor);
+        string accessIntentPayload = SerializeAccessIntent(request, actor);
         AccessChangeResult result = await ApplyChangeAsync(change, actor, target, policy, cancellationToken);
         Guid[] invalidatedOffers = result.Status == Applied && change.Kind != AccessChangeKind.ViewerPolicy
             ? await InvalidateRemovedMemberInvitationsAsync(target!, cancellationToken) : [];
         RecordChange(change, request, result, target, policy, beforeState, invalidatedOffers);
         if (result.Status == Applied)
-            await checkpoint.CommitAsync(change.OperationId, "membership", authorized, cancellationToken);
+            await checkpoint.CommitAsync(change.OperationId, "membership", accessIntentPayload, cancellationToken);
         else
         {
             await database.SaveChangesAsync(cancellationToken);
@@ -158,8 +158,8 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
 
     private Task<int> LockAsync(CancellationToken token) => database.Database.ExecuteSqlRawAsync(
         "SELECT pg_advisory_xact_lock(hashtextextended('shutterspool-workspace-access', 0))", token);
-    private static string AuthorizedRequest(string request, AuthorizationGrant? actor) =>
-        JsonSerializer.Serialize(new AuthorizedAccessRequest(request, actor?.Id, actor?.Revision));
+    private static string SerializeAccessIntent(string request, AuthorizationGrant? actor) =>
+        JsonSerializer.Serialize(new AccessIntentPayload(request, actor?.Id, actor?.Revision));
 
     private static WorkspaceMembership Membership(AuthorizationGrant grant) =>
         new(grant.Id, grant.Issuer, grant.Subject, grant.Role, grant.Revision, grant.IsActive, grant.DisplayName);

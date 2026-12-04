@@ -104,7 +104,7 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
                     if (await DatabaseNowAsync(ct) >= offer.ExpiresAt)
                         throw new InvalidOperationException("The invitation expired while confirming access. Reconcile the pending operation.");
                 } : null;
-            await checkpoint.CommitAsync(change.OperationId, "invitation-" + kind, AuthorizedRequest(request, actor), cancellationToken, verifyExpiry);
+            await checkpoint.CommitAsync(change.OperationId, "invitation-" + kind, SerializeAccessIntent(request, actor), cancellationToken, verifyExpiry);
         }
         else
         {
@@ -117,7 +117,7 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
 
     internal async Task<bool> ResumeAccessAsync(Guid operationId, string kind, string request, CancellationToken token)
     {
-        var authorized = JsonSerializer.Deserialize<AuthorizedAccessRequest>(request)!;
+        var authorized = JsonSerializer.Deserialize<AccessIntentPayload>(request)!;
         if (authorized.ActorId is Guid actor && !await database.AuthorizationGrants.AsNoTracking()
             .AnyAsync(item => item.Id == actor && item.Revision == authorized.ActorRevision, token))
             return false;

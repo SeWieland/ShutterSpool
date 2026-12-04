@@ -1,7 +1,6 @@
 using ShutterSpool.Infrastructure.Composition;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Npgsql;
 using ShutterSpool.Application.Workspaces;
 
 namespace ShutterSpool.Infrastructure.Workspaces;
