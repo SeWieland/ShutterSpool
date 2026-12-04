@@ -179,7 +179,7 @@ if (!builder.ExecutionContext.IsPublishMode)
     var control = builder.AddDotnetProject("workspace-control-init", ServerProject, options => options.ExcludeLaunchProfile = true)
         .WithArgs("--workspace-control-init").WaitForCompletion(databases).WaitForCompletion(keycloakReconciler);
     var workspace = builder.AddDotnetProject("workspace-provision", ServerProject, options => options.ExcludeLaunchProfile = true)
-        .WithArgs("--workspace-provision", "studio").WaitForCompletion(control);
+        .WithArgs("--workspace-provision", "studio", "--upgrade-existing").WaitForCompletion(control);
     ConfigureWorkspace(control, maintenance: true);
     ConfigureWorkspace(workspace, maintenance: true);
     ConfigureWorkspace(server, maintenance: false);

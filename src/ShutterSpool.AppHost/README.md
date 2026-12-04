@@ -75,7 +75,8 @@ AppHost creates its storage directory at `.data/workspaces-dev/studio` and suppl
 Ordinary development directories exercise application accounting but do not establish native filesystem quota enforcement.
 
 A PostgreSQL setup job creates separate `shutterspool_control` and `shutterspool_studio` databases with restricted runtime roles.
-One-off Server resources initialize the control schema and provision `studio` before the normal Server starts.
+One-off Server resources apply control schema migrations and provision `studio` before the normal Server starts. Provisioning applies the latest schema to a fresh `studio` and applies pending migrations to an existing, validated `studio`.
+If startup fails, inspect the Aspire dashboard logs for `workspace-control-init` (control schema) or `workspace-provision` (Studio provisioning and upgrade). See [Upgrade databases](../../deploy/operations/README.md#upgrade-databases) for schema recovery guidance.
 Generated `Parameters:control-runtime-password`, `Parameters:studio-runtime-password` and `Parameters:workspace-migration-password` persist in AppHost User Secrets; retain them with the PostgreSQL volume.
 Normal Server receives only runtime credentials.
 
@@ -83,11 +84,10 @@ The development endpoints are stable: PostgreSQL uses port 54329 and Keycloak us
 Override them before initial setup with `ShutterSpool:Development:DatabasePort` and `IdentityPort` if occupied.
 `ShutterSpool:Development:RootPath` selects a different storage parent; AppHost resolves it to an absolute path and creates the `studio` directory without changing existing contents.
 Standard .NET environment configuration supplies the dynamic path and initial Owner values; preserve the same parameters and PostgreSQL volume for an existing development workspace.
-An earlier generated `.data/workspaces-dev/appsettings.json` is no longer read and can be left in place; this pre-alpha change does not migrate workspace data.
+You can leave the generated `.data/workspaces-dev/appsettings.json` from the legacy single-workspace setup in place. AppHost uses the current workspace definitions.
 For additional workspaces, use the same [configuration and operator commands](../../deploy/operations/README.md#workspace-provisioning), with development connection values supplied outside Git.
 
-Fresh workspace databases and roots are separate from older development state.
-Keep previous databases, spool, encryption/signing keys and Keycloak state intact; startup neither converts nor deletes them.
+Fresh workspace databases and roots are separate from legacy single-workspace state. Keep those previous databases, spool, encryption/signing keys and Keycloak state intact.
 See the [recovery boundary](../../deploy/operations/README.md#supported-recovery-boundary) before copying or restoring accepted media.
 
 ## Camera ingress

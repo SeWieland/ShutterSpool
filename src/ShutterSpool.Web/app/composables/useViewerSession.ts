@@ -9,6 +9,7 @@ export interface ViewerSessionOptions {
     onOpen: () => void;
     onClose: (updateUrl: boolean, wasActive: boolean) => void;
     onNavigate: (direction: -1 | 1) => void;
+    onInspectionKey?: (event: KeyboardEvent) => boolean;
     onCurationKey: (event: KeyboardEvent) => boolean;
 }
 
@@ -119,6 +120,7 @@ export function useViewerSession(options: ViewerSessionOptions) {
             }
             return;
         }
+        if (options.onInspectionKey?.(event)) return;
         if (event.key === 'Escape') {
             close();
             return;

@@ -47,7 +47,7 @@ The [workspace guide](../../docs/workspaces.md) explains the fixed roles and acc
 Gallery has a separate recoverable Trash view; its **Storage settings** action opens Storage directly.
 The [retention guide](../../docs/retention.md) explains Favorites, recovery windows and paused work after Restore.
 The [Collection guide](../../docs/collections.md) covers incoming defaults, independent photo filters, management and single/bulk moves within these workspaces.
-The [Gallery guide](../../docs/gallery.md) explains file choices, download recovery and fullscreen slideshow playback.
+The [Gallery guide](../../docs/gallery.md) explains file choices, download recovery and fullscreen slideshow playback. It also covers [focus inspection in Gallery and Curation](../../docs/gallery.md#check-focus-in-the-browser).
 
 Keep photographs and curation controls prominent; disclose operational evidence when it helps someone act.
 [PRODUCT.md](../../PRODUCT.md) explains the intended experience, [DESIGN.md](../../DESIGN.md) the established visual system.
@@ -81,6 +81,9 @@ Storage settings stay mounted across Workspace/Storage changes during a Settings
 Delivery evidence reads begin when its disclosure opens.
 Read owners cancel obsolete transports and reject replies from an older request, editor, photograph or authentication generation.
 Cancellation of a read does not establish the outcome of a command.
+
+Fullscreen binds the overview and on-demand focus crop to the same current primary JPEG through the [authorized preview endpoints](../ShutterSpool.Server/README.md#private-capture-previews).
+Curation can request a sharper overview as the displayed scale increases, up to the **Photo preview size** setting.
 
 ### Browser preferences
 

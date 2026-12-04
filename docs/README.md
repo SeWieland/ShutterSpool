@@ -6,7 +6,7 @@ Choose the guide for the task you are doing. These pages describe the implemente
 
 - [Camera setup and compatibility](camera-compatibility.md): connect a camera, send a first photograph and understand tested hardware limits.
 - [Collections](collections.md): prepare an event, choose incoming defaults, move photographs and use Collection names in delivery folders.
-- [Gallery](gallery.md): download photographs or play a browser slideshow. In the Android development build, inspect focus, mark Favorites, save or share JPEGs, and [browse saved photos offline](gallery.md#browse-saved-photos-offline-on-android).
+- [Gallery](gallery.md): [check focus in the browser](gallery.md#check-focus-in-the-browser), download photographs or play a slideshow. In the Android development build, inspect focus, mark Favorites, save or share JPEGs, and [browse saved photos offline](gallery.md#browse-saved-photos-offline-on-android).
 - [Retention and recovery](retention.md): understand lifetimes, Favorites and Trash before removing photographs.
 - [Workspaces and access](workspaces.md): join an invited workspace, understand roles and manage Viewer permissions and device unlock for offline browsing.
 

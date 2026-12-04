@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -208,6 +210,61 @@ public sealed partial class WorkspaceTenancyPostgresTests
         Assert.Equal(marker, WorkspaceRuntime.ValidateRoot(published));
         AuthorizationGrant confirmedOwner = await database.AuthorizationGrants.AsNoTracking().SingleAsync(token);
         Assert.Equal((owner.Id, "studio0"), (confirmedOwner.Id, confirmedOwner.Subject));
+    }
+
+    [Fact]
+    public async Task Provisioning_with_upgrade_applies_pending_migration_after_validating_existing_workspace()
+    {
+        await using var fixture = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await WorkspaceOperator.RunAsync(["--workspace-control-init"], fixture.Configuration, token);
+        string name = WorkspaceFixture.WorkspaceName(0);
+        string[] automaticProvision = ["--workspace-provision", name, "--upgrade-existing"];
+        await WorkspaceOperator.RunAsync(automaticProvision, fixture.Configuration, token);
+        WorkspaceDefinition workspace = Assert.Single(await fixture.RegistryAsync());
+        var marker = WorkspaceRuntime.ValidateRoot(workspace);
+        await using var database = fixture.MigrationDatabase(0);
+        string[] migrations = [.. database.Database.GetMigrations()];
+        await database.GetService<IMigrator>().MigrateAsync(migrations[^2], token);
+        await database.Database.ExecuteSqlAsync($"""
+            UPDATE workspace_viewer_policy SET "IncludeUnreleased" = true, "AllowViewerJpegDownloadsAndSharing" = true, "Revision" = 7
+            """, token);
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() => fixture.ProvisionWorkspaceAsync(0));
+
+        string ownerKey = $"ShutterSpool:Workspaces:Definitions:{name}:OwnerSubject";
+        fixture.Configuration[ownerKey] = "different-owner";
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
+            WorkspaceOperator.RunAsync(automaticProvision, fixture.Configuration, token));
+        fixture.Configuration[ownerKey] = name;
+
+        await database.Database.ExecuteSqlAsync($"""UPDATE workspace_identity SET "OperationId" = {Guid.NewGuid()}""", token);
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
+            WorkspaceOperator.RunAsync(automaticProvision, fixture.Configuration, token));
+        Assert.Equal(migrations[..^1], await database.Database.GetAppliedMigrationsAsync(token));
+        await database.Database.ExecuteSqlAsync($"""UPDATE workspace_identity SET "OperationId" = {marker.ProvisionOperation}""", token);
+
+        await WorkspaceOperator.RunAsync(automaticProvision, fixture.Configuration, token);
+        await WorkspaceOperator.RunAsync(automaticProvision, fixture.Configuration, token);
+        Assert.Equal(migrations, await database.Database.GetAppliedMigrationsAsync(token));
+        Assert.Equal(workspace, Assert.Single(await fixture.RegistryAsync()));
+        Assert.Equal(marker, WorkspaceRuntime.ValidateRoot(workspace));
+        Assert.Equal(name, (await database.AuthorizationGrants.AsNoTracking().SingleAsync(token)).Subject);
+        Assert.Equal(new WorkspaceViewerPolicy(true, 7, true, false), await new EfAccessGrantStore(database).GetViewerPolicyAsync(token));
+    }
+
+    [Fact]
+    public async Task Provisioning_with_upgrade_refuses_a_registered_workspace_with_an_empty_database()
+    {
+        await using var fixture = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await fixture.ProvisionAsync();
+        await using var database = fixture.MigrationDatabase(0);
+        await database.Database.ExecuteSqlRawAsync("DROP SCHEMA public CASCADE; CREATE SCHEMA public", token);
+
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
+            WorkspaceOperator.RunAsync(["--workspace-provision", WorkspaceFixture.WorkspaceName(0), "--upgrade-existing"], fixture.Configuration, token));
+        Assert.Empty(await database.Database.GetAppliedMigrationsAsync(token));
+        Assert.Single(await fixture.RegistryAsync());
     }
 
     [Fact]

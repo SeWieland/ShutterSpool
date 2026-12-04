@@ -66,7 +66,7 @@ Photographs dominate; controls retain familiar accessible behavior beneath tailo
 
 The aperture background has fixed blades and a slowly rotating outer rim between main views.
 It never delays input, remains static with reduced motion, and disappears in fullscreen inspection.
-Fullscreen fits the uncropped photograph against black and provides keyboard/touch access to controls.
+Fullscreen opens with the uncropped photograph fitted against black and provides keyboard and touch access to controls.
 Use warm, plain language with concrete recovery actions; preserve deletion, security and compatibility consequences when shortening copy.
 
 ## Product Principles

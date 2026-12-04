@@ -8,11 +8,16 @@ export function usePhotoViewer(frameElement: Ref<HTMLElement | undefined>, enabl
     let distance = 0;
 
     function frameDimensions() {
-        const viewport = { width: frameElement.value?.clientWidth ?? 1, height: frameElement.value?.clientHeight ?? 1 };
-        const image = frameElement.value?.querySelector('img');
+        const viewport = { width: frameElement.value?.clientWidth || 1, height: frameElement.value?.clientHeight || 1 };
+        const image = frameElement.value?.querySelector<HTMLImageElement>('.zoom-surface .preview img:not([hidden])');
         const ratio = image?.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : viewport.width / viewport.height;
         const width = Math.min(viewport.width, viewport.height * ratio);
         return { viewport, photo: { width, height: width / ratio } };
+    }
+    function framedPoint() {
+        const { photo } = frameDimensions();
+        const coordinate = (translation: number, size: number) => 5000 - 10000 * translation / (size * zoom.value);
+        return { x: coordinate(offset.x, photo.width), y: coordinate(offset.y, photo.height) };
     }
     function boundOffset() {
         const { viewport, photo } = frameDimensions();
@@ -65,5 +70,5 @@ export function usePhotoViewer(frameElement: Ref<HTMLElement | undefined>, enabl
         pointers.delete(event.pointerId);
         distance = 0;
     }
-    return { zoom, offset, setZoom, boundOffset, reset, wheel, pointerDown, pointerMove, pointerUp };
+    return { zoom, offset, setZoom, boundOffset, framedPoint, frameDimensions, reset, wheel, pointerDown, pointerMove, pointerUp };
 }

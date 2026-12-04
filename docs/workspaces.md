@@ -69,7 +69,7 @@ The switch gives all Viewers access to Default, HQ and Original JPEG for photogr
 Original JPEG can include embedded camera or location metadata. Other original files remain restricted to Owners and Administrators.
 Viewers use these choices from [Android photograph detail](gallery.md#save-or-share-a-jpeg-on-android).
 Turning the switch off stops new export requests and retries. An admitted transfer may finish, and copies already saved or shared cannot be recalled.
-Viewers can still browse visible photographs and [check focus in the Android development build](gallery.md#check-focus-at-11).
+Viewers can still browse visible photographs and check focus [in the browser](gallery.md#check-focus-in-the-browser) or [in the Android development build](gallery.md#check-focus-at-11).
 
 ## Require device unlock for offline browsing
 

@@ -8,12 +8,14 @@ const props = defineProps<{
     profile: "thumbnail" | "detail";
     name: string;
     sourceId?: string | null;
+    bindSource?: boolean;
     maximumDimension?: number;
 }>();
-const emit = defineEmits<{ display: [state: DisplayState] }>();
+const emit = defineEmits<{ display: [state: DisplayState]; withdrawn: [] }>();
 const element = ref<HTMLElement>();
 const displayedUrl = shallowRef("");
 const candidateUrl = shallowRef("");
+const displayedDimension = shallowRef<number>();
 const arrivalUrl = shallowRef("");
 const urls = computed(() => [displayedUrl.value, candidateUrl.value].filter(Boolean));
 const state = shallowRef<DisplayState>("pending");
@@ -35,23 +37,31 @@ function clear(nextState: DisplayState = "pending") {
     cancel();
     if (displayedUrl.value) URL.revokeObjectURL(displayedUrl.value);
     displayedUrl.value = "";
+    displayedDimension.value = undefined;
     arrivalUrl.value = "";
     etag = undefined;
     state.value = nextState;
 }
-async function applyDerivative({ response, blob }: Awaited<ReturnType<typeof derivative>>, signal: AbortSignal) {
+function unavailablePreview(response: Response, recheck?: boolean) {
+    const temporary = !recheck && (response.status >= 500 || response.status === 429);
+    if (temporary && displayedUrl.value && props.sourceId) return;
+    clear("unavailable");
+    if (props.bindSource && (recheck || response.status === 404)) emit('withdrawn');
+}
+function applyPreviewResponse({ response, blob, recheck }: Awaited<ReturnType<typeof derivative>>, signal: AbortSignal, dimension?: number) {
     if (response.status === 304) return;
     const previewState = response.headers.get("X-Preview-State")?.toLowerCase();
     if (response.ok && previewState && previewState !== "ready") {
+        const deferred = previewState === "pending" || previewState === "unavailable";
+        if (props.bindSource && displayedUrl.value && deferred) return;
         clear(previewState === "pending" ? "pending" : "unavailable");
         return;
     }
-    if (!response.ok || !blob) {
-        if (response.status >= 500 && displayedUrl.value && props.sourceId) return;
-        clear("unavailable");
-        return;
-    }
-    const nextTag = response.headers.get("ETag") ?? undefined;
+    if (response.ok && blob)
+        return publishPreview(blob, response.headers.get("ETag") ?? undefined, signal, dimension);
+    unavailablePreview(response, recheck);
+}
+async function publishPreview(blob: Blob, nextTag: string | undefined, signal: AbortSignal, dimension?: number) {
     if (etag && nextTag === etag) return;
     const url = candidateUrl.value = URL.createObjectURL(blob);
     await nextTick();
@@ -63,6 +73,7 @@ async function applyDerivative({ response, blob }: Awaited<ReturnType<typeof der
     const previousUrl = displayedUrl.value;
     arrivalUrl.value = previousUrl ? "" : url;
     displayedUrl.value = url;
+    displayedDimension.value = dimension;
     candidateUrl.value = "";
     etag = nextTag;
     state.value = "ready";
@@ -75,8 +86,10 @@ async function load(force = false) {
         state.value = "unavailable";
         return;
     }
+    if (props.bindSource && !props.sourceId) return;
     cancel();
     const request = controller = new AbortController();
+    const dimension = props.maximumDimension;
     if (!displayedUrl.value) state.value = "pending";
     try {
         const result = await derivative(
@@ -84,10 +97,11 @@ async function load(force = false) {
             props.profile,
             request.signal,
             etag,
-            props.maximumDimension,
+            dimension,
+            props.bindSource ? props.sourceId : undefined,
         );
         request.signal.throwIfAborted();
-        await applyDerivative(result, request.signal);
+        await applyPreviewResponse(result, request.signal, dimension);
     } catch {
         if (request.signal.aborted) return;
         if (displayedUrl.value && props.sourceId) discardCandidate();
@@ -143,6 +157,7 @@ onUnmounted(() => {
             :key="url"
             :src="url"
             :hidden="url === candidateUrl"
+            :data-preview-dimension="bindSource && url === displayedUrl ? displayedDimension : undefined"
             :alt="url === displayedUrl ? name : ''"
             :class="{ 'preview-arrival': url === arrivalUrl }"
         />

@@ -10,6 +10,7 @@ import { allRefreshScopes, previewUpdateListeners, useReconciliation, type Previ
 import { useGalleryGrid } from '../composables/useGalleryGrid';
 import { provideWorkspaceClock } from '../composables/useWorkspaceClock';
 import { usePhotoViewer } from '../composables/usePhotoViewer';
+import { focusDirections, useFocusInspection } from '../composables/useFocusInspection';
 import { useViewerSession } from '../composables/useViewerSession';
 import { useCurationVisit } from '../composables/useCurationVisit';
 import { useCaptureCurationActions } from '../composables/useCaptureCurationActions';
@@ -112,8 +113,21 @@ const playback = new GallerySlideshow(slideshow, {
 function slideshowDisplayed(state: DisplayState) {
     slideshowPreview.value = state;
     playback.preview(state);
+    const recovery = activeOverviewRecovery.value;
+    if (recovery?.phase === 'retrying') {
+        if (state === 'ready') {
+            overviewRecovery.value = undefined;
+            if (slideshow.retry && slideshow.failure === 'preview') {
+                slideshow.retry = false;
+                slideshow.message = 'Choose Play to continue.';
+            }
+        }
+        if (state === 'unavailable') overviewRecovery.value = { ...recovery, phase: 'manual' };
+    }
+    if (state === 'ready') scheduleOverviewUpgrade();
 }
 async function toggleSlideshow() {
+    if (focusActive.value || activeOverviewRecovery.value) return;
     if (slideshow.playing) { playback.pause(); return; }
     if (!slideshowReady.value || !live.online.value) return;
     slideshowQuery ??= structuredClone(query());
@@ -151,6 +165,83 @@ function invalidateSlide(id: string) {
 const fullElement = ref<HTMLElement>();
 const photoViewer = usePhotoViewer(fullElement, computed(() => view.value === 'Curation'));
 const { zoom, offset, setZoom, boundOffset, reset: resetZoom, wheel, pointerDown, pointerMove, pointerUp } = photoViewer;
+const live = useReconciliation(refreshData);
+const focusSurface = ref<HTMLElement>();
+const inspectFocusButton = ref<HTMLButtonElement>();
+const focusRetryButton = ref<HTMLButtonElement>();
+const overviewRecovery = shallowRef<{
+    id: string;
+    source: string;
+    phase: 'checking' | 'retrying' | 'manual';
+    afterDetailRequest: number;
+}>();
+const activeOverviewRecovery = computed(() => overviewRecovery.value?.id === activeId.value ? overviewRecovery.value : undefined);
+const fullscreenSource = computed(() => {
+    const recovery = activeOverviewRecovery.value;
+    if (recovery && recovery.phase !== 'retrying') return null;
+    return capture.value ? previewSourceId(capture.value) ?? null : undefined;
+});
+const focusInspection = useFocusInspection({
+    captureId: activeId,
+    source: fullscreenSource,
+    open: full,
+    online: live.online,
+    surface: focusSurface,
+    restoreFocus: () => {
+        chrome.keyboard();
+        const button = inspectFocusButton.value;
+        (button?.disabled ? fullElement.value : button)?.focus({ preventScroll: true });
+    },
+    recheck: recheckFullscreenOverview,
+});
+const { active: focusActive, displayed: focusDisplayed, candidate: focusCandidate, frames: focusFrames, status: focusStatus } = focusInspection;
+const focusFeedback = computed(() => {
+    if (!focusActive.value || focusStatus.value === 'ready') return '';
+    if (focusStatus.value === 'loading') return 'Loading focus detail…';
+    return focusDisplayed.value ? 'Could not load the next focus area.' : 'Focus detail unavailable.';
+});
+const viewerViewport = shallowRef({ width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 });
+function measureViewer() {
+    viewerViewport.value = { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 };
+}
+watch(live.connected, connected => { if (!connected) focusInspection.close(); }, { flush: 'sync' });
+function toggleFocusInspection() {
+    if (focusActive.value) { focusInspection.close(); return; }
+    if (!fullscreenSource.value || activeOverviewRecovery.value || !live.online.value) return;
+    if (view.value === 'Gallery') playback.pause();
+    focusInspection.start(photoViewer.framedPoint());
+}
+function recheckFullscreenOverview(id = activeId.value) {
+    const source = previewSourceId(capture.value);
+    if (!source || id !== activeId.value) return;
+    const phase = activeOverviewRecovery.value?.phase === 'retrying' ? 'manual' : 'checking';
+    overviewRecovery.value = { id, source, phase, afterDetailRequest: detailSequence.value };
+    live.invalidate('capture', new Set([id]));
+}
+function retryFullscreenOverview() {
+    fullElement.value?.focus({ preventScroll: true });
+    recheckFullscreenOverview();
+}
+function retryFocusInspection() {
+    if (document.activeElement === focusRetryButton.value)
+        inspectFocusButton.value?.focus({ preventScroll: true });
+    void focusInspection.load(focusDisplayed.value ? undefined : photoViewer.framedPoint());
+}
+function focusKey(event: KeyboardEvent) {
+    if (!focusActive.value) return false;
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        focusInspection.close();
+        return true;
+    }
+    if (!focusDisplayed.value && view.value === 'Curation' && zoomOrPan(event)) return true;
+    const direction = focusDirections.find(value => value.key === event.key);
+    if (direction) {
+        event.preventDefault();
+        focusInspection.step(direction.x, direction.y);
+    }
+    return true;
+}
 const galleryInspectionId = ref('');
 const galleryInspectionOpen = ref(false);
 const galleryDownloads = ref<{ id: string; name: string; detail?: CaptureDetailResponse }[]>();
@@ -172,7 +263,20 @@ const curationVisit = useCurationVisit(capture, activeId);
 const editSessions = curationVisit.sessions;
 const tagDrafts = curationVisit.tagDrafts;
 const edit = curationVisit.activeSession;
-const viewerRecovery = computed(() => viewerFavoriteFeedback.value || slideshow.retry || !!slideshow.message || view.value === 'Curation' && !!edit.value && !['Saved', 'Saving'].includes(edit.value.status));
+const viewerProblemEdit = computed(() => {
+    const current = edit.value;
+    if (!focusActive.value && view.value === 'Curation' && current && !['Saved', 'Saving'].includes(current.status)) return current;
+});
+const viewerEditValues = computed(() => {
+    const current = viewerProblemEdit.value;
+    if (!current) return '';
+    const { server, intent } = current;
+    return `Server ${server.rating} / ${server.label ?? 'None'} / ${server.tags?.join(' · ') || 'No tags'}; your edits ${intent.rating} / ${intent.label ?? 'None'} / ${intent.tags.join(' · ') || 'No tags'}`;
+});
+const viewerRecovery = computed(() => viewerFavoriteFeedback.value || slideshow.retry || !!slideshow.message
+    || activeOverviewRecovery.value?.phase === 'manual'
+    || focusActive.value && focusStatus.value !== 'ready'
+    || view.value === 'Curation' && !!edit.value && !['Saved', 'Saving'].includes(edit.value.status));
 watch(viewerRecovery, pinned => chrome.pin(pinned), { flush: 'sync' });
 const viewerSession = useViewerSession({
     active: full,
@@ -187,6 +291,7 @@ const viewerSession = useViewerSession({
     },
     onClose: (updateUrl, wasActive) => {
         viewerFavoriteFeedback.value = false;
+        overviewRecovery.value = undefined;
         endSlideshow();
         if (!wasActive) return;
         detailController?.abort();
@@ -194,6 +299,7 @@ const viewerSession = useViewerSession({
         if (updateUrl && session.value) void replaceViewerRoute();
     },
     onNavigate: direction => navigate(direction),
+    onInspectionKey: focusKey,
     onCurationKey: curationKey,
 });
 const enterFull = viewerSession.enter;
@@ -255,6 +361,30 @@ const {
     hydrating: hydratingPreferences,
 } = useWorkspacePreferences(session, preferenceStorage);
 const workspacePreferences = preferences.workspace;
+const fullscreenOverview = shallowRef(workspacePreferences.detailMaximumDimension);
+let overviewUpgrade: ReturnType<typeof setTimeout> | undefined;
+function overviewDimension(width: number, height: number, magnification = 1) {
+    const pixels = Math.max(width, height) * magnification * viewerViewport.value.dpr;
+    return Math.min(workspacePreferences.detailMaximumDimension, Math.max(64, Math.ceil(pixels / 128) * 128));
+}
+watch([full, activeId, view, () => workspacePreferences.detailMaximumDimension], () => {
+    clearTimeout(overviewUpgrade);
+    const { width, height } = viewerViewport.value;
+    fullscreenOverview.value = view.value === 'Curation'
+        ? overviewDimension(width, height)
+        : workspacePreferences.detailMaximumDimension;
+}, { flush: 'sync' });
+function scheduleOverviewUpgrade() {
+    if (!full.value || view.value !== 'Curation') return;
+    clearTimeout(overviewUpgrade);
+    overviewUpgrade = setTimeout(() => {
+        const image = fullElement.value?.querySelector<HTMLImageElement>('.zoom-surface .preview img:not([hidden])');
+        if (!image || Math.max(image.naturalWidth, image.naturalHeight) < Number(image.dataset.previewDimension)) return;
+        const { photo } = photoViewer.frameDimensions();
+        fullscreenOverview.value = Math.max(fullscreenOverview.value, overviewDimension(photo.width, photo.height, zoom.value));
+    }, 160);
+}
+watch([zoom, viewerViewport], scheduleOverviewUpgrade);
 const appearances = preferences.appearances;
 const appearance = computed(() => appearances[view.value === 'Curation' ? 'Curation' : 'Gallery']);
 const galleryGrid = useGalleryGrid(
@@ -312,6 +442,7 @@ onMounted(() => {
     if (sentinel.value)
         observer.observe(sentinel.value);
     window.addEventListener('resize', measureGrid);
+    window.addEventListener('resize', measureViewer);
     motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
     motionChanged();
     visibilityChanged();
@@ -711,7 +842,6 @@ async function refreshData(ids?: Set<string>, previews?: PreviewInvalidation, sc
             activeRefreshScopes = undefined;
     }
 }
-const live = useReconciliation(refreshData);
 const curationActions = useCaptureCurationActions({
     selection, rows, sessions: editSessions,
     online: computed(() => live.online.value && mayCurate.value), view,
@@ -803,7 +933,14 @@ async function openCapture(id: string, viewer = false, pane?: 'A' | 'B', focusOn
         void enterFull();
     try {
         const value = await api.management.captures.byId(id).get({ options: [cancellable(controller.signal)] });
-        if (isCurrent()) showCaptureDetail(id, value);
+        if (isCurrent()) {
+            showCaptureDetail(id, value);
+            const recovery = overviewRecovery.value;
+            if (value?.id?.toLowerCase() === id.toLowerCase() && recovery?.id === id && request > recovery.afterDetailRequest) {
+                if (previewSourceId(value) !== recovery.source) overviewRecovery.value = undefined;
+                else if (recovery.phase === 'checking') overviewRecovery.value = { ...recovery, phase: 'retrying' };
+            }
+        }
     }
     catch (failure) {
         if (!isCurrent()) return;
@@ -815,8 +952,12 @@ async function openCapture(id: string, viewer = false, pane?: 'A' | 'B', focusOn
                 ? 'This Capture is no longer available in this workspace. Open Trash or ask an administrator for current recovery/removal evidence.'
                 : 'This photograph is not available to you in this workspace. Choose a visible photograph.';
         }
-        else
+        else {
             detailError.value = 'Unable to open this Capture. Refresh to try again.';
+            const recovery = activeOverviewRecovery.value;
+            if (recovery?.phase === 'checking' && request > recovery.afterDetailRequest)
+                overviewRecovery.value = { ...recovery, phase: 'manual' };
+        }
     } finally {
         parentSignal?.removeEventListener('abort', cancelFromParent);
     }
@@ -993,6 +1134,8 @@ onUnmounted(() => {
     for (const value of editSessions.values()) value.stop();
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('resize', measureGrid);
+    window.removeEventListener('resize', measureViewer);
+    clearTimeout(overviewUpgrade);
     document.removeEventListener('visibilitychange', visibilityChanged);
     motionQuery?.removeEventListener('change', motionChanged);
     clearTimeout(tagSearch);
@@ -1872,10 +2015,15 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
             @focusout="chrome.focus(false)"
         >
             <p id="viewer-keys" class="sr-only">
-                Left and Right browse. In Curation, 0 clears the rating, 1–5 rate, R rejects, plus and minus zoom, Home fits, and arrows pan while zoomed. Escape closes.
+                {{ focusActive
+                    ? (focusDisplayed ? 'Arrow keys move the focus area.' : 'Use the direction buttons to move the focus area.') + ' Escape returns to the overview.'
+                    : 'Left and Right browse. In Curation, 0 clears the rating, 1–5 rate, R rejects, plus and minus zoom, Home fits, and arrows pan while zoomed. Escape closes.' }}
             </p>
+            <output class="sr-only">{{ focusFeedback }}</output>
+            <output class="sr-only">{{ viewerProblemEdit?.status }} {{ viewerEditValues }}</output>
             <div
                 class="zoom-surface"
+                :aria-hidden="!!focusDisplayed"
                 @wheel="wheel"
                 @pointerdown="pointerDown"
                 @pointermove="pointerMove"
@@ -1886,12 +2034,25 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 <AuthorizedPreview v-if="activeId"
                     :key="activeId" :capture-id="activeId"
                     profile="detail"
-                    :source-id="previewSourceId(capture)"
+                    :source-id="fullscreenSource"
+                    bind-source
                     :name="capture?.displayName ?? 'Capture'"
-                    :maximum-dimension="workspacePreferences.detailMaximumDimension"
+                    :maximum-dimension="fullscreenOverview"
                     @display="slideshowDisplayed"
+                    @withdrawn="recheckFullscreenOverview()"
                     :style="{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }"
                 />
+            </div>
+            <div v-if="focusActive" ref="focusSurface" class="focus-surface" :class="{ 'has-focus-detail': focusDisplayed }"
+                @pointerdown="focusInspection.pointerDown"
+                @pointermove="focusInspection.pointerMove"
+                @pointerup="focusInspection.pointerEnd"
+                @pointercancel="focusInspection.pointerEnd"
+                @lostpointercapture="focusInspection.pointerEnd">
+                <img v-for="frame in focusFrames" :key="frame.url"
+                    :src="frame.url" :hidden="frame === focusCandidate" :alt="frame === focusDisplayed ? 'Focus detail at 1:1' : ''"
+                    :style="focusInspection.frameStyle(frame, viewerViewport)"
+                    draggable="false" />
             </div>
             <div class="viewer-chrome" :inert="!viewerChrome.visible" :aria-hidden="!viewerChrome.visible">
                 <button class="viewer-close" aria-label="Close viewer" @click="closeFull()">
@@ -1903,28 +2064,49 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 <button class="viewer-next" aria-label="Next photograph" @click="navigate(1)">
                     <UIcon name="i-lucide-chevron-right" />
                 </button>
-                <div v-if="view === 'Curation' && edit && edit.status !== 'Saved' && edit.status !== 'Saving'" class="viewer-save-state" role="status">
-                    {{ edit.status }}
-                    <template v-if="edit.status !== 'Saved' && edit.status !== 'Saving'">
-                        <span>
-                            Server {{ edit.server.rating }} / {{ edit.server.label ?? 'None' }} /
-                            {{ edit.server.tags?.join(' · ') || 'No tags' }};
-                            your edits {{ edit.intent.rating }} / {{ edit.intent.label ?? 'None' }} /
-                            {{ edit.intent.tags.join(' · ') || 'No tags' }}
-                        </span>
-                        <button :disabled="!live.online.value" @click="edit.check">Check outcome</button>
-                        <button @click="edit.useServer">Use server values</button>
-                        <button :disabled="!live.online.value || !!edit.server.releasedAt" @click="edit.reapply">Reapply my edits</button>
+                <fieldset class="viewer-tools">
+                    <legend class="sr-only">Photograph scale</legend>
+                    <template v-if="view === 'Curation' && !focusDisplayed">
+                        <button aria-label="Zoom out" title="Zoom out (−)" :disabled="zoom <= 1" @click="setZoom(zoom / 1.25)"><UIcon name="i-lucide-zoom-out" /></button>
+                        <button aria-label="Zoom in" title="Zoom in (+)" :disabled="zoom >= 6" @click="setZoom(zoom * 1.25)"><UIcon name="i-lucide-zoom-in" /></button>
                     </template>
+                    <button ref="inspectFocusButton" class="viewer-inspect-focus"
+                        :disabled="!focusActive && (!fullscreenSource || !!activeOverviewRecovery)"
+                        :aria-disabled="!focusActive && !live.online.value || undefined"
+                        @click="toggleFocusInspection">
+                        {{ focusActive ? 'Back to overview' : 'Inspect at 1:1' }}
+                    </button>
+                </fieldset>
+                <button v-if="activeOverviewRecovery?.phase === 'manual'" class="viewer-overview-retry"
+                    :disabled="!live.online.value" @click="retryFullscreenOverview">Retry overview</button>
+                <div v-if="focusActive" class="viewer-focus-controls">
+                    <fieldset class="slideshow-transport">
+                        <legend class="sr-only">Move focus area</legend>
+                        <button v-for="direction in focusDirections" :key="direction.name" :aria-label="`Move focus ${direction.name}`"
+                            :title="`Move focus ${direction.name}`" @click="focusInspection.step(direction.x, direction.y)">
+                            <UIcon :name="`i-lucide-arrow-${direction.name}`" />
+                        </button>
+                    </fieldset>
+                    <div v-if="focusFeedback" class="viewer-focus-status">
+                        <span aria-hidden="true">{{ focusFeedback }}</span>
+                        <button v-if="focusStatus === 'unavailable'" ref="focusRetryButton" @click="retryFocusInspection">Retry focus detail</button>
+                    </div>
                 </div>
-                <div v-if="view === 'Gallery'" class="viewer-favorite"><FavoriteControl v-if="mayCurate" compact :capture-id="activeId" :evidence="capture?.retention" :disabled="!live.online.value" @feedback="viewerFavoriteFeedback = $event" @refresh="refresh(new Set([$event]))" /></div>
-                <div v-if="view === 'Gallery'" class="viewer-playback">
+                <div v-if="viewerProblemEdit" class="viewer-save-state">
+                    <span aria-hidden="true">{{ viewerProblemEdit.status }}</span>
+                    <span aria-hidden="true">{{ viewerEditValues }}</span>
+                    <button :disabled="!live.online.value" @click="viewerProblemEdit.check">Check outcome</button>
+                    <button @click="viewerProblemEdit.useServer">Use server values</button>
+                    <button :disabled="!live.online.value || !!viewerProblemEdit.server.releasedAt" @click="viewerProblemEdit.reapply">Reapply my edits</button>
+                </div>
+                <div v-if="!focusActive && view === 'Gallery'" class="viewer-favorite"><FavoriteControl v-if="mayCurate" compact :capture-id="activeId" :evidence="capture?.retention" :disabled="!live.online.value" @feedback="viewerFavoriteFeedback = $event" @refresh="refresh(new Set([$event]))" /></div>
+                <div v-if="!focusActive && view === 'Gallery'" class="viewer-playback">
                     <div v-if="slideshow.message || slideshow.photographsOnly" class="slideshow-message" role="status">
                         <span>{{ slideshow.message || 'Slideshow shows photographs only.' }}</span>
-                        <button v-if="slideshow.retry" :disabled="!live.online.value" @click="retrySlideshow">Retry</button>
+                        <button v-if="slideshow.retry && !activeOverviewRecovery" :disabled="!live.online.value" @click="retrySlideshow">Retry</button>
                     </div>
                     <div class="slideshow-transport" role="group" aria-label="Slideshow controls">
-                        <button class="slideshow-play" :disabled="!slideshow.playing && (!slideshowReady || !live.online.value)" :aria-label="slideshow.playing ? 'Pause slideshow' : 'Play slideshow'" :aria-pressed="slideshow.playing" @click="toggleSlideshow">
+                        <button class="slideshow-play" :disabled="!!activeOverviewRecovery || !slideshow.playing && (!slideshowReady || !live.online.value)" :aria-label="slideshow.playing ? 'Pause slideshow' : 'Play slideshow'" :aria-pressed="slideshow.playing" @click="toggleSlideshow">
                             <UIcon :name="slideshow.playing ? 'i-lucide-pause' : 'i-lucide-play'" />
                             <span>{{ slideshow.playing ? 'Pause' : 'Play' }}</span>
                         </button>
@@ -1934,7 +2116,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                     </div>
                     <span v-if="slideshow.playing && (slideshow.loading || slideshowPreview !== 'ready')" class="slideshow-waiting">{{ slideshow.loading ? 'Finding the next photograph…' : 'Waiting for the preview…' }}</span>
                 </div>
-                <div v-if="view === 'Curation'" class="viewer-curation">
+                <div v-if="!focusActive && view === 'Curation'" class="viewer-curation">
                     <div class="viewer-rating-group" role="group" aria-label="Rating">
                     <button aria-label="Rejected" title="Rejected (R)" aria-keyshortcuts="R" :aria-pressed="edit?.intent.rating === -1" :disabled="!canCurate" @click="edit?.change({ rating: -1 })">
                         <UIcon name="i-lucide-star-off" />

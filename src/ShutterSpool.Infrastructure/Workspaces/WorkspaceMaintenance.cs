@@ -32,12 +32,14 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
         using var writers = new WorkspaceWriterLease();
         WorkspaceDefinition[] ready = await ListReadyAsync(token);
         foreach (WorkspaceDefinition workspace in ready) writers.Acquire(workspace);
-        if (args is ["--workspace-provision", var name]) await ProvisionAsync(control, name, token);
+        if (args is ["--workspace-provision", var name]) await ProvisionAsync(control, name, upgradeExisting: false, token);
+        else if (args is ["--workspace-provision", var developmentName, "--upgrade-existing"])
+            await ProvisionAsync(control, developmentName, upgradeExisting: true, token);
         else if (args is ["--workspace-upgrade"]) await UpgradeAsync(ready, token);
         else if (args is ["--workspace-allocation", var selected, var expectedText, var nextText]
             && long.TryParse(expectedText, out long expected) && long.TryParse(nextText, out long next) && next >= 10)
             await ChangeAllocationAsync(control, selected, expected, next, token);
-        else throw new ArgumentException("Use --workspace-control-init, --workspace-provision <name>, --workspace-upgrade or --workspace-allocation <name> <expected bytes> <new bytes>.");
+        else throw new ArgumentException("Use --workspace-control-init, --workspace-provision <name> [--upgrade-existing], --workspace-upgrade or --workspace-allocation <name> <expected bytes> <new bytes>.");
     }
 
     private async Task<WorkspaceDefinition[]> ListReadyAsync(CancellationToken token)
@@ -59,7 +61,7 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
         await control.Database.ExecuteSqlRawAsync(privileges, token);
     }
 
-    private async Task ProvisionAsync(WorkspaceControlDbContext control, string name, CancellationToken token)
+    private async Task ProvisionAsync(WorkspaceControlDbContext control, string name, bool upgradeExisting, CancellationToken token)
     {
         name = WorkspaceManifest.CanonicalName(configuration, name);
         WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, name);
@@ -67,6 +69,7 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
         WorkspaceRecord record = await ClaimWorkspaceAsync(control, name, manifest, migration, token);
         if (record.Ready)
         {
+            if (upgradeExisting) await UpgradeWorkspaceAsync(record.Definition, manifest, token);
             await ValidateProvisionedTargetsAsync(record.Definition, manifest.ConnectionString, token);
             return;
         }
@@ -169,15 +172,18 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
     private async Task UpgradeAsync(WorkspaceDefinition[] ready, CancellationToken token)
     {
         foreach (WorkspaceDefinition workspace in ready)
-        {
-            WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, workspace.Name);
-            await using var database = CreateDatabase(manifest.MigrationConnection);
-            string[] applied = [.. await database.Database.GetAppliedMigrationsAsync(token)];
-            if (!applied.SequenceEqual(database.Database.GetMigrations().Take(applied.Length), StringComparer.Ordinal))
-                throw new WorkspaceOperator.RefusedException("A tenant schema has an unsupported migration history.");
-            await database.Database.MigrateAsync(token);
-            await GrantRuntimeAsync(database, manifest.ConnectionString, token);
-        }
+            await UpgradeWorkspaceAsync(workspace, WorkspaceManifest.Read(configuration, workspace.Name), token);
+    }
+
+    private static async Task UpgradeWorkspaceAsync(WorkspaceDefinition workspace, WorkspaceManifest manifest, CancellationToken token)
+    {
+        await using var database = CreateDatabase(manifest.MigrationConnection);
+        string[] applied = [.. await database.Database.GetAppliedMigrationsAsync(token)];
+        if (applied.Length == 0 || !applied.SequenceEqual(database.Database.GetMigrations().Take(applied.Length), StringComparer.Ordinal))
+            throw new WorkspaceOperator.RefusedException("A provisioned tenant database has an unsupported migration history.");
+        await WorkspaceRuntime.ValidateTenantIdentityAsync(database, workspace, token);
+        await database.Database.MigrateAsync(token);
+        await GrantRuntimeAsync(database, manifest.ConnectionString, token);
     }
 
     private static Task GrantRuntimeAsync(ShutterSpoolDbContext database, string connection, CancellationToken token)

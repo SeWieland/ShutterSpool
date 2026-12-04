@@ -45,9 +45,14 @@ internal static class FocusPreviewEndpoint
         {
             var source = await publication.ResolvePrimaryJpegAsync(captureId, includeTrash: false, token);
             if (source is null || source.AssetId != sourceAssetId) return Missing();
-            var crop = await generator.GenerateFocusAsync(source, x, y, token);
+            FocusCrop? crop;
+            try { crop = await generator.GenerateFocusAsync(source, x, y, token); }
+            catch (FileNotFoundException) { return Missing(); }
+            catch (DirectoryNotFoundException) { return Missing(); }
+            catch (Exception) when (!token.IsCancellationRequested) { crop = null; }
             var denied = await publication.RevalidateAsync(http, captureId, source, includeTrash: false, token);
             if (denied is not null) return denied;
+            if (crop is null) return Unavailable();
             var headers = http.Response.Headers;
             headers[SourceWidth] = crop.Source.Width.ToString(CultureInfo.InvariantCulture);
             headers[SourceHeight] = crop.Source.Height.ToString(CultureInfo.InvariantCulture);
@@ -55,10 +60,7 @@ internal static class FocusPreviewEndpoint
             headers[CropTop] = crop.Top.ToString(CultureInfo.InvariantCulture);
             return Results.Bytes(crop.Png, "image/png");
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (FileNotFoundException) { return Missing(); }
-        catch (DirectoryNotFoundException) { return Missing(); }
-        catch (Exception) { return Unavailable(); }
+        catch (Exception) when (!token.IsCancellationRequested) { return AccessUnverified(); }
     }
 
 }
