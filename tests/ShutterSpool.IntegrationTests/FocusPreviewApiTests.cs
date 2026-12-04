@@ -37,14 +37,17 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.GetAsync($"/media/previews/{captures[1]}/focus?sourceAssetId={primary}&x=0&y=0", token)).StatusCode);
         Assert.Equal(0, image.Requests);
         HttpStatusCode? concurrentStatus = null;
+        string? concurrentCode = null;
         image.AfterUpload = async () =>
         {
             image.AfterUpload = null;
             using var busy = await fixture.Client.GetAsync(crop, token);
             concurrentStatus = busy.StatusCode;
+            concurrentCode = (await busy.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("errorCode").GetString();
         };
         using var ready = await fixture.Client.GetAsync(crop, token);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, concurrentStatus);
+        Assert.Equal("DEPENDENCY_UNAVAILABLE", concurrentCode);
         Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
         Assert.Equal("image/png", ready.Content.Headers.ContentType?.MediaType);
         Assert.True(ready.Headers.CacheControl!.NoStore && ready.Headers.CacheControl.Private);
@@ -58,7 +61,10 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.GetAsync($"/media/captures/{captures[0]}/downloads/original-jpeg", token)).StatusCode);
 
         image.Status = HttpStatusCode.ServiceUnavailable;
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await fixture.Client.GetAsync(crop, token)).StatusCode);
+        using var rendererUnavailable = await fixture.Client.GetAsync(crop, token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, rendererUnavailable.StatusCode);
+        Assert.Equal("DEPENDENCY_UNAVAILABLE",
+            (await rendererUnavailable.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("errorCode").GetString());
         image.Status = HttpStatusCode.OK;
         var membership = database.CaptureAssets.Where(item => item.AssetId == primary);
         image.AfterUpload = async () =>
@@ -84,6 +90,7 @@ public sealed partial class ConfigurationApiTests
             member.IsActive = false;
             await database.SaveChangesAsync(token);
         };
+        image.Status = HttpStatusCode.ServiceUnavailable;
         using var revoked = await fixture.Client.GetAsync(crop, token);
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         Assert.False(revoked.Headers.Contains("X-Source-Width"));

@@ -1,14 +1,38 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Security;
 using ShutterSpool.Domain.Security;
 using ShutterSpool.Infrastructure.Persistence;
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace ShutterSpool.IntegrationTests;
 
 public sealed partial class ConfigurationApiTests
 {
+    [Fact]
+    public async Task Bound_previews_report_unverified_visibility_for_both_overview_and_crop()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using var fixture = await ConfigurationApiFixture.CreateAsync(configureServices: services =>
+            services.AddSingleton<IVisiblePrimaryJpegResolver>(new UnavailableVisibleJpegResolver()));
+        Guid capture = Guid.NewGuid();
+        Guid source = Guid.NewGuid();
+        foreach (string route in new[] {
+            $"/media/previews/{capture}/detail?sourceAssetId={source}&maximumDimension=2048",
+            $"/media/previews/{capture}/focus?sourceAssetId={source}&x=5000&y=5000"
+        })
+        {
+            using var response = await fixture.Client.GetAsync(route, token);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            Assert.Equal("preview-access-unverified", problem.GetProperty("errorCode").GetString());
+        }
+    }
+
     [Fact]
     public async Task Unbound_detail_preserves_retained_trash_previews_and_rechecks_viewer_access_before_304()
     {
@@ -146,6 +170,15 @@ public sealed partial class ConfigurationApiTests
     {
         public bool Advanced { get; set; }
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddHours(Advanced ? 1 : 0);
+    }
+
+    private sealed class UnavailableVisibleJpegResolver : IVisiblePrimaryJpegResolver
+    {
+        public Task<PreviewSource?> ResolvePrimaryJpegAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash,
+            CancellationToken cancellationToken) => throw new IOException("Synthetic visibility failure.");
+
+        public Task<Dictionary<Guid, Guid>> GetActivePrimaryJpegIdsAsync(Guid[] captureIds, WorkspaceAccessContext access,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class ControlledDetailPreview : IPreviewCache, IPreviewGenerator

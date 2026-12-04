@@ -26,7 +26,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-async function preview(knownSource = true) {
+async function preview(knownSource = true, bindSource = false) {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue();
     let objectId = 0;
@@ -54,7 +54,7 @@ async function preview(knownSource = true) {
     });
     const listeners = new Set<(update: PreviewUpdate) => void>();
     const wrapper = mount(AuthorizedPreview, {
-        props: { captureId: 'capture', profile: 'detail', name: 'Synthetic Capture', sourceId: knownSource ? 'jpeg' : undefined, maximumDimension: 512 },
+        props: { captureId: 'capture', profile: 'detail', name: 'Synthetic Capture', sourceId: knownSource ? 'jpeg' : undefined, bindSource, maximumDimension: 512 },
         global: { provide: { [previewUpdateListeners as symbol]: listeners } },
     });
     cleanup = () => wrapper.unmount();
@@ -118,6 +118,20 @@ test('a failed revalidation and its subsequent 304 keep the visible image and re
     assert.equal(view.image().attributes('alt'), 'Synthetic Capture');
     assert.equal(view.url(), cachedUrl);
     assert.deepEqual(view.display(), ['ready']);
+});
+
+test.each(['pending', 'unavailable'])('bound revalidation keeps the same overview when its rendition is %s', async state => {
+    const view = await preview(true, true);
+    view.requests[0]!.resolve(ready('published'));
+    await flushPromises();
+    const url = view.url();
+    view.update();
+    view.requests[1]!.resolve(new Response('<svg/>', { headers: { 'X-Preview-State': state } }));
+    await flushPromises();
+    assert.ok(url);
+    assert.equal(view.url(), url);
+    assert.deepEqual(view.display(), ['ready']);
+    assert.deepEqual(view.revoke.mock.calls, []);
 });
 
 test.each(['network', 'server', 'decode'] as const)('a %s failure drops the previous preview when its source is unknown', async failure => {

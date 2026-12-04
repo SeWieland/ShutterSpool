@@ -60,6 +60,80 @@ test.each([401, 403])('preview denial %s withdraws access when only the headers 
     }
 });
 
+test('focus and fullscreen overview request the same primary JPEG with Viewer authorization', async () => {
+    const { workspace, scope, transport } = await client();
+    assert.equal(scope.bindInitialWorkspace([{ id: workspaceId, name: 'Synthetic studio' }], false), true);
+    const requests: Array<{ url: URL; init: RequestInit }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        const parsed = new URL(url, location.origin);
+        if (parsed.pathname === '/management/access') return access('Viewer');
+        requests.push({ url: parsed, init });
+        if (parsed.pathname.endsWith('/focus')) return new Response('synthetic crop', { headers: { 'Content-Type': 'image/png' } });
+        return new Response('synthetic overview', { headers: { 'Content-Type': 'image/webp' } });
+    }));
+    await workspace.refreshWorkspaceAccess();
+    const signal = new AbortController().signal;
+    await transport.derivative('photo', 'detail', signal, undefined, 960, member);
+    const crop = await transport.focusCrop('photo', member, { x: 0, y: 6700 }, signal);
+    assert.equal(await crop.blob?.text(), 'synthetic crop');
+    assert.deepEqual(requests.map(({ url, init }) => [
+        url.pathname, url.searchParams.get('sourceAssetId'),
+        new Headers(init.headers).get('X-ShutterSpool-Workspace'), new Headers(init.headers).get('Authorization'),
+    ]), [
+        ['/media/previews/photo/detail', member, workspaceId, 'Bearer synthetic'],
+        ['/media/previews/photo/focus', member, workspaceId, 'Bearer synthetic'],
+    ]);
+    assert.equal(requests[0]!.url.searchParams.get('maximumDimension'), '960');
+    assert.equal(requests[1]!.url.searchParams.get('x'), '0');
+    assert.equal(requests[1]!.url.searchParams.get('y'), '6700');
+    assert.equal(requests[1]!.init.cache, 'no-store');
+});
+
+test('a focus render failure preserves access while a confirmed membership denial withdraws it', async () => {
+    const { workspace, transport } = await client();
+    const responses = [
+        access('Viewer'),
+        Response.json({ title: 'Preview unavailable', errorCode: 'DEPENDENCY_UNAVAILABLE' }, { status: 503 }),
+        Response.json({ title: 'Preview access could not be verified', errorCode: 'preview-access-unverified' }, { status: 503 }),
+        new Response(null, { status: 403, headers: { 'X-ShutterSpool-Access-Denial': 'membership-revoked' } }),
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!));
+    await workspace.refreshWorkspaceAccess();
+    const signal = new AbortController().signal;
+    const point = { x: 5000, y: 5000 };
+    const renderFailure = await transport.focusCrop('photo', member, point, signal);
+    assert.equal(renderFailure.response.status, 503);
+    assert.equal(renderFailure.recheck, false);
+    assert.equal(workspace.workspaceAccess.value?.role, 'Viewer');
+    const uncertainPublication = await transport.focusCrop('photo', member, point, signal);
+    assert.equal(uncertainPublication.response.status, 503);
+    assert.equal(uncertainPublication.recheck, true);
+    assert.equal(workspace.workspaceAccess.value?.role, 'Viewer');
+    assert.equal((await transport.focusCrop('photo', member, point, signal)).response.status, 403);
+    assert.equal(workspace.workspaceAccess.value, undefined);
+    assert.equal(workspace.workspaceRevoked.value, true);
+});
+
+test('a bound overview reconciles visibility uncertainty and fails closed on an explicit authorization outage', async () => {
+    const { workspace, transport } = await client();
+    const responses = [
+        access('Viewer'),
+        Response.json({ title: 'Preview access could not be verified', errorCode: 'preview-access-unverified' }, { status: 503 }),
+        Response.json({ title: 'A required service is unavailable', errorCode: 'DEPENDENCY_UNAVAILABLE' }, { status: 503 }),
+        Response.json({ title: 'Workspace permission denied', errorCode: 'authorization-unavailable' }, { status: 503 }),
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!));
+    await workspace.refreshWorkspaceAccess();
+    const signal = new AbortController().signal;
+    const result = await transport.derivative('photo', 'detail', signal, undefined, 960, member);
+    assert.equal(result.recheck, true);
+    assert.equal(workspace.workspaceAccess.value?.role, 'Viewer');
+    assert.equal((await transport.derivative('photo', 'detail', signal, undefined, 960, member)).recheck, undefined);
+    assert.equal(workspace.workspaceAccess.value?.role, 'Viewer');
+    await transport.derivative('photo', 'detail', signal, undefined, 960, member);
+    assert.equal(workspace.workspaceAccess.value, undefined);
+});
+
 test.each([
     ['{"errorCode":"DEPENDENCY_UNAVAILABLE"}', true],
     ['{"errorCode":"authorization-unavailable"}', false],
@@ -100,7 +174,8 @@ test.each(['timeout', 'tile left viewport', 'new workspace generation'])('a stal
         request.abort();
         await assert.rejects(pending, { name: 'AbortError' });
     }
-    assert.equal(workspace.workspaceAccess.value?.role, reason === 'new workspace generation' ? 'Viewer' : undefined);
+    const expectedRole = reason === 'new workspace generation' ? 'Viewer' : reason === 'tile left viewport' ? 'Owner' : undefined;
+    assert.equal(workspace.workspaceAccess.value?.role, expectedRole);
 });
 
 test('API transport distinguishes denied commands, revoked membership and expired authentication from response machine codes', async () => {

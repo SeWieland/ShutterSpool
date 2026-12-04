@@ -25,4 +25,7 @@ internal sealed class PreviewPublicationAccess(IVisiblePrimaryJpegResolver sourc
 
     internal static IResult Missing() => Results.Problem(statusCode: 404, title: "Preview not found");
     internal static IResult Unavailable() => Results.Problem(statusCode: 503, title: "Preview unavailable");
+
+    internal static IResult AccessUnverified() => Results.Problem(statusCode: 503, title: "Preview access could not be verified",
+        extensions: new Dictionary<string, object?> { ["errorCode"] = "preview-access-unverified" });
 }

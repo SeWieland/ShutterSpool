@@ -137,11 +137,16 @@ export async function derivative(
     signal: AbortSignal,
     etag?: string,
     maximumDimension?: number,
+    sourceAssetId?: string,
 ) {
     return withPreviewSlot(signal, async () => {
         signal.throwIfAborted();
+        const path = `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}`;
+        const query = new URLSearchParams();
+        if (maximumDimension) query.set('maximumDimension', String(maximumDimension));
+        if (sourceAssetId) query.set('sourceAssetId', sourceAssetId);
         const headers = workspaceRequestHeaders(
-            `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}`,
+            path,
             undefined,
             getPageWorkspaceId(),
         );
@@ -149,7 +154,7 @@ export async function derivative(
         if (etag) headers.set("If-None-Match", etag);
         const errorBodyDeadline = new AbortController();
         const response = await fetch(
-            `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}${maximumDimension ? `?maximumDimension=${maximumDimension}` : ''}`,
+            query.size ? `${path}?${query}` : path,
             { headers, signal: AbortSignal.any([signal, errorBodyDeadline.signal]) },
         );
         signal.throwIfAborted();
@@ -165,13 +170,58 @@ export async function derivative(
             const timeout = setTimeout(() => errorBodyDeadline.abort(), 10_000);
             try {
                 const problem = await response.json().catch(() => null);
-                if (generation === accessGeneration() && problem?.errorCode !== 'DEPENDENCY_UNAVAILABLE')
-                    closeWorkspaceAccess();
                 signal.throwIfAborted();
+                const code = problem?.errorCode;
+                if (sourceAssetId && code === 'preview-access-unverified')
+                    return { response, blob: undefined, recheck: true };
+                if (generation === accessGeneration() && code !== 'DEPENDENCY_UNAVAILABLE')
+                    closeWorkspaceAccess();
             } finally { clearTimeout(timeout); }
             return { response, blob: undefined };
         }
         const blob = response.ok ? await response.blob() : undefined;
         return { response, blob };
+    });
+}
+
+export async function focusCrop(captureId: string, sourceAssetId: string, point: { x: number; y: number }, signal: AbortSignal) {
+    const generation = accessGeneration();
+    return withPreviewSlot(signal, async () => {
+        const request = api.media.previews.byId(captureId).focus.toGetRequestInformation({
+            queryParameters: { sourceAssetId, ...point },
+        });
+        const url = new URL(request.URL, adapter.baseUrl).href;
+        const headers = workspaceRequestHeaders(url, undefined, getPageWorkspaceId());
+        headers.set('Authorization', `Bearer ${await token()}`);
+        signal.throwIfAborted();
+        if (generation !== accessGeneration()) throw new DOMException('Access changed', 'AbortError');
+        const response = await fetch(url, {
+            headers, cache: 'no-store', redirect: 'error',
+            signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        });
+        signal.throwIfAborted();
+        if (generation !== accessGeneration()) throw new DOMException('Access changed', 'AbortError');
+        if (response.status === 401 || response.headers.get('X-ShutterSpool-Access-Denial') === 'membership-revoked') {
+            handleFailure({ status: response.status, errorCode: response.headers.get('X-ShutterSpool-Access-Denial') });
+        } else if (response.status === 503) {
+            const problem = await response.json().catch(() => null);
+            signal.throwIfAborted();
+            if (generation === accessGeneration() && problem?.errorCode === 'authorization-unavailable')
+                handleFailure({ status: response.status, errorCode: problem.errorCode });
+            return { response, blob: undefined, recheck: problem?.errorCode !== 'DEPENDENCY_UNAVAILABLE' };
+        }
+        if (response.ok && response.body && response.headers.get('Content-Type')?.split(';')[0] === 'image/png') {
+            let received = 0;
+            const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, controller) {
+                    received += chunk.byteLength;
+                    if (received > 5 * 1024 * 1024) throw new Error('Focus crop exceeded its size limit.');
+                    controller.enqueue(chunk);
+                },
+            }));
+            return { response, blob: await new Response(body, { headers: { 'Content-Type': 'image/png' } }).blob() };
+        }
+        void response.body?.cancel().catch(() => {});
+        return { response, blob: undefined };
     });
 }

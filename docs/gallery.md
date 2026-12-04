@@ -1,6 +1,6 @@
 # Use the Gallery
 
-The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports fullscreen inspection, Favorites and single-photograph JPEG save and share.
+In the browser Gallery, you can inspect photographs fullscreen, download files and play a slideshow. The Android development companion supports fullscreen inspection, Favorites and single-photograph JPEG save and share.
 
 ## Download photographs
 
@@ -22,6 +22,18 @@ In desktop Chrome over HTTPS, confirm the destination in the browser’s save pi
 If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
 
 Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Check focus in the browser
+
+Open a photograph in **Gallery → Photos** or **Curation** and choose **Fullscreen**. In Curation, zoom in and pan to center a detail such as an eye or a feather.
+
+1. Choose **Inspect at 1:1** to see a region of the primary JPEG at native resolution. Inspection starts at the center of the fullscreen view and pauses Gallery playback.
+2. Drag the photograph or use the directional controls or arrow keys to move the focus area.
+3. Choose **Back to overview** or press Escape to return to the same photograph and framing. Curation keeps unsaved edits. Gallery playback stays paused until you choose **Play**.
+
+Focus detail requires a connection and an available primary JPEG. Viewers can inspect photographs they can see even when JPEG export is disabled.
+If the detail is unavailable, choose **Retry focus detail** when offered. If fullscreen cannot verify access and shows **Retry overview**, choose it to check access again and reload the photograph when available.
+If the connection drops, fullscreen returns to the available overview. Reconnect before trying again.
 
 ## Inspect a photograph on Android
 

@@ -100,7 +100,7 @@ public static class PreviewEndpoint
         }
         catch (Exception) when (revalidatePublication && !token.IsCancellationRequested)
         {
-            return PreviewPublicationAccess.Unavailable();
+            return query.SourceAssetId.HasValue ? PreviewPublicationAccess.AccessUnverified() : PreviewPublicationAccess.Unavailable();
         }
         return Respond(context, result, captureId, profile, changes);
     }

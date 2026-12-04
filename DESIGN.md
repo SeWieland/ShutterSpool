@@ -120,13 +120,14 @@ Photograph inspectors stay open without a summary control on desktop; phones sho
 
 Gallery tiles open photograph inspection with a read-only right panel; returning restores grid selection, scroll and focus.
 Favorite sits at top left and selection at top right in Gallery and Curation grids. The icon-only heart uses a smaller visual shape inside a 44px circular semitransparent target, with a filled pastel-coral selected state. With Show details off it appears on hover or keyboard focus and stays available on touch.
-Gallery Photos/Trash and the separate fullscreen action share the Filters/Appearance toolbar, aligned right. Fullscreen keeps direct Capture links and uncropped viewing.
+Gallery Photos/Trash and the separate fullscreen action share the Filters/Appearance toolbar, aligned right. Fullscreen keeps direct Capture links and opens with an uncropped overview.
 Gallery fullscreen follows Experience mode: the photograph fills a pure black canvas while compact, neutral controls recede.
 Its bottom transport pairs a labeled Play/Pause action with 3/5/10-second choices, keeping the selected interval readable without color.
 Playback starts only on request and uses simple cuts after the photograph loads; loading and interruption feedback stays local to the viewer.
 Keep Favorite independent of playback, preserve 44px targets at 320px, and keep keyboard-focused controls visible without moving focus on automatic advances.
 Both fullscreen viewers hide controls after three idle seconds without animation; pointer movement, touch or keyboard interaction reveals them.
 Keep actionable recovery feedback visible, and let a first touch wake hidden controls without activating an action.
+**Inspect at 1:1** opens a native-scale JPEG region in Gallery and Curation with directional controls. Returning to the overview restores framing and focus to the entry control. Gallery playback resumes only through Play.
 Slideshow controls belong only to Gallery; Curation retains its editing controls and Trash has no playback.
 Both fullscreen modes center Favorite at the bottom; Curation separates rating, Favorite and color-label groups with visible gaps.
 Photograph navigation and fullscreen actions use familiar icons with accessible labels and 44px targets.
@@ -166,7 +167,7 @@ with a soft six-second transition. No SVG geometry, clipping or filters animate.
 Reduced motion keeps the ring at one fixed position across every tab. The decorative layer never takes input and hides in fullscreen.
 The full-color shutter mark uses the supplied brand artwork.
 Desktop navigation uses square underlines; phones use a persistent bottom navigation. Curation supports
-independent comparison panes and an expanded grid. Fullscreen viewing uses uncropped derivatives on pure black.
+independent comparison panes and an expanded grid. The fullscreen overview uses uncropped derivatives on pure black.
 Workspace preferences and independent Gallery/Curation appearance and filters persist for the signed-in account in this browser; editing drafts and selections stay in memory.
 Filters and Appearance share one overlay position and are mutually exclusive; opening them does not reflow photographs.
 Panels cap at 800px or available width. Filters use labeled rows in Favorite, Workflow, Source, Rating, Color label, Tag, Collection order;

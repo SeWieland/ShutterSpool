@@ -92,6 +92,32 @@ test('closing the Gallery viewer fences slideshow reads and reopening resets its
     expect(w.full()?.querySelector('authorized-preview-stub')?.getAttribute('captureid')).toBe('a');
 });
 
+test('Viewer focus inspection pauses slideshow advancement and returns to the same photograph', async () => {
+    transport.detail.mockImplementation(async id => photo(id, { previewAssetId: `jpeg-${id}` }));
+    transport.focusCrop.mockResolvedValue({ response: new Response(null, { status: 503 }) });
+    const w = await mountWorkspace({ role: 'Viewer' });
+    fakeClock();
+    expect(transport.focusCrop).not.toHaveBeenCalled();
+    await w.click('Fullscreen photographs');
+    await viewerClick(w, 'Play slideshow');
+    await displayReady(w);
+    await vi.advanceTimersByTimeAsync(5000);
+    await flushPromises();
+    expect(w.full()?.querySelector('authorized-preview-stub[captureid="b"]')).toBeTruthy();
+    await displayReady(w);
+    w.full()!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    expect(transport.focusCrop).not.toHaveBeenCalled();
+    await viewerClick(w, 'Inspect at 1:1');
+    expect(transport.focusCrop).toHaveBeenCalledExactlyOnceWith('b', 'jpeg-b', { x: 5000, y: 5000 }, expect.any(AbortSignal));
+    expect(w.full()?.textContent).toContain('Focus detail unavailable');
+    expect(w.full()?.querySelector('authorized-preview-stub[captureid="b"]')).toBeTruthy();
+    await viewerClick(w, 'Back to overview');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(w.full()?.querySelector('authorized-preview-stub[captureid="b"]')).toBeTruthy();
+    expect(buttonIn(w.full()!, 'Play slideshow').element.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(buttonIn(w.full()!, 'Inspect at 1:1').element);
+});
+
 test('route guard preserves internal slideshow URLs and immediately cancels navigation away despite stale route props', async () => {
     const w = await mountWorkspace({ captureId: 'a' });
     await viewerClick(w, 'Play slideshow');

@@ -178,6 +178,7 @@ The optional `maximumDimension` on the `grid` and `detail` routes accepts an int
 The WebP honors the JPEG's display orientation, preserves its proportions and fits within those bounds without upscaling. Ordinary preview cache rules apply.
 Pass the optional `sourceAssetId` UUID on either preview profile to bind the returned pixels to the specified primary JPEG of an Active Capture.
 The Server rechecks current access and the primary JPEG before returning bytes or an unchanged response. A changed, withdrawn or unavailable source returns `404`.
+For a preview bound with `sourceAssetId`, including a focus crop, a `503` problem with `errorCode` set to `preview-access-unverified` means the Server could not confirm access to that JPEG. Hide the affected preview until a fresh authorized read succeeds.
 
 Capture inbox and detail expose `offlinePreviewSourceAssetId` for the currently eligible primary JPEG.
 Use `POST /management/captures/offline-preview-access` with a `captureIds` array of 1–100 UUIDs to check other Captures in the workspace.
@@ -193,7 +194,7 @@ The Server returns a lossless, metadata-stripped PNG with a square side of up to
 `X-Source-Width` and `X-Source-Height` give the oriented JPEG dimensions. `X-Crop-Left` and `X-Crop-Top` give the returned region's origin in that coordinate system.
 
 The focus endpoint requires current preview access to the Active Capture and its retained primary JPEG. Viewers can use it with JPEG export disabled.
-A missing, changed or withdrawn JPEG returns `404`. A busy service or rendering failure returns `503`.
+A missing, changed or withdrawn JPEG returns `404`. A busy service returns `503` with `errorCode` set to `DEPENDENCY_UNAVAILABLE`. A rendering failure returns the same code after the Server reconfirms access. The client can keep the authorized overview visible and retry focus detail.
 Focus responses use `private, no-store` and each PNG is capped at 5 MiB.
 
 The Server resolves the current primary JPEG from PostgreSQL and sends only its committed bytes to private Imaginary.
