@@ -103,8 +103,8 @@ function controls(wrapper: VueWrapper) {
         counts: () => wrapper.emitted('count') ?? [],
     };
 }
-async function recipient() {
-    const wrapper = await mountSuspended(WorkspaceInvitations, { route: '' });
+async function recipient(attachTo?: HTMLElement) {
+    const wrapper = await mountSuspended(WorkspaceInvitations, { route: '', attachTo });
     const view = controls(wrapper);
     await flushPromises();
     return view;
@@ -163,11 +163,13 @@ test('terms rejection shows the supplied current terms and requires fresh assent
     const current = { ...first, terms: { version: 'trial-2', text: 'Revised synthetic trial terms.' } };
     offerRead.mockResolvedValue({ items: [first], incomplete: false });
     accept.mockRejectedValueOnce({ status: 409, errorCode: 'workspace-terms-required', offer: current });
-    const view = await recipient();
+    const view = await recipient(document.body);
     await view.wrapper.get('input[type="checkbox"]').setValue(true);
     await view.click('Join workspace');
     assert.match(view.wrapper.text(), /trial-2.*Revised synthetic trial terms/);
-    assert.match(view.feedback(), /Review the current trial terms/);
+    const updated = view.wrapper.get('.trial-terms [role="status"]');
+    assert.match(updated.text(), /Trial terms changed.*updated terms/);
+    assert.equal(document.activeElement, updated.get('h3').element);
     assert.deepEqual(view.joined(), []);
     await view.dispatchBlockedClick('Join workspace');
     assert.equal(accept.mock.calls.length, 1);

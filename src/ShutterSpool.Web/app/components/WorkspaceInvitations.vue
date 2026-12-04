@@ -13,6 +13,8 @@ const loaded = shallowRef(false);
 const error = shallowRef('');
 const feedback = shallowRef('');
 const acceptedTerms = shallowRef<string[]>([]);
+const revisedOffer = shallowRef<string>();
+const revisedTermsHeading = useTemplateRef<HTMLHeadingElement[]>('revisedTermsHeading');
 const pending = shallowRef<{ id: string; workspaceId: string; operationId: string; expectedRevision: number; termsVersion?: string }>();
 let controller: AbortController | undefined;
 let sequence = 0;
@@ -57,6 +59,8 @@ async function join(offer?: Offer) {
     const operation = pending.value;
     if (!operation) return;
     const access = accessGeneration(); busy.value = true; feedback.value = '';
+    revisedOffer.value = undefined;
+    let focusRevisedTerms = false;
     try {
         const result = await api.workspaceOffers.byWorkspaceId(operation.workspaceId).byId(operation.id).accept.post({
             operationId: operation.operationId, expectedRevision: operation.expectedRevision,
@@ -76,21 +80,35 @@ async function join(offer?: Offer) {
             const problem = failure as { errorCode?: string; offer?: Offer };
             const current = problem.offer;
             if (problem.errorCode === 'workspace-terms-required') {
-                feedback.value = 'Review the current trial terms and accept them before joining.';
                 acceptedTerms.value = [];
                 if (current?.id === operation.id && current.workspaceId === operation.workspaceId && current.termsRequired)
                     offers.value = offers.value.map(item => offerKey(item) === offerKey(current) ? current : item);
                 else await read();
+                if (disposed || access !== accessGeneration()) return;
+                const refreshed = offers.value.find(item => item.id === operation.id && item.workspaceId === operation.workspaceId
+                    && item.status === 'pending' && item.termsRequired);
+                if (refreshed) {
+                    revisedOffer.value = offerKey(refreshed);
+                    focusRevisedTerms = true;
+                } else feedback.value = 'Review the current invitation before trying to join again.';
             } else {
                 feedback.value = workspaceChangeError(failure) ?? 'You could not join this workspace. Review the invitation below or contact the workspace owner.';
                 await read();
             }
         } else feedback.value = 'We could not confirm whether you joined. Choose Check membership before trying another invitation.';
-    } finally { if (!disposed && access === accessGeneration()) busy.value = false; }
+    } finally {
+        if (!disposed && access === accessGeneration()) {
+            busy.value = false;
+            if (focusRevisedTerms) {
+                await nextTick();
+                if (!disposed && access === accessGeneration()) revisedTermsHeading.value?.[0]?.focus();
+            }
+        }
+    }
 }
 async function checkPrevious() { if (!busy.value && !loading.value && pending.value && await read()) await join(); }
 onMounted(() => { void read(); });
-const stop = onAccessLost(() => { sequence++; controller?.abort(); offers.value = []; acceptedTerms.value = []; pending.value = undefined; loaded.value = false; loading.value = false; busy.value = false; });
+const stop = onAccessLost(() => { sequence++; controller?.abort(); offers.value = []; acceptedTerms.value = []; revisedOffer.value = undefined; pending.value = undefined; loaded.value = false; loading.value = false; busy.value = false; });
 onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.value = undefined; stop(); });
 </script>
 
@@ -108,6 +126,10 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
                 <div class="member-identity"><strong>{{ offer.workspaceName }}</strong><span>Offered role: {{ offer.role }}</span></div>
                 <fieldset v-if="offer.status === 'pending' && offer.termsRequired" class="trial-terms" :disabled="busy || loading || !!error || !!pending">
                     <legend>Trial terms</legend>
+                    <div v-if="revisedOffer === offerKey(offer)" class="notice trial-terms-update" role="status">
+                        <h3 ref="revisedTermsHeading" tabindex="-1">{{ availableTerms(offer) ? 'Trial terms changed' : 'Trial terms need review' }}</h3>
+                        <p v-if="availableTerms(offer)">Read the updated terms and accept them before joining.</p>
+                    </div>
                     <template v-if="availableTerms(offer)">
                         <p class="muted trial-terms-version">Version {{ offer.terms?.version }}</p>
                         <p class="trial-terms-text">{{ offer.terms?.text }}</p>
@@ -135,6 +157,9 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
 .workspace-invitations .trial-offer { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .trial-terms { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 4px; }
 .trial-terms legend { font-weight: 700; padding-inline: 4px; }
+.trial-terms-update { margin-block: 0 12px; }
+.trial-terms-update h3 { font-weight: 700; }
+.trial-terms-update:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 .trial-terms-version { font-size: .875rem; }
 .trial-terms-text { margin-block: 8px 12px; white-space: pre-wrap; }
 .trial-assent { display: flex; align-items: flex-start; gap: 10px; padding-block: 12px; min-height: 44px; }
