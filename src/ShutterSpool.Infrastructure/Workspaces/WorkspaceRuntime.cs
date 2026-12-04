@@ -51,14 +51,19 @@ internal static class WorkspaceRuntime
         return marker;
     }
 
-    internal static async Task ValidateIdentityAsync(ShutterSpoolDbContext database, WorkspaceDefinition workspace, CancellationToken token)
+    private static async Task ValidateIdentityAsync(ShutterSpoolDbContext database, WorkspaceDefinition workspace, CancellationToken token)
     {
         string[] applied = [.. await database.Database.GetAppliedMigrationsAsync(token)];
         if (!database.Database.GetMigrations().SequenceEqual(applied, StringComparer.Ordinal))
             throw new WorkspaceOperator.RefusedException("The workspace schema is incompatible; run explicit stopped-writer maintenance.");
-        WorkspaceIdentityEntity identity = await database.WorkspaceIdentities.AsNoTracking().SingleAsync(token);
+        await ValidateTenantIdentityAsync(database, workspace, token);
+    }
+
+    internal static async Task ValidateTenantIdentityAsync(ShutterSpoolDbContext database, WorkspaceDefinition workspace, CancellationToken token)
+    {
+        WorkspaceIdentityEntity? identity = await database.WorkspaceIdentities.AsNoTracking().SingleOrDefaultAsync(token);
         StorageMarker marker = ValidateRoot(workspace);
-        if (identity.Id != workspace.Id || identity.StorageIdentity != workspace.StorageIdentity
+        if (identity is null || identity.Id != workspace.Id || identity.StorageIdentity != workspace.StorageIdentity
             || identity.OperationId != marker.ProvisionOperation || !identity.BootstrapComplete)
             throw new WorkspaceOperator.RefusedException("The tenant database identity does not match its selected storage.");
     }
