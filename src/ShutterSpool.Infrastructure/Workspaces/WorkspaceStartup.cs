@@ -50,6 +50,7 @@ internal static class WorkspaceStartup
         DatabaseInitializer initializer, CancellationToken token)
     {
         await initializer.ValidateSecretKeyAsync(services.GetRequiredService<ICredentialProtector>(), cancellationToken: token);
+        await WorkspaceCheckpointReconciliation.RequireSettledAsync(services, token);
         if (configuration.GetValue<bool>("ShutterSpool:Restore:Enabled"))
             await SuppressionRestoreGate.ReconcileAsync(configuration,
                 services.GetRequiredService<PrivacyErasureSuppressionService>(),

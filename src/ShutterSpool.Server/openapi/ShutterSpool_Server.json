@@ -133,7 +133,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkspaceInvitationChangeRequest"
+                "$ref": "#/components/schemas/WorkspaceOfferAcceptRequest"
               }
             }
           },
@@ -15056,6 +15056,22 @@
         },
         "additionalProperties": false
       },
+      "WorkspaceInvitationTermsResponse": {
+        "required": [
+          "version",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "WorkspaceListResponse": {
         "required": [
           "items",
@@ -15229,6 +15245,38 @@
         },
         "additionalProperties": false
       },
+      "WorkspaceOfferAcceptRequest": {
+        "required": [
+          "operationId",
+          "expectedRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "termsVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptTerms": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
       "WorkspaceOfferProblemDetails": {
         "required": [
           "errorCode"
@@ -15303,7 +15351,9 @@
           "status",
           "revision",
           "createdAt",
-          "expiresAt"
+          "expiresAt",
+          "termsRequired",
+          "terms"
         ],
         "type": "object",
         "properties": {
@@ -15339,6 +15389,19 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "termsRequired": {
+            "type": "boolean"
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkspaceInvitationTermsResponse"
+              }
+            ]
           }
         },
         "additionalProperties": false

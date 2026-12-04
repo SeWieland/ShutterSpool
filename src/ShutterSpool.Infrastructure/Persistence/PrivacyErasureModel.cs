@@ -13,6 +13,19 @@ internal sealed partial class ShutterSpoolDbContext
 
     internal static void ConfigureErasure(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<WorkspaceRecoveryStateEntity>(entity =>
+        {
+            entity.ToTable("workspace_recovery_state");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).ValueGeneratedNever();
+            entity.HasData(new WorkspaceRecoveryStateEntity());
+        });
+        modelBuilder.Entity<RecoveryErasureIntent>(entity =>
+        {
+            entity.ToTable("recovery_erasure_intents");
+            entity.HasKey(item => item.Id);
+            entity.HasIndex(item => item.Confirmed).IsUnique().HasFilter("\"Confirmed\" = false");
+        });
         modelBuilder.Entity<PrivacyErasureOperationEntity>(entity =>
         {
             entity.ToTable("privacy_erasures");

@@ -5,7 +5,8 @@ using ShutterSpool.Domain.Delivery;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
-internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, TimeProvider clock, PrivacyErasureSuppressionPersistence suppression) : IPrivacyErasureStore
+internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, TimeProvider clock,
+    PrivacyErasureSuppressionPersistence suppression, ErasureCheckpointJournal? journal = null) : IPrivacyErasureStore
 {
     private const int MaximumTransientKeys = 64;
     private const string CompletedOperationState = "Completed";
@@ -44,6 +45,11 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
             bool sameScope = await ScopeMatchesAsync(request, cancellationToken);
             if (!sameScope)
                 return await FinishBeginAsync(transaction, PrivacyErasureStatus.Conflict, "OPERATION_SCOPE_MISMATCH", [], cancellationToken);
+            if (journal?.Enabled == true && existing.State != CompletedOperationState)
+            {
+                await journal.RequireContinuationAsync(existing, cancellationToken);
+                await database.SaveChangesAsync(cancellationToken);
+            }
             return await FinishBeginAsync(transaction, ParseStatus(existing.State), existing.ErrorCode,
                 await GetWorkCoreAsync(request.OperationId, cancellationToken), cancellationToken);
         }
@@ -85,6 +91,8 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
         if (workResult.ErrorCode is not null)
             return await FinishBeginAsync(transaction, PrivacyErasureStatus.Blocked, workResult.ErrorCode, [], cancellationToken);
 
+        if (journal?.Enabled == true && !await journal.PrepareBeginAsync(request, cancellationToken))
+            return await FinishBeginAsync(transaction, PrivacyErasureStatus.Blocked, "ERASURE_AUTHORITY_CHANGED", [], cancellationToken);
         StageErasureOwnership(request.OperationId, workResult.Work, blocker, now);
 
         await PrivacyErasureSuppressionPersistence.RevokeGalleryAccessAsync(database, selected.AssetIds, now, cancellationToken);
@@ -112,6 +120,7 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
             await transaction.CommitAsync(cancellationToken);
             return [];
         }
+        if (journal?.Enabled == true) await journal.RequireContinuationAsync(operation, cancellationToken);
         Guid[] captureIds = await database.PrivacyErasureAssets.Where(item => item.OperationId == operationId)
             .Select(item => item.CaptureId).Distinct().OrderBy(id => id).ToArrayAsync(cancellationToken);
         foreach (Guid captureId in captureIds)
@@ -149,6 +158,11 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
         {
             await transaction.CommitAsync(cancellationToken);
             return false;
+        }
+        if (journal?.Enabled == true)
+        {
+            var operation = await database.PrivacyErasureOperations.SingleAsync(row => row.Id == operationId, cancellationToken);
+            await journal.RequireContinuationAsync(operation, cancellationToken);
         }
         _ = await LockCaptureAsync(item.CaptureId, cancellationToken);
         if (await FindBlockerAsync([assetId], cancellationToken) is string blocker)
@@ -222,6 +236,14 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
             SurfaceStatus(item.DerivativesRemovedAt, item.DerivativesErrorCode),
             SurfaceStatus(item.OriginalsRemovedAt, item.OriginalsErrorCode), item.ErrorCode))];
         return new(operationId, ParseStatus(operation.State), operation.ErrorCode, surfaces);
+    }
+
+    public async Task FinishCheckpointAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        if (journal?.Enabled != true) return;
+        var id = await database.PrivacyErasureOperations.AsNoTracking().Where(x => x.Id == operationId && x.State == CompletedOperationState)
+            .Select(x => x.CheckpointOperationId).SingleOrDefaultAsync(cancellationToken);
+        if (id.HasValue) await journal.FinishAsync(id.Value, cancellationToken);
     }
 
     public async Task<IReadOnlyList<Guid>> GetPendingOperationIdsAsync(Guid? afterOperationId, int maximumCount,
@@ -417,6 +439,7 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
         database.PrivacyErasureOperations.Add(new PrivacyErasureOperationEntity
         {
             Id = operationId, RequestedAt = now, State = "Pending", ErrorCode = blocker,
+            CheckpointOperationId = journal?.Enabled == true ? operationId : null,
         });
         foreach (PrivacyErasureAssetWork item in work)
         {

@@ -12,10 +12,19 @@ const busy = shallowRef(false);
 const loaded = shallowRef(false);
 const error = shallowRef('');
 const feedback = shallowRef('');
-const pending = shallowRef<{ id: string; workspaceId: string; operationId: string; expectedRevision: number }>();
+const acceptedTerms = shallowRef<string[]>([]);
+const pending = shallowRef<{ id: string; workspaceId: string; operationId: string; expectedRevision: number; termsVersion?: string }>();
 let controller: AbortController | undefined;
 let sequence = 0;
 let disposed = false;
+function offerKey(offer: Offer) { return `${offer.workspaceId}:${offer.id}`; }
+function availableTerms(offer: Offer) {
+    return offer.terms?.version?.trim() && offer.terms.text?.trim() ? offer.terms : undefined;
+}
+function canJoin(offer: Offer) {
+    return offer.status === 'pending' && offer.revision != null
+        && (!offer.termsRequired || Boolean(availableTerms(offer) && acceptedTerms.value.includes(offerKey(offer))));
+}
 async function read() {
     controller?.abort(); controller = new AbortController();
     const request = ++sequence, access = accessGeneration(), signal = controller.signal;
@@ -24,6 +33,7 @@ async function read() {
         const page = await api.workspaceOffers.get({ options: [cancellable(signal)] });
         if (disposed || signal.aborted || request !== sequence || access !== accessGeneration()) return false;
         if (!page?.items || typeof page.incomplete !== 'boolean') throw new Error('Invitations unavailable');
+        acceptedTerms.value = [];
         offers.value = page.items; incomplete.value = page.incomplete; loaded.value = true;
         const count = offers.value.filter(offer => offer.status === 'pending').length;
         if (!incomplete.value || count) emit('count', count);
@@ -37,15 +47,20 @@ async function read() {
 }
 async function join(offer?: Offer) {
     if (busy.value || loading.value || error.value || pending.value && offer) return;
-    if (offer?.status === 'pending' && offer.revision != null) pending.value = {
-        id: String(offer.id), workspaceId: String(offer.workspaceId), operationId: crypto.randomUUID(), expectedRevision: offer.revision,
-    };
+    if (offer) {
+        if (!canJoin(offer) || offer.revision == null) return;
+        pending.value = {
+            id: String(offer.id), workspaceId: String(offer.workspaceId), operationId: crypto.randomUUID(),
+            expectedRevision: offer.revision, termsVersion: offer.termsRequired ? availableTerms(offer)?.version ?? undefined : undefined,
+        };
+    }
     const operation = pending.value;
     if (!operation) return;
     const access = accessGeneration(); busy.value = true; feedback.value = '';
     try {
         const result = await api.workspaceOffers.byWorkspaceId(operation.workspaceId).byId(operation.id).accept.post({
             operationId: operation.operationId, expectedRevision: operation.expectedRevision,
+            ...(operation.termsVersion ? { termsVersion: operation.termsVersion, acceptTerms: true } : {}),
         });
         if (disposed || access !== accessGeneration()) return;
         if (String(result?.operationId) !== operation.operationId || !['applied', 'existingMember'].includes(result?.status ?? '')) throw new Error('Join outcome unavailable');
@@ -58,14 +73,24 @@ async function join(offer?: Offer) {
         const status = handleFailure(failure);
         if ([400, 403, 404, 409].includes(status ?? 0)) {
             pending.value = undefined;
-            feedback.value = workspaceChangeError(failure) ?? 'You could not join this workspace. Review the invitation below or contact the workspace owner.';
-            await read();
+            const problem = failure as { errorCode?: string; offer?: Offer };
+            const current = problem.offer;
+            if (problem.errorCode === 'workspace-terms-required') {
+                feedback.value = 'Review the current trial terms and accept them before joining.';
+                acceptedTerms.value = [];
+                if (current?.id === operation.id && current.workspaceId === operation.workspaceId && current.termsRequired)
+                    offers.value = offers.value.map(item => offerKey(item) === offerKey(current) ? current : item);
+                else await read();
+            } else {
+                feedback.value = workspaceChangeError(failure) ?? 'You could not join this workspace. Review the invitation below or contact the workspace owner.';
+                await read();
+            }
         } else feedback.value = 'We could not confirm whether you joined. Choose Check membership before trying another invitation.';
     } finally { if (!disposed && access === accessGeneration()) busy.value = false; }
 }
 async function checkPrevious() { if (!busy.value && !loading.value && pending.value && await read()) await join(); }
 onMounted(() => { void read(); });
-const stop = onAccessLost(() => { sequence++; controller?.abort(); offers.value = []; pending.value = undefined; loaded.value = false; loading.value = false; busy.value = false; });
+const stop = onAccessLost(() => { sequence++; controller?.abort(); offers.value = []; acceptedTerms.value = []; pending.value = undefined; loaded.value = false; loading.value = false; busy.value = false; });
 onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.value = undefined; stop(); });
 </script>
 
@@ -79,9 +104,21 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
         <p v-if="loading && !loaded" role="status">Checking your invitations…</p>
         <p v-if="incomplete" class="notice" role="status">Some invitations could not be checked. Refresh to check again; listed invitations remain available.</p>
         <ul class="member-list">
-            <li v-for="offer in offers" :key="`${offer.workspaceId}:${offer.id}`" class="member-row">
+            <li v-for="offer in offers" :key="offerKey(offer)" class="member-row" :class="{ 'trial-offer': offer.status === 'pending' && offer.termsRequired }">
                 <div class="member-identity"><strong>{{ offer.workspaceName }}</strong><span>Offered role: {{ offer.role }}</span></div>
-                <div class="member-actions"><button v-if="offer.status === 'pending'" type="button" :disabled="busy || loading || !!error || !!pending" @click="join(offer)">{{ busy && pending?.id === String(offer.id) ? 'Joining…' : 'Join workspace' }}</button><p v-else-if="offer.status === 'expired'" class="muted">This invitation has expired.</p><p v-else-if="offer.status !== 'accepted'" class="muted">This invitation is no longer available.</p><p v-else class="muted">Membership confirmed. Check your workspace list for access.</p></div>
+                <fieldset v-if="offer.status === 'pending' && offer.termsRequired" class="trial-terms" :disabled="busy || loading || !!error || !!pending">
+                    <legend>Trial terms</legend>
+                    <template v-if="availableTerms(offer)">
+                        <p class="muted trial-terms-version">Version {{ offer.terms?.version }}</p>
+                        <p class="trial-terms-text">{{ offer.terms?.text }}</p>
+                        <label class="trial-assent">
+                            <input v-model="acceptedTerms" type="checkbox" :value="offerKey(offer)">
+                            <span>I accept these trial terms for {{ offer.workspaceName }}.</span>
+                        </label>
+                    </template>
+                    <p v-else class="muted">Trial terms are unavailable. Refresh invitations or contact the workspace owner.</p>
+                </fieldset>
+                <div class="member-actions"><button v-if="offer.status === 'pending'" type="button" :disabled="busy || loading || !!error || !!pending || !canJoin(offer)" @click="join(offer)">{{ busy && pending?.id === String(offer.id) ? 'Joining…' : 'Join workspace' }}</button><p v-else-if="offer.status === 'expired'" class="muted">This invitation has expired.</p><p v-else-if="offer.status !== 'accepted'" class="muted">This invitation is no longer available.</p><p v-else class="muted">Membership confirmed. Check your workspace list for access.</p></div>
             </li>
         </ul>
         <template v-if="loaded && !offers.length && !error && !incomplete"><p class="muted">{{ props.welcome ? 'You don’t belong to a workspace yet. Ask the person managing your workspace to invite you.' : 'You have no pending invitations.' }}</p><p v-if="props.welcome && props.email" class="muted">Ask them to invite {{ props.email }}.</p></template>
@@ -92,7 +129,14 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
 .workspace-invitations { max-width: 720px; width: calc(100% - 32px); margin: 32px auto; text-align: left; overflow-wrap: anywhere; }
 .workspace-invitations > p { margin-block: 16px; }
 .workspace-invitations .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.workspace-invitations button { padding: 8px 12px; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: 6px; }
+.workspace-invitations button { min-height: 44px; padding: 8px 12px; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: 6px; }
 .workspace-invitations button:hover:enabled { border-color: var(--accent); }
 .workspace-invitations button:disabled { opacity: .6; cursor: not-allowed; }
+.workspace-invitations .trial-offer { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.trial-terms { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 4px; }
+.trial-terms legend { font-weight: 700; padding-inline: 4px; }
+.trial-terms-version { font-size: .875rem; }
+.trial-terms-text { margin-block: 8px 12px; white-space: pre-wrap; }
+.trial-assent { display: flex; align-items: flex-start; gap: 10px; padding-block: 12px; min-height: 44px; }
+.trial-assent input { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
 </style>

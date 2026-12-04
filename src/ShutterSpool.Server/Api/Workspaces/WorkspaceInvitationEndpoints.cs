@@ -15,16 +15,19 @@ public sealed record WorkspaceInvitationResponse(Guid Id, string RecipientLabel,
         offer.RecipientLabel, offer.Role.ToString(), offer.Status, offer.Revision, offer.CreatedAt, offer.ExpiresAt);
 }
 public sealed record WorkspaceInvitationsResponse(WorkspaceInvitationResponse[] Items);
+public sealed record WorkspaceInvitationTermsResponse(string Version, string Text);
 public sealed record WorkspaceOfferResponse(Guid Id, Guid WorkspaceId, string WorkspaceName, string Role,
-    string Status, long Revision, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt)
+    string Status, long Revision, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, bool TermsRequired, WorkspaceInvitationTermsResponse? Terms)
 {
     internal static WorkspaceOfferResponse From(WorkspaceInvitation offer, WorkspaceDefinition workspace) => new(offer.Id,
-        workspace.Id, workspace.Name, offer.Role.ToString(), offer.Status, offer.Revision, offer.CreatedAt, offer.ExpiresAt);
+        workspace.Id, workspace.Name, offer.Role.ToString(), offer.Status, offer.Revision, offer.CreatedAt, offer.ExpiresAt,
+        offer.TermsRequired, offer.Terms is null ? null : new(offer.Terms.Version, offer.Terms.Text));
 }
 public sealed record WorkspaceOffersResponse(WorkspaceOfferResponse[] Items, bool Incomplete);
 public sealed record WorkspaceInvitationCreateRequest(Guid OperationId, string Email, string Role = "Viewer");
 public sealed record WorkspaceInvitationRenewRequest(Guid OperationId, long ExpectedRevision, string Role = "Viewer");
 public sealed record WorkspaceInvitationChangeRequest(Guid OperationId, long ExpectedRevision);
+public sealed record WorkspaceOfferAcceptRequest(Guid OperationId, long ExpectedRevision, string? TermsVersion = null, bool AcceptTerms = false);
 public sealed record WorkspaceInvitationChangeResponse(Guid OperationId, string Status, WorkspaceInvitationResponse? Offer,
     WorkspaceMemberResponse? Membership, string? ErrorCode, string? SetupEmailStatus);
 public sealed record WorkspaceOfferAcceptanceResponse(Guid OperationId, string Status, WorkspaceOfferResponse? Offer,
@@ -120,10 +123,10 @@ internal static class WorkspaceInvitationEndpoints
         return Results.Ok(new WorkspaceOffersResponse([.. items], incomplete));
     }
 
-    private static async Task<IResult> AcceptAsync(Guid workspaceId, Guid id, WorkspaceInvitationChangeRequest request,
+    private static async Task<IResult> AcceptAsync(Guid workspaceId, Guid id, WorkspaceOfferAcceptRequest request,
         HttpContext http, IWorkspaceRegistry registry, IServiceScopeFactory scopes)
     {
-        if (!ValidRequest(request.OperationId, id, request.ExpectedRevision) || workspaceId == Guid.Empty) return InvalidRequest();
+        if (!ValidRequest(request.OperationId, id, request.ExpectedRevision) || workspaceId == Guid.Empty || request.TermsVersion?.Length > 64) return InvalidRequest();
         if (string.IsNullOrWhiteSpace(Issuer(http)) || string.IsNullOrWhiteSpace(Subject(http))) return Results.Forbid();
         WorkspaceDefinition? workspace = await registry.FindReadyAsync(workspaceId, http.RequestAborted);
         if (workspace is null) return Results.Problem(statusCode: 503, title: "Workspace is unavailable");
@@ -136,7 +139,8 @@ internal static class WorkspaceInvitationEndpoints
         try
         {
             result = await scope.ServiceProvider.GetRequiredService<IWorkspaceInvitationStore>().ChangeInvitationAsync(
-                new WorkspaceInvitationAccept(request.OperationId, Issuer(http), Subject(http), id, request.ExpectedRevision, emailVerified), http.RequestAborted);
+                new WorkspaceInvitationAccept(request.OperationId, Issuer(http), Subject(http), id, request.ExpectedRevision, emailVerified,
+                    request.TermsVersion, request.AcceptTerms), http.RequestAborted);
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -159,7 +163,7 @@ internal static class WorkspaceInvitationEndpoints
     private static string ErrorCode(string status) => status switch
     {
         "enrollment-unavailable" or "invalid-email" or "invalid-request" or "account-unavailable" or "enrollment-rejected" => status,
-        "denied" => "permission-denied", "verificationRequired" => "email-verification-required", "notFound" => "invitation-not-found",
+        "termsRequired" => "workspace-terms-required", "denied" => "permission-denied", "verificationRequired" => "email-verification-required", "notFound" => "invitation-not-found",
         "expired" => "invitation-expired", "cancelled" => "invitation-cancelled", "invalidated" => "invitation-invalidated",
         "accepted" => "invitation-accepted", "membershipRemoved" => "membership-revoked", _ => "invitation-conflict",
     };

@@ -7,6 +7,8 @@ namespace ShutterSpool.Infrastructure.Workspaces;
 
 internal sealed record WorkspaceManifest(string StorageRoot, long AllocatedBytes, string OwnerIssuer, string OwnerSubject)
 {
+    public bool RequireInvitationTerms { get; init; }
+    public string? InvitationTermsText { get; init; }
     internal string ConnectionString { get; init; } = "";
     internal string? MigrationConnectionString { get; init; }
 
@@ -42,17 +44,17 @@ internal sealed record WorkspaceManifest(string StorageRoot, long AllocatedBytes
 
     // Persist target identity and initial authority, never credentials or secret-file locations.
     internal string Proof => JsonSerializer.Serialize(new ProvisioningProof(StorageRoot, AllocatedBytes,
-        Target(ConnectionString), OwnerIssuer, OwnerSubject));
+        Target(ConnectionString), OwnerIssuer, OwnerSubject, RequireInvitationTerms));
 
     internal bool MatchesProof(string stored)
     {
         ProvisioningProof? proof = JsonSerializer.Deserialize<ProvisioningProof>(stored);
         return proof is not null && proof.StorageRoot == StorageRoot && proof.AllocatedBytes == AllocatedBytes
-            && proof.OwnerIssuer == OwnerIssuer && proof.OwnerSubject == OwnerSubject
+            && proof.RequireInvitationTerms == RequireInvitationTerms && proof.OwnerIssuer == OwnerIssuer && proof.OwnerSubject == OwnerSubject
             && JsonSerializer.Deserialize<DatabaseTarget>(proof.RuntimeTarget) == ReadTarget(ConnectionString);
     }
 
-    private sealed record ProvisioningProof(string StorageRoot, long AllocatedBytes, string RuntimeTarget, string OwnerIssuer, string OwnerSubject);
+    private sealed record ProvisioningProof(string StorageRoot, long AllocatedBytes, string RuntimeTarget, string OwnerIssuer, string OwnerSubject, bool RequireInvitationTerms = false);
     private sealed record DatabaseTarget(string Host, int Port, string Database, string Username);
     internal static string Target(string connection) => JsonSerializer.Serialize(ReadTarget(connection));
 

@@ -47,16 +47,21 @@ internal sealed class EfWorkspaceRegistry(IDbContextFactory<WorkspaceControlDbCo
     {
         WorkspaceDefinition workspace = context.Required;
         await using var database = await databases.CreateDbContextAsync(cancellationToken);
-        var route = new IngressRouteRecord { Handle = handle, WorkspaceId = workspace.Id, SourceId = sourceId };
-        database.IngressRoutes.Add(route);
-        try { await database.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            IngressRouteRecord existing = await database.IngressRoutes.AsNoTracking().SingleAsync(item => item.Handle == handle, cancellationToken);
-            if (existing.WorkspaceId == workspace.Id && existing.SourceId == sourceId) return;
-            throw handle.StartsWith("u:", StringComparison.Ordinal)
-                ? new ShutterSpool.Application.Sources.SourceUsernameConflictException()
-                : new WorkspaceOperator.RefusedException("The ingress routing handle is unavailable.");
-        }
+        await StageIngressAsync(database, workspace.Id, handle, sourceId, cancellationToken);
+    }
+
+    internal static async Task<bool> StageIngressAsync(WorkspaceControlDbContext database, Guid workspaceId,
+        string handle, Guid sourceId, CancellationToken token)
+    {
+        int created = await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO ingress_routes ("Handle", "WorkspaceId", "SourceId") VALUES ({handle}, {workspaceId}, {sourceId})
+            ON CONFLICT ("Handle") DO NOTHING
+            """, token);
+        if (created == 1) return true;
+        if (await database.IngressRoutes.AnyAsync(x => x.Handle == handle && x.WorkspaceId == workspaceId && x.SourceId == sourceId, token))
+            return false;
+        throw handle.StartsWith("u:", StringComparison.Ordinal)
+            ? new ShutterSpool.Application.Sources.SourceUsernameConflictException()
+            : new WorkspaceOperator.RefusedException("The ingress routing handle is unavailable.");
     }
 }

@@ -2211,6 +2211,15 @@ export function createWorkspaceInvitationsResponseFromDiscriminatorValue(parseNo
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {WorkspaceInvitationTermsResponse}
+ */
+// @ts-ignore
+export function createWorkspaceInvitationTermsResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoWorkspaceInvitationTermsResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {WorkspaceListResponse}
  */
 // @ts-ignore
@@ -2261,6 +2270,15 @@ export function createWorkspaceMembersResponseFromDiscriminatorValue(parseNode: 
 // @ts-ignore
 export function createWorkspaceOfferAcceptanceResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoWorkspaceOfferAcceptanceResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {WorkspaceOfferAcceptRequest}
+ */
+// @ts-ignore
+export function createWorkspaceOfferAcceptRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoWorkspaceOfferAcceptRequest;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -4515,6 +4533,18 @@ export function deserializeIntoWorkspaceInvitationsResponse(workspaceInvitations
 }
 /**
  * The deserialization information for the current model
+ * @param WorkspaceInvitationTermsResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoWorkspaceInvitationTermsResponse(workspaceInvitationTermsResponse: Partial<WorkspaceInvitationTermsResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "text": n => { workspaceInvitationTermsResponse.text = n.getStringValue(); },
+        "version": n => { workspaceInvitationTermsResponse.version = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param WorkspaceListResponse The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -4595,6 +4625,20 @@ export function deserializeIntoWorkspaceOfferAcceptanceResponse(workspaceOfferAc
 }
 /**
  * The deserialization information for the current model
+ * @param WorkspaceOfferAcceptRequest The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoWorkspaceOfferAcceptRequest(workspaceOfferAcceptRequest: Partial<WorkspaceOfferAcceptRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "acceptTerms": n => { workspaceOfferAcceptRequest.acceptTerms = n.getBooleanValue() ?? false; },
+        "expectedRevision": n => { workspaceOfferAcceptRequest.expectedRevision = n.getNumberValue(); },
+        "operationId": n => { workspaceOfferAcceptRequest.operationId = n.getGuidValue(); },
+        "termsVersion": n => { workspaceOfferAcceptRequest.termsVersion = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param WorkspaceOfferProblemDetails The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -4625,6 +4669,8 @@ export function deserializeIntoWorkspaceOfferResponse(workspaceOfferResponse: Pa
         "revision": n => { workspaceOfferResponse.revision = n.getNumberValue(); },
         "role": n => { workspaceOfferResponse.role = n.getStringValue(); },
         "status": n => { workspaceOfferResponse.status = n.getStringValue(); },
+        "terms": n => { workspaceOfferResponse.terms = n.getObjectValue<WorkspaceInvitationTermsResponse>(createWorkspaceInvitationTermsResponseFromDiscriminatorValue); },
+        "termsRequired": n => { workspaceOfferResponse.termsRequired = n.getBooleanValue(); },
         "workspaceId": n => { workspaceOfferResponse.workspaceId = n.getGuidValue(); },
         "workspaceName": n => { workspaceOfferResponse.workspaceName = n.getStringValue(); },
     }
@@ -8357,6 +8403,18 @@ export function serializeWorkspaceInvitationsResponse(writer: SerializationWrite
 /**
  * Serializes information the current object
  * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param WorkspaceInvitationTermsResponse The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeWorkspaceInvitationTermsResponse(writer: SerializationWriter, workspaceInvitationTermsResponse: Partial<WorkspaceInvitationTermsResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!workspaceInvitationTermsResponse || isSerializingDerivedType) { return; }
+    writer.writeStringValue("text", workspaceInvitationTermsResponse.text);
+    writer.writeStringValue("version", workspaceInvitationTermsResponse.version);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
  * @param WorkspaceListResponse The instance to serialize from.
  * @param writer Serialization writer to use to serialize this model
  */
@@ -8437,6 +8495,20 @@ export function serializeWorkspaceOfferAcceptanceResponse(writer: SerializationW
 /**
  * Serializes information the current object
  * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param WorkspaceOfferAcceptRequest The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeWorkspaceOfferAcceptRequest(writer: SerializationWriter, workspaceOfferAcceptRequest: Partial<WorkspaceOfferAcceptRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!workspaceOfferAcceptRequest || isSerializingDerivedType) { return; }
+    writer.writeBooleanValue("acceptTerms", workspaceOfferAcceptRequest.acceptTerms ?? false);
+    writer.writeNumberValue("expectedRevision", workspaceOfferAcceptRequest.expectedRevision);
+    writer.writeGuidValue("operationId", workspaceOfferAcceptRequest.operationId);
+    writer.writeStringValue("termsVersion", workspaceOfferAcceptRequest.termsVersion);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
  * @param WorkspaceOfferProblemDetails The instance to serialize from.
  * @param writer Serialization writer to use to serialize this model
  */
@@ -8467,6 +8539,8 @@ export function serializeWorkspaceOfferResponse(writer: SerializationWriter, wor
     writer.writeNumberValue("revision", workspaceOfferResponse.revision);
     writer.writeStringValue("role", workspaceOfferResponse.role);
     writer.writeStringValue("status", workspaceOfferResponse.status);
+    writer.writeObjectValue<WorkspaceInvitationTermsResponse>("terms", workspaceOfferResponse.terms, serializeWorkspaceInvitationTermsResponse);
+    writer.writeBooleanValue("termsRequired", workspaceOfferResponse.termsRequired);
     writer.writeGuidValue("workspaceId", workspaceOfferResponse.workspaceId);
     writer.writeStringValue("workspaceName", workspaceOfferResponse.workspaceName);
 }
@@ -9380,6 +9454,16 @@ export interface WorkspaceInvitationsResponse extends Parsable {
      */
     items?: WorkspaceInvitationResponse[] | null;
 }
+export interface WorkspaceInvitationTermsResponse extends Parsable {
+    /**
+     * The text property
+     */
+    text?: string | null;
+    /**
+     * The version property
+     */
+    version?: string | null;
+}
 export interface WorkspaceListResponse extends Parsable {
     /**
      * The incomplete property
@@ -9472,6 +9556,24 @@ export interface WorkspaceOfferAcceptanceResponse extends Parsable {
      */
     status?: string | null;
 }
+export interface WorkspaceOfferAcceptRequest extends Parsable {
+    /**
+     * The acceptTerms property
+     */
+    acceptTerms?: boolean | null;
+    /**
+     * The expectedRevision property
+     */
+    expectedRevision?: number | null;
+    /**
+     * The operationId property
+     */
+    operationId?: Guid | null;
+    /**
+     * The termsVersion property
+     */
+    termsVersion?: string | null;
+}
 export interface WorkspaceOfferProblemDetails extends ApiError, Parsable {
     /**
      * The detail property
@@ -9531,6 +9633,14 @@ export interface WorkspaceOfferResponse extends Parsable {
      * The status property
      */
     status?: string | null;
+    /**
+     * The terms property
+     */
+    terms?: WorkspaceInvitationTermsResponse | null;
+    /**
+     * The termsRequired property
+     */
+    termsRequired?: boolean | null;
     /**
      * The workspaceId property
      */

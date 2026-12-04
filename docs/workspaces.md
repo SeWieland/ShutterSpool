@@ -21,6 +21,7 @@ Complete any account-setup steps from the sign-in service, then sign in to Shutt
 Review **Workspace invitations** on the welcome page, or open **Profile → Invitations**.
 Opening Invitations preserves work in your current workspace; **Back to workspace** returns to it.
 Check the workspace name and offered role, then choose **Join workspace** only for a workspace you recognize.
+If the workspace requires invitation terms, read the current text and confirm your agreement before joining. If the terms change, review the new version and confirm again. If the terms are unavailable, ask the workspace operator to publish them. Existing members retain access when the terms change.
 After confirmed success, the joined workspace opens. If this leaves another workspace, resolve or explicitly abandon unsaved edits when prompted; cancelling keeps that workspace open.
 
 The invitation is tied to the intended account. Sharing an application URL cannot let a different signed-in account accept it.

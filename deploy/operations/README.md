@@ -135,6 +135,27 @@ Startup validates database identity, privileges, exact schema, keys and storage 
 Resolved mappings remain fixed until restart. Startup does not migrate schemas or replay the initial grant.
 Moving a validated database/root during recovery requires stopped writers and restart; persistent tenant/storage identities must still match.
 
+### Require terms for a new workspace
+
+Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix.
+The exact UTF-8 text determines the version (lowercase SHA-256). An empty text leaves invitations waiting for terms.
+The runtime database role can read the published text. Only stopped-writer maintenance can replace it.
+To revise it, set the new text in the manifest and run the following command using the current workspace ID and published version. Use `unpublished` for the first publication after an empty text.
+
+```sh
+docker compose run --rm --no-deps maintenance --workspace-terms "$name" "$workspace_id" "$expected_version"
+```
+
+For a newly provisioned, empty workspace with published terms, the operator can apply initial automatic removal settings before assignment.
+Keep writers stopped and verify the allocation, pressure watermark, recovery target and Trash duration. Pass the watermark and target in bytes and the Trash duration in hours.
+
+```sh
+docker compose run --rm --no-deps maintenance --workspace-retention-defaults "$name" "$workspace_id" "$high_bytes" "$target_bytes" "$trash_hours"
+```
+
+This command checks the existing retention impact and requires known zero occupancy, zero reservations, an active quota matching the allocation, the initial Owner and no invitation history, Sources or destinations.
+An occupied workspace uses the ordinary retention settings and impact review.
+
 ### Upgrade databases
 
 An earlier pre-alpha invitation schema is incompatible with the current schema, despite sharing its migration identifier. The ordinary upgrade command cannot transform that already-applied schema.
@@ -173,6 +194,21 @@ The command records a budget; it does not resize storage or delete media.
 Workspace quotas cannot exceed their allocation or disable its cap. Receive, original, quarantine, temporary-copy and preview writes stay within that boundary.
 Unused allocation cannot be borrowed; physical free-space checks still apply.
 Application tests do not establish filesystem enforcement, power-loss recovery or hosted readiness; qualify those on the selected platform.
+
+### Retire a workspace registration
+
+Confirm the operator's authority to clear the exact assignment. Record the operation ID, assignment, workspace ID, storage identity, database and container root in the operator's durable maintenance record. Stop all writers and keep the installation sealed throughout retirement and any subsequent disposal. Resolve pending deliveries, ingest, preservation commitments and erasure work first.
+
+```sh
+# Check the current registration and commitments before recording destructive intent.
+docker compose run --rm --no-deps maintenance --workspace-retire-check "$name" "$workspace_id" "$storage_identity" "$database" "$storage_root"
+# After authorization and the recovery checkpoint, repeat the checks and withdraw the registration.
+docker compose run --rm --no-deps maintenance --workspace-retire "$name" "$workspace_id" "$storage_identity" "$database" "$storage_root"
+```
+
+The command takes the control maintenance lock and workspace writer leases. It verifies the manifest, registry, tenant database and storage marker before removing the registration and its camera routes together. Other tenants and shared identity-provider accounts retain their registrations and data. A lost response can be reconciled by repeating the original command while the old database, root and configuration are still intact.
+
+Record successful deregistration before disposing of any database, role, files or secrets. Physical disposal requires separate exact-target authorization and verification. Keep the installation sealed on an ambiguous result. Reprovision against empty storage and a fresh database with new credentials, then qualify the new workspace and recovery boundary before admission.
 
 ## Prepare invited accounts and recipients
 

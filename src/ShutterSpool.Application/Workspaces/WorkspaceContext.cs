@@ -3,6 +3,7 @@ namespace ShutterSpool.Application.Workspaces;
 public sealed record WorkspaceDefinition(Guid Id, string Name, string StorageIdentity, string StorageRoot,
     long AllocatedBytes);
 public sealed record WorkspaceIngressRoute(WorkspaceDefinition Workspace, Guid SourceId);
+public sealed class RecoveryCheckpointUnavailableException() : IOException("The independent recovery checkpoint is unavailable.");
 
 public static class WorkspaceIngressHandle
 {

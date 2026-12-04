@@ -23,6 +23,49 @@ namespace ShutterSpool.IntegrationTests;
 public sealed partial class WorkspaceTenancyPostgresTests
 {
     [Fact]
+    public async Task Workspace_trial_defaults_require_known_empty_incarnation_and_preserve_an_occupied_assignment()
+    {
+        await using var fixture = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string name = WorkspaceFixture.WorkspaceName(0);
+        string prefix = $"ShutterSpool:Workspaces:Definitions:{name}:";
+        fixture.Configuration[prefix + "RequireInvitationTerms"] = "true";
+        fixture.Configuration[prefix + "InvitationTermsText"] = "Synthetic retention and loss terms.";
+        fixture.Configuration[prefix + "AllocatedBytes"] = "3221225472";
+        fixture.Configuration["ShutterSpool:Workspaces:UsableCapacityBytes"] = "3221225472";
+        await fixture.ProvisionAsync();
+        var workspace = Assert.Single(await fixture.RegistryAsync());
+        string[] defaults = ["--workspace-retention-defaults", name, workspace.Id.ToString(), "2147483648", "1073741824", "24"];
+        await WorkspaceOperator.RunAsync(defaults, fixture.Configuration, token);
+        await WorkspaceOperator.RunAsync(defaults, fixture.Configuration, token);
+        await using var database = fixture.MigrationDatabase(0);
+        var quota = await database.SpoolQuotaSettings.AsNoTracking().SingleAsync(token);
+        Assert.Equal(3221225472L, quota.QuotaBytes);
+        Assert.Equal(2147483648L, quota.HighWatermarkBytes);
+        Assert.Equal(1073741824L, quota.RecoveryTargetBytes);
+        var stored = await database.RetentionPolicies.AsNoTracking().SingleAsync(token);
+        var policy = System.Text.Json.JsonSerializer.Deserialize<ShutterSpool.Domain.Retention.RetentionSettings>(stored.PolicyJson,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.True(policy.AutomaticRemovalEnabled);
+        Assert.Equal(TimeSpan.FromHours(24), policy.TrashRecoveryWindow);
+        var initialTerms = await database.Set<WorkspaceInvitationTermsEntity>().AsNoTracking().SingleAsync(token);
+        fixture.Configuration[prefix + "InvitationTermsText"] = "Synthetic revised loss terms.";
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
+            WorkspaceOperator.RunAsync(["--workspace-terms", name, Guid.NewGuid().ToString(), initialTerms.Version!], fixture.Configuration, token));
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
+            WorkspaceOperator.RunAsync(["--workspace-terms", name, workspace.Id.ToString(), "unpublished"], fixture.Configuration, token));
+        await WorkspaceOperator.RunAsync(["--workspace-terms", name, workspace.Id.ToString(), initialTerms.Version!], fixture.Configuration, token);
+        var store = new EfAccessGrantStore(database);
+        var owner = Assert.Single(await store.ListAsync(token));
+        var change = await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
+            new(owner.Issuer, "pending-recipient", "Synthetic assignee")), token);
+        Assert.Equal("applied", change.Status);
+        Assert.NotEqual(initialTerms.Version, Assert.Single(await store.ListOwnInvitationsAsync(owner.Issuer, "pending-recipient", token)).Terms!.Version);
+        await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() => WorkspaceOperator.RunAsync(defaults, fixture.Configuration, token));
+        Assert.Equal(change.Offer!.Id, Assert.Single(await store.ListInvitationsAsync(token)).Id);
+    }
+
+    [Fact]
     public async Task Provisioning_is_explicit_idempotent_and_runtime_scopes_isolate_state_bytes_and_quota()
     {
         await using var fixture = await WorkspaceFixture.CreateAsync();
@@ -229,6 +272,11 @@ public sealed partial class WorkspaceTenancyPostgresTests
         await database.Database.ExecuteSqlAsync($"""
             UPDATE workspace_viewer_policy SET "IncludeUnreleased" = true, "AllowViewerJpegDownloadsAndSharing" = true, "Revision" = 7
             """, token);
+        Guid pendingId = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO workspace_invitations ("Id","RecipientIssuer","RecipientSubject","RecipientLabel","Role","Status","Revision","CreatedAt","ExpiresAt")
+            VALUES ({pendingId}, 'https://issuer.test', 'before-upgrade', 'Synthetic pending', 'Viewer', 'pending', 3, now(), now()+interval '1 day')
+            """, token);
         await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() => fixture.ProvisionWorkspaceAsync(0));
 
         string ownerKey = $"ShutterSpool:Workspaces:Definitions:{name}:OwnerSubject";
@@ -249,6 +297,18 @@ public sealed partial class WorkspaceTenancyPostgresTests
         Assert.Equal(workspace, Assert.Single(await fixture.RegistryAsync()));
         Assert.Equal(marker, WorkspaceRuntime.ValidateRoot(workspace));
         Assert.Equal(name, (await database.AuthorizationGrants.AsNoTracking().SingleAsync(token)).Subject);
+        var store = new EfAccessGrantStore(database);
+        var offer = Assert.Single(await store.ListOwnInvitationsAsync("https://issuer.test", "before-upgrade", token));
+        Assert.False(offer.TermsRequired);
+        var joined = await store.ChangeInvitationAsync(new WorkspaceInvitationAccept(Guid.NewGuid(), offer.RecipientIssuer, offer.RecipientSubject,
+            pendingId, 3, true), token);
+        Assert.Equal("applied", joined.Status);
+        Assert.Empty(await database.Set<WorkspaceInvitationTermsEntity>().ToArrayAsync(token));
+        var state = await database.Set<WorkspaceRecoveryStateEntity>().SingleAsync(token);
+        Assert.Equal((0L, 0L), (state.AccessRevision, state.ErasureGeneration));
+        await using var runtime = new ShutterSpoolDbContext(new DbContextOptionsBuilder<ShutterSpoolDbContext>()
+            .UseNpgsql(fixture.Connection(0)).Options);
+        Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT has_table_privilege(current_user,'workspace_invitation_terms','INSERT,UPDATE,DELETE') AS \"Value\"").SingleAsync(token));
         Assert.Equal(new WorkspaceViewerPolicy(true, 7, true, false), await new EfAccessGrantStore(database).GetViewerPolicyAsync(token));
     }
 

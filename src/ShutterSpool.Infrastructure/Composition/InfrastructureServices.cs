@@ -81,8 +81,8 @@ public static class InfrastructureServices
 
     private static void AddSecurityAndConfiguration(IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<CredentialProtectionOptions>(configuration.GetSection("ShutterSpool:Security"));
-        services.AddSingleton<ICredentialProtector, SecretProtector>();
+        services.AddScoped<ICredentialProtector>(provider => SecretProtector.ForWorkspace(
+            Deployment(provider), provider.GetRequiredService<WorkspaceContext>().Required.Name));
         services.TryAddSingleton(new CameraCredentialPolicy());
         services.AddScoped<IAccessGrantStore, EfAccessGrantStore>();
         services.AddScoped<IWorkspaceInvitationStore, EfAccessGrantStore>();
@@ -186,6 +186,9 @@ public static class InfrastructureServices
             new PostgresRetentionControllerLock(TenantDataSource(provider)));
         services.AddScoped<RetentionRemovalService>();
         services.AddScoped<PrivacyErasureSuppressionPersistence>();
+        services.AddScoped(provider => new RecoveryCheckpoint(Deployment(provider), provider.GetRequiredService<WorkspaceContext>()));
+        services.AddScoped<ErasureCheckpointJournal>();
+        services.AddScoped<WorkspaceAccessCheckpoint>();
         services.AddScoped<IPrivacyErasureStore, EfPrivacyErasureStore>();
         services.AddScoped<PrivacyErasureService>();
         services.AddScoped<PrivacyErasureSuppressionService>();

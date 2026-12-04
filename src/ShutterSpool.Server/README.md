@@ -20,6 +20,7 @@ Provider roles do not grant workspace access.
 Set `ShutterSpool__Security__Authority` and `ShutterSpool__Security__Audience` through deployment configuration; provision the first member explicitly as described below.
 Set `ShutterSpool__Security__EncryptionKey` to a persistent base64-encoded 32-byte deployment secret outside PostgreSQL; it must accompany backups and is never committed, logged, or stored in Valkey. Packaged deployments keep it in their private environment JSON files; preserve the same value for runtime and maintenance.
 Packaged deployments set `ShutterSpool__Deployment__Packaged=true` and supply explicit HTTPS OIDC authority/audience, the encryption key and trusted proxy configuration.
+For a new workspace with independent key custody, set `ShutterSpool:Workspaces:Definitions:<name>:EncryptionKey` in the private Server and maintenance environment configurations before provisioning. Use a fresh base64-encoded 32-byte key. Existing workspaces default to their deployment key. Restore each enrolled key with its database.
 Every installation uses a control database and one or more workspace databases and storage allocations, configured below.
 All connections use `ConnectionStrings`: `shutterspool-control`, `Workspaces:<name>:Runtime` and optional `valkey`. Maintenance additionally requires `shutterspool-control-migration` and `Workspaces:<name>:Migration`.
 Provisioning enrolls a protected key-check marker before activation.

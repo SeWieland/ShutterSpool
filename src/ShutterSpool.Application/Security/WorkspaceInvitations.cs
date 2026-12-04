@@ -1,9 +1,13 @@
 using ShutterSpool.Domain.Security;
+using System.Text.Json.Serialization;
 
 namespace ShutterSpool.Application.Security;
 
+public sealed record WorkspaceInvitationTerms(string Version, string Text);
+
 public sealed record WorkspaceInvitation(Guid Id, string RecipientIssuer, string RecipientSubject, string RecipientLabel,
-    WorkspaceRole Role, string Status, long Revision, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+    WorkspaceRole Role, string Status, long Revision, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt,
+    bool TermsRequired = false, WorkspaceInvitationTerms? Terms = null);
 
 public abstract record WorkspaceInvitationChange(Guid OperationId, string ActorIssuer, string ActorSubject);
 public sealed record WorkspaceInvitationCreate(Guid OperationId, string ActorIssuer, string ActorSubject,
@@ -15,7 +19,9 @@ public sealed record WorkspaceInvitationRenew(Guid OperationId, string ActorIssu
 public sealed record WorkspaceInvitationCancel(Guid OperationId, string ActorIssuer, string ActorSubject,
     Guid InvitationId, long ExpectedRevision) : WorkspaceInvitationChange(OperationId, ActorIssuer, ActorSubject);
 public sealed record WorkspaceInvitationAccept(Guid OperationId, string ActorIssuer, string ActorSubject,
-    Guid InvitationId, long ExpectedRevision, bool EmailVerified) : WorkspaceInvitationChange(OperationId, ActorIssuer, ActorSubject);
+    Guid InvitationId, long ExpectedRevision, bool EmailVerified,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? TermsVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AcceptTerms = false) : WorkspaceInvitationChange(OperationId, ActorIssuer, ActorSubject);
 
 public sealed record WorkspaceInvitationResult(Guid OperationId, string Status, WorkspaceInvitation? Offer = null,
     WorkspaceMembership? Membership = null, string? SetupEmailStatus = null);

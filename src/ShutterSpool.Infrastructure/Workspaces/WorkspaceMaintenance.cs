@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Infrastructure.Composition;
@@ -10,7 +9,7 @@ using System.Text.Json;
 
 namespace ShutterSpool.Infrastructure.Workspaces;
 
-internal sealed class WorkspaceMaintenance(IConfiguration configuration)
+internal sealed partial class WorkspaceMaintenance(IConfiguration configuration)
 {
     private string ControlMigration => WorkspaceManifest.ValidateMigrationConnection(
         configuration.GetConnectionString("shutterspool-control-migration"), WorkspaceControlDbContext.RuntimeConnection(configuration));
@@ -36,10 +35,22 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
         else if (args is ["--workspace-provision", var developmentName, "--upgrade-existing"])
             await ProvisionAsync(control, developmentName, upgradeExisting: true, token);
         else if (args is ["--workspace-upgrade"]) await UpgradeAsync(ready, token);
+        else if (args is ["--workspace-reconcile-checkpoints"])
+            await WorkspaceCheckpointReconciliation.RunAsync(configuration, control, ready, token);
+        else if (args is [var retirementAction, var retiring, var expectedId, var storage, var database, var root]
+            && retirementAction is "--workspace-retire" or "--workspace-retire-check"
+            && Guid.TryParseExact(expectedId, "D", out Guid retiredId) && retiredId != Guid.Empty)
+            await WorkspaceRetirement.RunAsync(configuration, control, writers, retiring, retiredId, storage, database, root,
+                checkOnly: retirementAction == "--workspace-retire-check", token);
+        else if (args is ["--workspace-terms", var termsName, var termsId, var version] && Guid.TryParse(termsId, out Guid workspaceId))
+            await PublishTermsAsync(SelectWorkspace(ready, termsName, workspaceId), version, token);
+        else if (args is ["--workspace-retention-defaults", var slot, var id, var high, var target, var hours] && Guid.TryParse(id, out Guid slotId)
+            && long.TryParse(high, out long highBytes) && long.TryParse(target, out long targetBytes) && int.TryParse(hours, out int trashHours))
+            await ConfigureEmptyRetentionAsync(SelectWorkspace(ready, slot, slotId), highBytes, targetBytes, trashHours, token);
         else if (args is ["--workspace-allocation", var selected, var expectedText, var nextText]
             && long.TryParse(expectedText, out long expected) && long.TryParse(nextText, out long next) && next >= 10)
             await ChangeAllocationAsync(control, selected, expected, next, token);
-        else throw new ArgumentException("Use --workspace-control-init, --workspace-provision <name> [--upgrade-existing], --workspace-upgrade or --workspace-allocation <name> <expected bytes> <new bytes>.");
+        else throw new ArgumentException("Invalid workspace maintenance command or targets. See the operator maintenance guide.");
     }
 
     private async Task<WorkspaceDefinition[]> ListReadyAsync(CancellationToken token)
@@ -134,11 +145,17 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
             quota.HighWatermarkBytes = Math.Max(1, record.AllocatedBytes * 9 / 10);
             quota.RecoveryTargetBytes = record.AllocatedBytes * 8 / 10;
             quota.StorageMarkerAdoptionAuthorized = true;
+            if (manifest.RequireInvitationTerms)
+            {
+                var terms = new WorkspaceInvitationTermsEntity { WorkspaceId = record.Id };
+                terms.Publish(manifest.InvitationTermsText);
+                database.Add(terms);
+            }
             identity.BootstrapComplete = true;
             await database.SaveChangesAsync(token);
         }
         await transaction.CommitAsync(token);
-        var protector = new SecretProtector(Options.Create(configuration.GetSection("ShutterSpool:Security").Get<CredentialProtectionOptions>() ?? new()));
+        var protector = SecretProtector.ForWorkspace(configuration, name);
         await initializer.ValidateSecretKeyAsync(protector, enroll: true, token);
         await GrantRuntimeAsync(database, manifest.ConnectionString, token);
     }
@@ -189,7 +206,7 @@ internal sealed class WorkspaceMaintenance(IConfiguration configuration)
     private static Task GrantRuntimeAsync(ShutterSpoolDbContext database, string connection, CancellationToken token)
     {
         string role = new NpgsqlConnectionStringBuilder(connection).Username!;
-        string privileges = $"REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO {Quote(role)}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {Quote(role)}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {Quote(role)}; REVOKE INSERT,UPDATE,DELETE ON workspace_identity,\"__EFMigrationsHistory\",deployment_key_checks FROM {Quote(role)}";
+        string privileges = $"REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO {Quote(role)}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {Quote(role)}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {Quote(role)}; REVOKE INSERT,UPDATE,DELETE ON workspace_identity,workspace_invitation_terms,\"__EFMigrationsHistory\",deployment_key_checks FROM {Quote(role)}";
         return database.Database.ExecuteSqlRawAsync(privileges, token);
     }
 
