@@ -95,6 +95,7 @@ class _FocusInspectionState extends State<FocusInspection> {
   bool get _inScope {
     final photo = _model.detail;
     return _model.active &&
+        !_model.offline &&
         _model.access != null &&
         _model.workspaceId == widget.workspace &&
         _model.filter == widget.filter &&
@@ -117,6 +118,13 @@ class _FocusInspectionState extends State<FocusInspection> {
   }
 
   void _scopeChanged() {
+    if (_model.offline) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.isCurrentOf(context) == true) {
+          Navigator.of(context).pop();
+        }
+      });
+    }
     if (!_inScope) {
       if (!_model.active) _reloadAfterWake = true;
       setState(() {

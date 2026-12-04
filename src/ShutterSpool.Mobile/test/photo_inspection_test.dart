@@ -126,6 +126,73 @@ class _PhotoApi extends CompanionApi {
   }
 }
 
+class _CachedPhotos extends InboxModel {
+  _CachedPhotos() : super(_PhotoApi()) {
+    workspace = _studio;
+    offline = true;
+    lastWorkspaceCheck = DateTime.utc(2026, 12, 3, 10);
+    photoChecksIncomplete = true;
+    items = [
+      for (final (id, name) in [('one', 'First.jpg'), ('two', 'Second.jpg')])
+        {
+          'id': id,
+          'displayName': name,
+          'offlinePreviewSourceAssetId': '$id-jpeg',
+        },
+    ];
+  }
+
+  bool _requiresDeviceUnlock = false;
+  bool _storageUnavailable = false;
+  int unlockAttempts = 0;
+  int storageRetries = 0;
+
+  @override
+  bool get needsDeviceUnlock => _requiresDeviceUnlock;
+
+  @override
+  bool get offlineStorageUnavailable => _storageUnavailable;
+
+  @override
+  Future<void> open(String id) async {
+    openId = id;
+    detail = items.singleWhere((photo) => photo['id'] == id);
+    notifyListeners();
+  }
+
+  @override
+  Future<PreviewData> preview(
+    String id, {
+    bool detail = false,
+    Future<void>? abortTrigger,
+  }) async => (state: 'ready', bytes: previewBytes);
+
+  @override
+  Future<void> refresh() async {}
+
+  void lock({
+    bool requiresDeviceUnlock = false,
+    bool storageUnavailable = false,
+  }) {
+    offlineLocked = true;
+    _requiresDeviceUnlock = requiresDeviceUnlock;
+    _storageUnavailable = storageUnavailable;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> unlockOffline() async {
+    unlockAttempts++;
+    lock();
+  }
+
+  @override
+  Future<void> retryOfflineStorage() async {
+    storageRetries++;
+    lock();
+  }
+}
+
 Future<InboxModel> _launch(WidgetTester tester, _PhotoApi api) async {
   final model = InboxModel(api);
   await model.choose(_studio);
@@ -301,6 +368,93 @@ _startSharpen(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('cached photographs can be inspected with the session offline', (
+    tester,
+  ) async {
+    final model = _CachedPhotos();
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: InboxScreen(
+          model: model,
+          title: 'Studio',
+          accountActions: const [],
+          export: (_, _, _) => throw StateError('Unexpected export'),
+        ),
+      ),
+    );
+    expect(find.text('Offline · Photos on this device'), findsOneWidget);
+    expect(
+      find.textContaining('Last successful workspace access check'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('2026'), findsOneWidget);
+    expect(
+      find.text('Offline photo checks will resume when connected.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Filter photographs'), findsNothing);
+    await tester.tap(find.text('First.jpg'));
+    await tester.pumpAndSettle();
+    expect(find.text('First.jpg'), findsOneWidget);
+    expect(find.text('Download JPEG'), findsNothing);
+    expect(find.text('Share JPEG'), findsNothing);
+    expect(find.byTooltip('Mark Favorite'), findsNothing);
+    await tester.tap(find.byTooltip(_next));
+    await tester.pumpAndSettle();
+    expect(find.text('Second.jpg'), findsOneWidget);
+
+    await _openFullscreen(tester);
+    await _decode(
+      tester,
+      _preview('two'),
+      previewBytes,
+      width: 4096,
+      height: 4096,
+    );
+    expect(_displayed(tester), isNotNull);
+    expect(find.byTooltip('Inspect at 1:1'), findsNothing);
+    await tester.tap(find.byTooltip('Zoom in'));
+    await tester.pumpAndSettle();
+    expect(_transform(tester).value.getMaxScaleOnAxis(), greaterThan(1));
+
+    model.foreground(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Second.jpg'), findsNothing);
+    expect(_displayed(tester), isNull);
+
+    model.foreground(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Checking offline photo access…'), findsOneWidget);
+    expect(find.text('Unlock offline photos'), findsNothing);
+    expect(find.text('Second.jpg'), findsNothing);
+    expect(_displayed(tester), isNull);
+
+    model.lock(requiresDeviceUnlock: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Offline photos are locked'), findsOneWidget);
+    expect(
+      find.textContaining('screen lock in Android settings'),
+      findsOneWidget,
+    );
+    expect(find.text('Second.jpg'), findsNothing);
+    expect(_displayed(tester), isNull);
+    await tester.tap(find.text('Unlock offline photos'));
+    await tester.pumpAndSettle();
+    expect(model.unlockAttempts, 1);
+    expect(find.text('Checking offline photo access…'), findsOneWidget);
+    expect(find.text('Unlock offline photos'), findsNothing);
+
+    model.lock(storageUnavailable: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Offline photos could not be opened'), findsOneWidget);
+    expect(find.text('Unlock offline photos'), findsNothing);
+    await tester.tap(find.text('Retry offline photos'));
+    await tester.pumpAndSettle();
+    expect(model.storageRetries, 1);
+    expect(find.text('Checking offline photo access…'), findsOneWidget);
+  });
+
   test('inspection consumers coalesce on the current source asset', () async {
     final api = _PhotoApi();
     final model = InboxModel(api)

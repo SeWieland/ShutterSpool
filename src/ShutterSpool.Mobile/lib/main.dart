@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'auth/auth_session.dart';
 import 'data/media_export.dart';
+import 'data/offline_store.dart';
 import 'ui/companion_home.dart';
 
 void main() {
@@ -30,7 +31,8 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  late final _auth = widget.auth ?? AuthSession();
+  late final _auth =
+      widget.auth ?? AuthSession(offlineStore: const OfflineStore());
   late final _exporter = widget.exporter ?? MediaExport();
 
   @override

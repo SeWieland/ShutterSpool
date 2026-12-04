@@ -51,6 +51,8 @@ class CompanionApi {
 
   final Uri origin;
   final Future<String> Function(Uri) bearer;
+  Future<String> Function(Uri, String rejectedBearer)? refreshBearer;
+  void Function(String workspace)? onMembershipRevoked;
   final http.Client _client;
   bool _closed = false;
   static const _timeout = Duration(seconds: 15);
@@ -79,8 +81,7 @@ class CompanionApi {
       throw const ApiFailure(0);
     });
 
-    Future<http.StreamedResponse> request() async {
-      final token = await bearer(uri);
+    Future<http.StreamedResponse> authorizedRequest(String token) async {
       if (_closed || cancelled) throw const ApiFailure(0);
       final request = http.AbortableRequest(method, uri, abortTrigger: abort)
         ..followRedirects = false;
@@ -98,11 +99,29 @@ class CompanionApi {
         discard(response);
         throw const ApiFailure(0);
       }
+      if (workspace != null &&
+          response.statusCode == 403 &&
+          response.headers.entries.any(
+            (header) =>
+                header.key.toLowerCase() == 'x-shutterspool-access-denial' &&
+                header.value == 'membership-revoked',
+          )) {
+        onMembershipRevoked?.call(workspace);
+      }
       if (response.statusCode >= 300 && response.statusCode < 400) {
         discard(response);
         throw ApiFailure(response.statusCode);
       }
       return response;
+    }
+
+    Future<http.StreamedResponse> request() async {
+      final token = await bearer(uri);
+      final response = await authorizedRequest(token);
+      final refresh = refreshBearer;
+      if (response.statusCode != 401 || refresh == null) return response;
+      discard(response);
+      return authorizedRequest(await refresh(uri, token));
     }
 
     try {
@@ -149,9 +168,7 @@ class CompanionApi {
     id,
     workspace,
     detail ? 'detail' : 'grid',
-    query: detail && sourceAssetId != null
-        ? {'sourceAssetId': sourceAssetId}
-        : null,
+    query: sourceAssetId != null ? {'sourceAssetId': sourceAssetId} : null,
     abortTrigger: abortTrigger,
   );
 

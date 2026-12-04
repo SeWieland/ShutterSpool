@@ -24,7 +24,7 @@ class TokenVerifier {
     if (stale || !_keys.containsKey(kid)) {
       if (_lastAttempt != null &&
           now.isBefore(_lastAttempt!.add(const Duration(seconds: 30)))) {
-        throw invalidSession;
+        throw _loaded == _lastAttempt ? signingKeyUnavailable : unavailable;
       }
       _lastAttempt = now;
       final doc = await transport.json(provider.keys);
@@ -43,7 +43,7 @@ class TokenVerifier {
       _keys = keys;
       _loaded = now;
     }
-    return _keys[kid] ?? (throw invalidSession);
+    return _keys[kid] ?? (throw signingKeyUnavailable);
   }
 
   Future<Map<String, dynamic>> _claims(

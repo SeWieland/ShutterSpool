@@ -234,6 +234,8 @@ Supported recovery requires a complete consistent backup with no privacy erasure
 Recovery predating erasure or with uncertain erasure history remains unsupported.
 Preserve the complete current suppression package and its identity outside a database rollback; ordinary startup cannot prove supplied evidence is the newest.
 Erasure neither securely overwrites storage nor removes operator backups or delivered/downloaded copies, and does not ban a genuine new upload.
+A disconnected Android device may retain offline previews after erasure. The device removes them after it confirms the loss of access, or the person using it can clear them sooner.
+See [offline photo storage on Android](gallery.md#browse-saved-photos-offline-on-android).
 
 To request erasure:
 
@@ -248,7 +250,7 @@ If submission or progress is uncertain, use **Check status** before making anoth
 
 ## Previews, history and visible status
 
-Previews use bounded disk or memory-only caching.
+Server previews use bounded disk or memory-only caching.
 Disk preview bytes share the spool cap; memory-only mode writes no derivative files and loses entries on eviction/restart.
 Cache-mode settings show the effective configuration and take effect after Server restart.
 Choosing Memory does not remove existing disk previews.

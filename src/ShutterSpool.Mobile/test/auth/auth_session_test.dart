@@ -8,10 +8,28 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jose/jose.dart';
 import 'package:shutterspool_mobile/auth/auth_session.dart';
+import 'package:shutterspool_mobile/data/offline_store.dart';
 
 const issuer = 'https://identity.example.test/realms/photos';
 const origin = 'https://photos.example.test:8443';
 const clientId = 'shutterspool-mobile';
+
+class _PhotoStore extends OfflineStore {
+  bool interrupted = false;
+  bool canFence = true;
+  final removed = <OfflineIdentity>[];
+
+  @override
+  Future<void> lockIdentity(OfflineIdentity id) async {
+    if (!canFence) throw Exception('Storage unavailable');
+  }
+
+  @override
+  Future<void> signOut(OfflineIdentity id) async {
+    if (interrupted) throw StateError('Interrupted');
+    removed.add(id);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +70,8 @@ void main() {
   late int exchanges;
   late int keyReads;
   late bool redirectConfig;
+  late bool discoveryUnavailable;
+  late bool keysUnavailable;
   late bool redirectToken;
   late Map<String, dynamic> idOverrides;
   late String discoveryTokenEndpoint;
@@ -75,7 +95,9 @@ void main() {
   late bool publishRotated;
   late bool corruptSignature;
   late AuthSession Function() session;
+  OfflineStore? photoStore;
   setUp(() {
+    photoStore = null;
     clock = DateTime.utc(2026, 12, 1);
     exchanges = 0;
     keyReads = 0;
@@ -83,6 +105,8 @@ void main() {
     idOverrides = {};
     callbackOverrides = {};
     redirectConfig = false;
+    discoveryUnavailable = false;
+    keysUnavailable = false;
     redirectToken = false;
     discoveryTokenEndpoint = '$issuer/token';
     revocationEndpoint = '$issuer/revoke';
@@ -100,6 +124,7 @@ void main() {
     publishRotated = false;
     corruptSignature = false;
     session = () => AuthSession(
+      offlineStore: photoStore,
       clock: () => clock,
       browser: (url) async {
         authorization = url;
@@ -123,6 +148,7 @@ void main() {
         Object result;
         switch (req.url.toString()) {
           case '$origin/auth/config':
+            if (discoveryUnavailable) return http.Response('', 503);
             if (redirectConfig) {
               return http.Response(
                 '',
@@ -154,6 +180,7 @@ void main() {
             );
           case '$issuer/keys':
             keyReads++;
+            if (keysUnavailable) return http.Response('', 503);
             result = {
               'keys': [
                 publicKey,
@@ -257,6 +284,78 @@ void main() {
       expect(exchanges, 3);
     },
   );
+
+  test('offline restore keeps the saved identity and verifies a fresh bearer on reconnect', () async {
+    await session().signIn(origin);
+    clock = clock.add(const Duration(days: 400));
+    discoveryUnavailable = true;
+    final restored = session();
+    expect(await restored.restore(), isTrue);
+    expect(restored.identity, (origin: origin, issuer: issuer, subject: 'photographer'));
+    await expectLater(
+      restored.bearer(Uri.parse(origin), generation: restored.generation),
+      throwsA(isA<AuthFailure>().having((e) => e.transient, 'temporary failure', isTrue)),
+    );
+    expect(exchanges, 1);
+    discoveryUnavailable = false;
+    await restored.bearer(Uri.parse(origin), generation: restored.generation);
+    expect(exchanges, 2);
+  });
+
+  test('a rejected refresh stays locked through an offline restart', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    tokenStatus = 400;
+    await expectLater(
+      auth.refreshBearer(Uri.parse(origin), access, generation: auth.generation),
+      throwsA(isA<AuthFailure>()),
+    );
+    discoveryUnavailable = true;
+    final restarted = session();
+    await expectLater(restarted.restore(), throwsA(isA<AuthFailure>()));
+    expect(restarted.identity, isNull);
+    expect(restarted.locked, isTrue);
+  });
+
+  test('an issuer outage during rotation leaves the verified account available offline', () async {
+    final auth = session();
+    await auth.signIn(origin);
+    clock = clock.add(const Duration(hours: 1));
+    keysUnavailable = true;
+    revocationStatus = 503;
+    await expectLater(
+      auth.bearer(Uri.parse(origin), generation: auth.generation),
+      throwsA(isA<AuthFailure>().having((e) => e.transient, 'temporary failure', isTrue)),
+    );
+    expect(auth.subject, 'photographer');
+  });
+
+  test('an interrupted sign-out finishes removing the account before restore', () async {
+    final photos = _PhotoStore();
+    photoStore = photos;
+    final auth = session();
+    await auth.signIn(origin);
+    final identity = auth.identity!;
+    photos.interrupted = true;
+    await expectLater(auth.signOut(), throwsA(isA<AuthFailure>()));
+    discoveryUnavailable = true;
+    photos.interrupted = false;
+    expect(await session().restore(), isFalse);
+    expect(photos.removed, [identity]);
+    expect(await session().restore(), isFalse);
+  });
+
+  test('a cache failure during login permits connected use and fences offline copies across restart', () async {
+    photoStore = _PhotoStore()..canFence = false;
+    final auth = session();
+    await auth.signIn(origin);
+    expect(await auth.bearer(Uri.parse(origin), generation: auth.generation), access);
+    expect(auth.availablePhotoStore, isNull);
+    discoveryUnavailable = true;
+    final restarted = session();
+    expect(await restarted.restore(), isTrue);
+    expect(restarted.availablePhotoStore, isNull);
+  });
 
   test('signs in, restores, and refreshes once for simultaneous requests to the original instance', () async {
     final auth = session();

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../inbox/inbox_model.dart';
 import 'curation_controls.dart';
+import 'offline_browsing.dart';
 import 'photo_detail.dart';
 import 'photo_widgets.dart';
 
@@ -135,8 +136,9 @@ class _InboxScreenState extends State<InboxScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
-      final authorized = _model.active && _model.access != null;
-      final selecting = _selecting && _model.canCurate;
+      final authorized = _model.canBrowse && !_model.offlineLocked;
+      final offline = _model.offline;
+      final selecting = _selecting && !offline && _model.canCurate;
       final theme = Theme.of(context);
       return PopScope(
         canPop: !selecting,
@@ -152,7 +154,7 @@ class _InboxScreenState extends State<InboxScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
-              if (authorized)
+              if (authorized && !offline)
                 Semantics(
                   liveRegion: true,
                   child: Tooltip(
@@ -192,246 +194,291 @@ class _InboxScreenState extends State<InboxScreen> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1120),
-                child: Column(
-                  children: [
-                    if (authorized)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            PopupMenuButton<String>(
-                              tooltip: 'Filter photographs',
-                              onSelected: _filter,
-                              initialValue: _model.filter,
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(
-                                  value: 'all',
-                                  child: Text('All photographs'),
+                child: _model.offlineLocked
+                    ? OfflineUnlock(model: _model)
+                    : Column(
+                        children: [
+                          if (authorized)
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
                                 ),
-                                const PopupMenuItem(
-                                  value: 'picked',
-                                  child: Text('Picked'),
-                                ),
-                                if (_model.canCurate ||
-                                    _model.access?['viewerPolicy']?['includeUnreleased'] ==
-                                        true)
-                                  const PopupMenuItem(
-                                    value: 'unreleased',
-                                    child: Text('Unreleased'),
-                                  ),
-                              ],
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 48,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.filter_list, size: 20),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(switch (_model.filter) {
-                                        'picked' => 'Picked',
-                                        'unreleased' => 'Unreleased',
-                                        _ => 'All photographs',
-                                      }),
-                                    ),
-                                    const Icon(Icons.arrow_drop_down, size: 20),
-                                  ],
-                                ),
+                                child: OfflineStatus(model: _model),
                               ),
                             ),
-                            if (_model.canCurate && !selecting)
-                              TextButton.icon(
-                                onPressed: () =>
-                                    setState(() => _selecting = true),
-                                icon: const Icon(Icons.checklist),
-                                label: const Text('Select'),
+                          if (authorized && !offline)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
                               ),
-                            if (selecting)
-                              FilledButton.tonal(
-                                onPressed: _model.selected.isEmpty
-                                    ? null
-                                    : () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) =>
-                                              BulkCurationScreen(model: _model),
-                                        ),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Filter photographs',
+                                    onSelected: _filter,
+                                    initialValue: _model.filter,
+                                    itemBuilder: (_) => [
+                                      const PopupMenuItem(
+                                        value: 'all',
+                                        child: Text('All photographs'),
                                       ),
-                                child: Text(
-                                  'Curate selected (${_model.selected.length})',
+                                      const PopupMenuItem(
+                                        value: 'picked',
+                                        child: Text('Picked'),
+                                      ),
+                                      if (_model.canCurate ||
+                                          _model.access?['viewerPolicy']?['includeUnreleased'] ==
+                                              true)
+                                        const PopupMenuItem(
+                                          value: 'unreleased',
+                                          child: Text('Unreleased'),
+                                        ),
+                                    ],
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 48,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.filter_list,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(switch (_model.filter) {
+                                              'picked' => 'Picked',
+                                              'unreleased' => 'Unreleased',
+                                              _ => 'All photographs',
+                                            }),
+                                          ),
+                                          const Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 20,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (_model.canCurate && !selecting)
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          setState(() => _selecting = true),
+                                      icon: const Icon(Icons.checklist),
+                                      label: const Text('Select'),
+                                    ),
+                                  if (selecting)
+                                    FilledButton.tonal(
+                                      onPressed: _model.selected.isEmpty
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    BulkCurationScreen(
+                                                      model: _model,
+                                                    ),
+                                              ),
+                                            ),
+                                      child: Text(
+                                        'Curate selected (${_model.selected.length})',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (!offline)
+                            if (_model.message case final message?)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  4,
+                                  16,
+                                  8,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: StatusText(message),
                                 ),
                               ),
-                          ],
-                        ),
-                      ),
-                    if (_model.message case final message?)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: StatusText(message),
-                        ),
-                      ),
-                    SizedBox(
-                      height: 4,
-                      child: _model.busy
-                          ? const LinearProgressIndicator(
-                              semanticsLabel: 'Checking photographs',
-                            )
-                          : null,
-                    ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, box) {
-                          final columns = (box.maxWidth / 174).floor().clamp(
-                            2,
-                            5,
-                          );
-                          const space = 8.0;
-                          final width =
-                              (box.maxWidth -
-                                  2 * space -
-                                  (columns - 1) * space) /
-                              columns;
-                          final caption = math.min(
-                            MediaQuery.textScalerOf(context).scale(15) * 2.4 +
-                                16,
-                            110.0,
-                          );
-                          final extent = width * .8 + caption;
-                          final items = authorized
-                              ? _model.items
-                              : const <Json>[];
-                          final indices = {
-                            for (final (index, item) in items.indexed)
-                              captureId(item): index,
-                          };
-                          _updateAnchor(
-                            indices.keys.toList(),
-                            columns,
-                            extent + space,
-                            authorized,
-                          );
-                          return RefreshIndicator(
-                            onRefresh: _model.refresh,
-                            child: CustomScrollView(
-                              controller: _scroll,
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              slivers: [
-                                if (items.isEmpty)
-                                  SliverFillRemaining(
-                                    hasScrollBody: false,
-                                    child: Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(24),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              authorized
-                                                  ? Icons.collections_outlined
-                                                  : Icons.photo_outlined,
-                                              size: 36,
+                          SizedBox(
+                            height: 4,
+                            child: _model.busy
+                                ? const LinearProgressIndicator(
+                                    semanticsLabel: 'Checking photographs',
+                                  )
+                                : null,
+                          ),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                final columns = (box.maxWidth / 174)
+                                    .floor()
+                                    .clamp(2, 5);
+                                const space = 8.0;
+                                final width =
+                                    (box.maxWidth -
+                                        2 * space -
+                                        (columns - 1) * space) /
+                                    columns;
+                                final caption = math.min(
+                                  MediaQuery.textScalerOf(context).scale(15) *
+                                          2.4 +
+                                      16,
+                                  110.0,
+                                );
+                                final extent = width * .8 + caption;
+                                final items = authorized
+                                    ? _model.items
+                                    : const <Json>[];
+                                final indices = {
+                                  for (final (index, item) in items.indexed)
+                                    captureId(item): index,
+                                };
+                                _updateAnchor(
+                                  indices.keys.toList(),
+                                  columns,
+                                  extent + space,
+                                  authorized,
+                                );
+                                return RefreshIndicator(
+                                  onRefresh: _model.refresh,
+                                  child: CustomScrollView(
+                                    controller: _scroll,
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    slivers: [
+                                      if (items.isEmpty)
+                                        SliverFillRemaining(
+                                          hasScrollBody: false,
+                                          child: Center(
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(24),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    authorized
+                                                        ? Icons
+                                                              .collections_outlined
+                                                        : Icons.photo_outlined,
+                                                    size: 36,
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  Text(
+                                                    offline && authorized
+                                                        ? 'No photos saved for offline viewing.'
+                                                        : authorized
+                                                        ? (_model.busy
+                                                              ? 'Loading photographs…'
+                                                              : _model.filter ==
+                                                                    'all'
+                                                              ? 'No photographs yet.'
+                                                              : 'No photographs match this filter.')
+                                                        : (_model.busy ||
+                                                                  !_model.active
+                                                              ? 'Checking workspace access…'
+                                                              : 'Workspace access is unavailable.'),
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                                  if (offline && authorized)
+                                                    const Padding(
+                                                      padding: EdgeInsets.only(
+                                                        top: 8,
+                                                      ),
+                                                      child: StatusText(
+                                                        'Open photos while connected to keep previews on this device.',
+                                                      ),
+                                                    ),
+                                                  if (!_model.busy &&
+                                                      !authorized &&
+                                                      _model.active)
+                                                    TextButton(
+                                                      onPressed: _model.refresh,
+                                                      child: const Text(
+                                                        'Refresh workspace',
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
                                             ),
-                                            const SizedBox(height: 12),
-                                            Text(
-                                              authorized
-                                                  ? (_model.busy
-                                                        ? 'Loading photographs…'
-                                                        : _model.filter == 'all'
-                                                        ? 'No photographs yet.'
-                                                        : 'No photographs match this filter.')
-                                                  : (_model.busy ||
-                                                            !_model.active
-                                                        ? 'Checking workspace access…'
-                                                        : 'Workspace access is unavailable.'),
-                                              textAlign: TextAlign.center,
-                                            ),
-                                            if (!_model.busy &&
-                                                !authorized &&
-                                                _model.active)
-                                              TextButton(
-                                                onPressed: _model.refresh,
+                                          ),
+                                        ),
+                                      if (items.isNotEmpty)
+                                        SliverPadding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            space,
+                                            space,
+                                            space,
+                                            16,
+                                          ),
+                                          sliver: SliverGrid.builder(
+                                            gridDelegate:
+                                                SliverGridDelegateWithFixedCrossAxisCount(
+                                                  crossAxisCount: columns,
+                                                  mainAxisSpacing: space,
+                                                  crossAxisSpacing: space,
+                                                  mainAxisExtent: extent,
+                                                ),
+                                            itemCount: items.length,
+                                            findChildIndexCallback: (key) =>
+                                                indices[(key
+                                                        as ValueKey<String>)
+                                                    .value],
+                                            itemBuilder: (context, index) {
+                                              final capture = items[index];
+                                              final id = captureId(capture);
+                                              return _PhotoTile(
+                                                key: ValueKey(id),
+                                                model: _model,
+                                                capture: capture,
+                                                selecting: selecting,
+                                                selected: _model.selected
+                                                    .contains(id),
+                                                open: selecting
+                                                    ? () => _toggle(id)
+                                                    : () => _open(id),
+                                                select:
+                                                    !offline && _model.canCurate
+                                                    ? () => _toggle(id)
+                                                    : null,
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      if (authorized &&
+                                          !offline &&
+                                          _model.cursor != null)
+                                        SliverToBoxAdapter(
+                                          child: Center(
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 16,
+                                              ),
+                                              child: OutlinedButton(
+                                                onPressed: _model.busy
+                                                    ? null
+                                                    : _model.loadMore,
                                                 child: const Text(
-                                                  'Refresh workspace',
+                                                  'Load more photographs',
                                                 ),
                                               ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (items.isNotEmpty)
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      space,
-                                      space,
-                                      space,
-                                      16,
-                                    ),
-                                    sliver: SliverGrid.builder(
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: columns,
-                                            mainAxisSpacing: space,
-                                            crossAxisSpacing: space,
-                                            mainAxisExtent: extent,
-                                          ),
-                                      itemCount: items.length,
-                                      findChildIndexCallback: (key) =>
-                                          indices[(key as ValueKey<String>)
-                                              .value],
-                                      itemBuilder: (context, index) {
-                                        final capture = items[index];
-                                        final id = captureId(capture);
-                                        return _PhotoTile(
-                                          key: ValueKey(id),
-                                          model: _model,
-                                          capture: capture,
-                                          selecting: selecting,
-                                          selected: _model.selected.contains(
-                                            id,
-                                          ),
-                                          open: selecting
-                                              ? () => _toggle(id)
-                                              : () => _open(id),
-                                          select: _model.canCurate
-                                              ? () => _toggle(id)
-                                              : null,
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                if (authorized && _model.cursor != null)
-                                  SliverToBoxAdapter(
-                                    child: Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 16,
-                                        ),
-                                        child: OutlinedButton(
-                                          onPressed: _model.busy
-                                              ? null
-                                              : _model.loadMore,
-                                          child: const Text(
-                                            'Load more photographs',
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ),
+                                    ],
                                   ),
-                              ],
+                                );
+                              },
                             ),
-                          );
-                        },
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),
@@ -464,9 +511,11 @@ class _PhotoTile extends StatelessWidget {
     final id = captureId(capture);
     final name = captureName(capture);
     final theme = Theme.of(context);
-    final current = curationOf(capture);
-    final rating = current['rating'] as int? ?? 0;
-    final caption = model.drafts.containsKey(id)
+    final offline = model.offline;
+    final rating = offline ? 0 : curationOf(capture)['rating'] as int? ?? 0;
+    final caption = offline
+        ? null
+        : model.drafts.containsKey(id)
         ? 'Unsaved edits'
         : model.canCurate && rating != 0
         ? ratingLabel(rating)
@@ -482,7 +531,7 @@ class _PhotoTile extends StatelessWidget {
             : theme.colorScheme.surfaceContainer,
         child: InkWell(
           onTap: open,
-          onDoubleTap: !selecting && model.canCurate
+          onDoubleTap: !offline && !selecting && model.canCurate
               ? () {
                   if (model.canFavorite(id)) {
                     model.setFavorite(id, !captureIsFavorite(capture));
@@ -508,7 +557,7 @@ class _PhotoTile extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     PhotoPreview(model: model, capture: capture),
-                    if (captureIsFavorite(capture))
+                    if (!offline && captureIsFavorite(capture))
                       Positioned(
                         right: 8,
                         top: 8,
@@ -552,12 +601,13 @@ class _PhotoTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelLarge,
                     ),
-                    Text(
-                      caption,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall,
-                    ),
+                    if (caption != null)
+                      Text(
+                        caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall,
+                      ),
                   ],
                 ),
               ),

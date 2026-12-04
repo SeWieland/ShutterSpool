@@ -66,9 +66,12 @@ public sealed class WorkspaceAuthorizationPolicyTests
         store.Member = store.Member with { Role = WorkspaceRole.Viewer };
         using HttpResponseMessage downgraded = await client.GetAsync($"/management/{WorkspacePolicies.Administer}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, downgraded.StatusCode);
+        Assert.False(downgraded.Headers.Contains("X-ShutterSpool-Access-Denial"));
         store.Member = store.Member with { IsActive = false };
-        using HttpResponseMessage revoked = await client.GetAsync($"/management/{WorkspacePolicies.Member}", TestContext.Current.CancellationToken);
+        using HttpResponseMessage revoked = await client.GetAsync($"/management/{WorkspacePolicies.Administer}",
+            HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        Assert.Equal("membership-revoked", Assert.Single(revoked.Headers.GetValues("X-ShutterSpool-Access-Denial")));
         JsonElement problem = await revoked.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("membership-revoked", problem.GetProperty("errorCode").GetString());
     }

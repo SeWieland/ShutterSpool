@@ -18,7 +18,7 @@ internal sealed class PreviewPublicationAccess(IVisiblePrimaryJpegResolver sourc
     public async Task<IResult?> RevalidateAsync(HttpContext http, Guid captureId, PreviewSource expected, bool includeTrash, CancellationToken token)
     {
         if (!(await authorization.AuthorizeAsync(http.User, http, WorkspacePolicies.Member)).Succeeded)
-            return WorkspaceAuthorizationResultHandler.Denied(http.Items["access-denial"] as string ?? "permission-denied");
+            return WorkspaceAuthorizationResultHandler.Denied(http, http.Items["access-denial"] as string ?? "permission-denied");
         if (await ResolvePrimaryJpegAsync(captureId, includeTrash, token) != expected) return Missing();
         return LiveStatusEndpoint.HasUnexpiredToken(http.User, clock.GetUtcNow()) ? null : Results.Unauthorized();
     }

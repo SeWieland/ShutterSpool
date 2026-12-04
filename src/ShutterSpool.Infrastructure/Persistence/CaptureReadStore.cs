@@ -189,6 +189,7 @@ internal sealed class CaptureReadStore(ShutterSpoolDbContext database, TimeProvi
             .GroupBy(member => member.CaptureId).Select(group => new { Id = group.Key, Count = group.Count() })
             .ToDictionaryAsync(item => item.Id, item => item.Count, cancellationToken);
         var summaries = await LoadDeliverySummariesAsync(captureIds, cancellationToken);
+        var offlineSources = await EfDownloadSourceResolver.ReadActivePrimaryJpegIdsAsync(database, captureIds, access, cancellationToken);
 
         return [.. captures.Select(capture =>
         {
@@ -206,7 +207,8 @@ internal sealed class CaptureReadStore(ShutterSpoolDbContext database, TimeProvi
                     source.CurationMode == SourceCurationMode.Delay ? source.CurationDelaySeconds : null,
                     source.CollectionId, source.CollectionName),
                 ToCuration(capture), assets, available, assets.Length < available, summaries[capture.Id], capture.IsFavorite,
-                currentCollection, releasedCollection);
+                currentCollection, releasedCollection,
+                offlineSources.TryGetValue(capture.Id, out Guid offlineSource) ? offlineSource : null);
         })];
     }
 

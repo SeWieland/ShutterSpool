@@ -13,7 +13,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261201221920_ViewerJpegDownloads";
+        public override string LastMigrationId => "20261203211825_OfflinePreviewDeviceUnlock";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -2085,6 +2085,9 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IncludeUnreleased")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("RequireDeviceUnlockForOfflineBrowsing")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
@@ -2098,6 +2101,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                             Id = 1,
                             AllowViewerJpegDownloadsAndSharing = false,
                             IncludeUnreleased = false,
+                            RequireDeviceUnlockForOfflineBrowsing = false,
                             Revision = 0L
                         });
                 });

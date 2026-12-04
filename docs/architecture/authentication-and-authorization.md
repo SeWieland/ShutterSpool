@@ -45,7 +45,12 @@ Ordinary workflow transactions do not share an authorization lock with membershi
 
 Signing metadata and keys come from the configured issuer as needed; token validation does not mean asking the issuer to authorize each photograph.
 The Server verifies signature, issuer, audience and expiry, then reads the selected workspace's current membership, permission and media visibility before returning private data.
-Cached derivative bytes do not bypass admission, and personal filters cannot widen the authorized media query.
+Server-cached derivatives follow the same admission checks. Personal filters can only narrow the authorized media query.
+
+The Android companion keeps app-private derivatives of viewed previews, scoped by instance, verified identity and workspace.
+Offline reads use the last confirmed scope and unlock policy. Server requests still require a valid token and current workspace permission.
+On reconnect the companion rechecks both membership and photo eligibility, including the primary JPEG that produced each cached rendition.
+See [source-bound preview requests](../../src/ShutterSpool.Server/README.md#private-capture-previews) and [offline viewing limits](../gallery.md#browse-saved-photos-offline-on-android).
 
 Live status is a long-lived exception only in transport, not in policy. The Server closes the hub connection at token expiry and rechecks its local grant every 30 seconds; a revoked principal therefore loses hub access at the next check. The legacy live-status event stream also checks expiry and authorization every 30 seconds. A cache miss, stale cache entry, or lost cache invalidation notification must never preserve access.
 
@@ -60,6 +65,7 @@ Membership, Owner and Viewer-policy changes serialize in a short transaction ins
 After acquiring that boundary, the operation rechecks the current actor, target role, expected revision and remaining active Owner count.
 The change, operation result and audit commit together. An earlier request check cannot authorize a later access change after the actor loses that authority.
 Owner promotion is a separate confirmed action; an Administrator cannot alter an Owner, and the last active Owner cannot leave or be removed/demoted.
+Only Owners can change the offline device unlock requirement. The setting shares the policy revision and audit boundary with the Viewer controls and applies to every workspace role.
 These ordinary access changes retain operation UUIDs for retry reconciliation. Clients use the capability flags returned by the Server to gate controls; the Server remains authoritative.
 
 ## Invited membership

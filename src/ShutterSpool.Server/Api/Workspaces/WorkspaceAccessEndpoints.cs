@@ -8,11 +8,12 @@ using System.Security.Claims;
 namespace ShutterSpool.Server.Api.Workspaces;
 
 public sealed record WorkspaceCapabilitiesResponse(bool CanCurate, bool CanAdminister, bool CanManageMembers, bool CanManageOwners);
-/// <summary>Current Viewer visibility and JPEG download permissions for the workspace.</summary>
-public sealed record WorkspaceViewerPolicyResponse(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing)
+/// <summary>Current Viewer permissions and device unlock policy for offline browsing.</summary>
+public sealed record WorkspaceViewerPolicyResponse(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing,
+    bool RequireDeviceUnlockForOfflineBrowsing)
 {
     internal static WorkspaceViewerPolicyResponse From(WorkspaceViewerPolicy policy) =>
-        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing);
+        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing, policy.RequireDeviceUnlockForOfflineBrowsing);
 }
 public sealed record WorkspaceAccessResponse(Guid MembershipId, string Role, long Revision,
     WorkspaceCapabilitiesResponse Capabilities, WorkspaceViewerPolicyResponse ViewerPolicy);
@@ -27,9 +28,9 @@ public sealed record SafeDeliverySummaryResponse(SafeDeliveryResponse[] Items, b
 public sealed record WorkspaceMemberChangeRequest(Guid OperationId, long ExpectedRevision);
 public sealed record WorkspaceMemberRoleRequest(Guid OperationId, long ExpectedRevision, string Role);
 public sealed record WorkspaceOwnerPromotionRequest(Guid OperationId, long ExpectedRevision, bool Confirmed);
-/// <summary>Updates the supplied Viewer policy fields while preserving fields omitted from the request.</summary>
+/// <summary>Updates only the supplied policy fields. The offline device unlock field requires an Owner.</summary>
 public sealed record WorkspaceViewerPolicyRequest(Guid OperationId, long ExpectedRevision, bool? IncludeUnreleased = null,
-    bool? AllowViewerJpegDownloadsAndSharing = null);
+    bool? AllowViewerJpegDownloadsAndSharing = null, bool? RequireDeviceUnlockForOfflineBrowsing = null);
 public sealed record WorkspaceAccessChangeResponse(Guid OperationId, string Status, WorkspaceMemberResponse? Membership,
     WorkspaceViewerPolicyResponse? ViewerPolicy, string? ErrorCode);
 public sealed class WorkspaceAccessProblemDetails : Microsoft.AspNetCore.Mvc.ProblemDetails
@@ -51,6 +52,7 @@ public static class WorkspaceAccessEndpoints
         }).RequireAuthorization(WorkspacePolicies.Member).Produces<SafeDeliverySummaryResponse>().ProducesProblem(404);
         management.MapGet("/access", async (WorkspaceAccessContext access, HttpContext http, IAccessGrantStore store, CancellationToken token) =>
         {
+            http.Response.Headers.CacheControl = "private, no-store";
             WorkspaceMembership member = access.Membership!;
             WorkspaceViewerPolicy policy = access.ViewerPolicy!;
             string? displayName = http.User.FindFirstValue(ClaimTypes.Name) ?? http.User.FindFirstValue("name");
@@ -62,21 +64,27 @@ public static class WorkspaceAccessEndpoints
             return Results.Ok(new WorkspaceAccessResponse(member.Id, member.Role.ToString(), member.Revision,
                 new(member.Role != WorkspaceRole.Viewer, access.IsAdministrator, access.IsAdministrator,
                     member.Role == WorkspaceRole.Owner), WorkspaceViewerPolicyResponse.From(policy)));
-        }).RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceAccessResponse>();
+        }).RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceAccessResponse>()
+            .Produces(401).ProducesProblem(403).ProducesProblem(503);
         management.MapGet("/members", async (IAccessGrantStore store, CancellationToken token) =>
             Results.Ok(new WorkspaceMembersResponse([.. (await store.ListAsync(token)).Select(WorkspaceMemberResponse.From)])))
             .RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceMembersResponse>();
-        management.MapGet("/viewer-policy", (WorkspaceAccessContext access) => Results.Ok(
-            WorkspaceViewerPolicyResponse.From(access.ViewerPolicy!)))
+        management.MapGet("/viewer-policy", (WorkspaceAccessContext access, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(WorkspaceViewerPolicyResponse.From(access.ViewerPolicy!));
+        })
             .RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceViewerPolicyResponse>();
         management.MapPut("/viewer-policy", (WorkspaceViewerPolicyRequest request, HttpContext http,
             IAccessGrantStore store, LiveChangeNotifier changes) =>
         {
-            if (request.IncludeUnreleased is null && request.AllowViewerJpegDownloadsAndSharing is null)
-                return Task.FromResult<IResult>(Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Provide a Viewer policy field to update."] }));
+            if (request.IncludeUnreleased is null && request.AllowViewerJpegDownloadsAndSharing is null
+                && request.RequireDeviceUnlockForOfflineBrowsing is null)
+                return Task.FromResult<IResult>(Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Provide a policy field to update."] }));
             return ChangeAsync(new(request.OperationId, ActorIssuer(http), ActorSubject(http), Guid.Empty, request.ExpectedRevision,
                 AccessChangeKind.ViewerPolicy, IncludeUnreleased: request.IncludeUnreleased,
-                AllowViewerJpegDownloadsAndSharing: request.AllowViewerJpegDownloadsAndSharing), store, changes, http.RequestAborted);
+                AllowViewerJpegDownloadsAndSharing: request.AllowViewerJpegDownloadsAndSharing,
+                RequireDeviceUnlockForOfflineBrowsing: request.RequireDeviceUnlockForOfflineBrowsing), store, changes, http.RequestAborted);
         })
             .RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceAccessChangeResponse>().Produces<WorkspaceAccessProblemDetails>(409, MediaTypeNames.Application.ProblemJson).Produces<WorkspaceAccessProblemDetails>(403, MediaTypeNames.Application.ProblemJson).Produces<WorkspaceAccessProblemDetails>(404, MediaTypeNames.Application.ProblemJson).ProducesValidationProblem();
         management.MapPost("/members/{id:guid}/role", (Guid id, WorkspaceMemberRoleRequest request, HttpContext http,

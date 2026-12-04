@@ -8,6 +8,7 @@ import '../data/live_updates.dart';
 import '../data/media_export.dart';
 import '../inbox/inbox_model.dart';
 import 'inbox_screen.dart';
+import 'offline_browsing.dart';
 import 'photo_widgets.dart';
 import 'startup_logo.dart';
 
@@ -44,12 +45,14 @@ class _CompanionHomeState extends State<CompanionHome> {
   bool _restoring = true;
   bool _signingIn = false;
   bool _signingOut = false;
+  bool _wasOffline = false;
   String? _signInMessage;
   int _authAttempt = 0;
 
   @override
   void initState() {
     super.initState();
+    widget.auth.onIdentityLocked = _identityLocked;
     _lifecycle = AppLifecycleListener(
       onHide: () => _setForeground(false),
       onPause: () => _setForeground(false),
@@ -119,21 +122,56 @@ class _CompanionHomeState extends State<CompanionHome> {
     final generation = widget.auth.generation;
     _instance.text = origin.origin;
     final createApi = widget.apiFactory ?? CompanionApi.new;
-    final model = InboxModel(
-      createApi(origin, (recipient) async {
-        try {
-          return await widget.auth.bearer(recipient, generation: generation);
-        } on AuthFailure catch (failure) {
-          throw ApiFailure(failure.transient ? 0 : 401);
-        }
-      }),
+    Future<String> authenticate(Future<String> Function() request) async {
+      try {
+        return await request();
+      } on AuthFailure catch (failure) {
+        throw ApiFailure(failure.transient ? 0 : 401);
+      }
+    }
+
+    final api = createApi(
+      origin,
+      (recipient) => authenticate(
+        () => widget.auth.bearer(recipient, generation: generation),
+      ),
     );
+    if (widget.auth.identity != null) {
+      api.refreshBearer = (recipient, rejected) => authenticate(
+        () => widget.auth.refreshBearer(
+          recipient,
+          rejected,
+          generation: generation,
+        ),
+      );
+    }
+    final model = InboxModel(
+      api,
+      offlineStore: widget.auth.availablePhotoStore,
+      identity: widget.auth.identity,
+    );
+    api.onMembershipRevoked = (workspace) {
+      if (identical(_inbox, model)) unawaited(model.workspaceDenied(workspace));
+    };
     _inbox = model..addListener(_inboxChanged);
     if (_foreground) {
-      unawaited(model.discover());
+      unawaited(
+        model.discover(initiallyOffline: widget.auth.awaitingVerification),
+      );
     } else {
       model.foreground(false);
     }
+  }
+
+  void _identityLocked() {
+    if (!mounted || _inbox == null) return;
+    _inbox!.foreground(false);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _dropInbox();
+    setState(
+      () => _signInMessage =
+          'Please sign in again to check access to your photos.',
+    );
   }
 
   Future<void> _disconnect({bool cancelled = false}) async {
@@ -158,6 +196,7 @@ class _CompanionHomeState extends State<CompanionHome> {
   }
 
   void _dropInbox() {
+    _wasOffline = false;
     _live?.close();
     _live = null;
     _workspace = null;
@@ -183,6 +222,8 @@ class _CompanionHomeState extends State<CompanionHome> {
 
   void _inboxChanged() {
     final model = _inbox!;
+    if (model.offline && !_wasOffline) widget.auth.verifyOnReconnect();
+    _wasOffline = model.offline;
     final workspace = model.workspaceId;
     if (workspace != _workspace) {
       _live?.close();
@@ -236,6 +277,10 @@ class _CompanionHomeState extends State<CompanionHome> {
   Future<void> _accountAction(String action) async {
     final model = _inbox;
     if (model == null) return;
+    if (action == 'storage') {
+      await OfflineStorageSettings.show(context, model);
+      return;
+    }
     if (model.drafts.isNotEmpty || model.hasUnfinishedTags) {
       final discard = await showDialog<bool>(
         context: context,
@@ -267,6 +312,7 @@ class _CompanionHomeState extends State<CompanionHome> {
 
   @override
   void dispose() {
+    widget.auth.onIdentityLocked = null;
     _lifecycle.dispose();
     _dropInbox();
     _instance.dispose();
@@ -343,6 +389,11 @@ class _CompanionHomeState extends State<CompanionHome> {
                       onPressed: () => _disconnect(cancelled: true),
                       child: const Text('Cancel sign-in'),
                     ),
+                  if (widget.auth.locked && !waiting)
+                    TextButton(
+                      onPressed: _disconnect,
+                      child: const Text('Sign out'),
+                    ),
                 ],
               ),
             ),
@@ -352,6 +403,7 @@ class _CompanionHomeState extends State<CompanionHome> {
     }
 
     final workspace = model.workspace;
+    if (!model.active) return const Scaffold();
     final actions = [
       PopupMenuButton<String>(
         tooltip: 'Account and workspaces',
@@ -359,10 +411,21 @@ class _CompanionHomeState extends State<CompanionHome> {
         itemBuilder: (_) => [
           if (workspace != null)
             const PopupMenuItem(value: 'workspaces', child: Text('Workspaces')),
+          if (widget.auth.availablePhotoStore != null)
+            const PopupMenuItem(
+              value: 'storage',
+              child: Text('Offline photo storage'),
+            ),
           const PopupMenuItem(value: 'signOut', child: Text('Sign out')),
         ],
       ),
     ];
+    if (model.offlineLocked) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Offline photos'), actions: actions),
+        body: SafeArea(child: OfflineUnlock(model: model)),
+      );
+    }
     if (workspace == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Workspaces'), actions: actions),

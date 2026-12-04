@@ -25,6 +25,10 @@ const unavailable = AuthFailure(
   'Could not reach the sign-in service. Check the connection and try again.',
   transient: true,
 );
+const signingKeyUnavailable = AuthFailure(
+  'The identity provider has not published the signing key. Try again shortly.',
+  transient: true,
+);
 const requestRejected = AuthFailure(
   'The identity provider rejected this request. Please sign in again.',
 );

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../data/api.dart';
+import '../data/offline_store.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -15,6 +17,7 @@ typedef _PreviewKey = ({
 });
 
 String? previewSourceId(Json capture) {
+  if (capture['offlinePreviewSourceAssetId'] case final String id) return id;
   if (capture['previewAssetId'] case final String id) return id;
   for (final asset in capture['assets'] as List? ?? const []) {
     if (asset is Map &&
@@ -47,17 +50,55 @@ bool captureIsFavorite(Json capture) =>
     capture['isFavorite'] == true;
 
 class InboxModel extends ChangeNotifier {
-  InboxModel(this.api);
+  InboxModel(this.api, {this.offlineStore, this.identity});
 
   final CompanionApi api;
+  final OfflineStore? offlineStore;
+  final OfflineIdentity? identity;
+  bool offline = false;
+  bool offlineLocked = false;
+  bool photoChecksIncomplete = false;
+  DateTime? lastWorkspaceCheck;
+  int offlineLimitMiB = 250;
+  bool _admitting = false;
+  bool _concealEdits = false;
+  Object? _editScope;
+  bool _requireUnlock = false;
+  bool unlockUnavailable = false;
+  bool offlineStorageUnavailable = false;
+  bool get needsDeviceUnlock =>
+      offline &&
+      offlineLocked &&
+      _requireUnlock &&
+      !_unlocking &&
+      unlockUnavailable &&
+      !offlineStorageUnavailable;
+  Completer<void>? _photoCheck;
+  Set<String> get selected => _concealEdits ? const {} : _selected;
+  Map<String, Json> get drafts => _concealEdits ? const {} : _drafts;
+  Map<String, String> get outcomes => _concealEdits ? const {} : _outcomes;
+  bool _unlocking = false;
+  bool _offlineEstablished = false;
+  int _offlineGeneration = 0;
+  int _observation = 0;
+  final _decisions = <String, ({int order, String? source})>{};
+  var _frames = Expando<({int generation, _PreviewKey key})>();
+  OfflineScope? get _scope => switch ((identity, workspaceId)) {
+    (final identity?, final workspace?) => (
+      identity: identity,
+      workspace: workspace,
+    ),
+    _ => null,
+  };
+  bool get canBrowse => active && (access != null || offline && !offlineLocked);
   List<Json> workspaces = [];
   List<Json> items = [];
   Json? workspace;
   Json? detail;
   Json? access;
-  final selected = <String>{};
-  final drafts = <String, Json>{};
-  final outcomes = <String, String>{};
+  final _selected = <String>{};
+  final _drafts = <String, Json>{};
+  final _outcomes = <String, String>{};
   final _favoriteMessages = <String, String>{};
   final _uncertainFavorites = <String, bool>{};
   final previews = <String, Uint8List>{};
@@ -125,8 +166,10 @@ class InboxModel extends ChangeNotifier {
   Json? captureFor(String id) =>
       openId == id && detail != null ? detail : _byId[id];
 
-  String? favoriteMessage(String id) => _favoriteMessages[id];
-  bool favoriteNeedsRefresh(String id) => _uncertainFavorites.containsKey(id);
+  String? favoriteMessage(String id) =>
+      _concealEdits ? null : _favoriteMessages[id];
+  bool favoriteNeedsRefresh(String id) =>
+      !_concealEdits && _uncertainFavorites.containsKey(id);
   bool canFavorite(String id) =>
       active &&
       canCurate &&
@@ -163,6 +206,10 @@ class InboxModel extends ChangeNotifier {
           );
         } catch (error) {
           if (!identical(_mutation, run)) return;
+          if (_scope != null && _offlineFailure(error)) {
+            await _enterOffline();
+            return;
+          }
           if (error is ApiFailure && error.accessUnavailable) {
             _clearPrivate();
             _accessProblem = error.toString();
@@ -195,12 +242,410 @@ class InboxModel extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> discover() async {
+  Future<T?> _stored<T>(
+    Future<T> Function(OfflineStore store) operation,
+  ) async {
+    final store = offlineStore;
+    if (store == null) return null;
+    try {
+      return await operation(store);
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<void> _recordAccess(
+    Json result,
+    Completer<void> run, {
+    required bool startChecks,
+  }) async {
+    final scope = _scope;
+    if (scope == null || offlineStore == null) return;
+    final checkedAt = DateTime.now().toUtc();
+    lastWorkspaceCheck = checkedAt;
+    final requireUnlock =
+        result['viewerPolicy']?['requireDeviceUnlockForOfflineBrowsing'];
+    _admitting = false;
+    if (_concealEdits &&
+        _editScope != null &&
+        _editScope != _mediaScope(result)) {
+      _forgetAllEdits();
+    }
+    final previous = access;
+    final workspaceInfo = workspace!;
+    if (offline ||
+        previous != null && _mediaScope(previous) != _mediaScope(result)) {
+      _cancelPhotoCheck();
+      // Cover previous pixels before applying a newly learned policy or narrower scope.
+      _offlineGeneration++;
+      offline = false;
+      _offlineEstablished = false;
+      unlockUnavailable = false;
+      offlineStorageUnavailable = false;
+      offlineLocked = true;
+      _unlocking = false;
+      _authorizationGeneration++;
+      _detailRead?.complete();
+      _detailRead = null;
+      access = null;
+      items = [];
+      detail = null;
+      _byId = {};
+      workspace = {'id': scope.workspace};
+      _invalidatePreviews();
+      _notify();
+    }
+    if (!identical(_refresh, run)) return;
+    final pending = await _stored(
+      (store) => store.confirm(
+        scope,
+        workspaceInfo,
+        requireUnlock: requireUnlock is bool ? requireUnlock : null,
+        visibility: _mediaVisibility(result),
+        checkedAt: checkedAt,
+        checkPhotos: startChecks,
+      ),
+    );
+    if (!identical(_refresh, run)) return;
+    _admitting = requireUnlock is bool && pending != null;
+    photoChecksIncomplete = pending ?? true;
+  }
+
+  static String _mediaVisibility(Json access) => jsonEncode([
+    access['membershipId'],
+    access['role'] == 'Viewer',
+    access['role'] == 'Viewer' &&
+        access['viewerPolicy']?['includeUnreleased'] == true,
+  ]);
+
+  Future<bool> _observe(Map<String, String?> sources, int order) async {
+    final scope = _scope;
+    if (scope == null || offlineStore == null || sources.isEmpty) return true;
+    final decisions = <String, String?>{};
+    var changed = false;
+    for (final entry in sources.entries) {
+      final previous = _decisions[entry.key];
+      if (previous != null && previous.order > order) continue;
+      _decisions[entry.key] = (order: order, source: entry.value);
+      decisions[entry.key] = entry.value;
+      final shown = captureFor(entry.key);
+      if (shown != null &&
+          shown['offlinePreviewSourceAssetId'] != entry.value) {
+        _byId.remove(entry.key);
+        items = items.where((photo) => photo['id'] != entry.key).toList();
+        if (openId == entry.key) detail = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _authorizationGeneration++;
+      _invalidatePreviews();
+      _notify();
+    }
+    if (decisions.isEmpty) return true;
+    final applied = await _stored((store) async {
+      await store.apply(scope, decisions);
+      return true;
+    });
+    if (applied != true && _scope == scope) _admitting = false;
+    return applied == true;
+  }
+
+  Future<bool> _observeRows(List<Json> rows, int order) => _observe({
+    for (final row in rows)
+      if (row.containsKey('offlinePreviewSourceAssetId'))
+        row['id'] as String: row['offlinePreviewSourceAssetId'] as String?,
+  }, order);
+
+  bool _currentRow(Json row) {
+    final decision = _decisions[row['id']];
+    return decision == null ||
+        !row.containsKey('offlinePreviewSourceAssetId') ||
+        decision.source == row['offlinePreviewSourceAssetId'];
+  }
+
+  Future<void> _checkRemaining() async {
+    final scope = _scope;
+    if (_photoCheck != null ||
+        !photoChecksIncomplete ||
+        !_admitting ||
+        scope == null ||
+        access == null) {
+      return;
+    }
+    final run = _photoCheck = Completer<void>();
+    try {
+      while (identical(_photoCheck, run)) {
+        final ids = await _stored((store) => store.pendingChecks(scope));
+        if (!identical(_photoCheck, run) || ids == null) return;
+        if (ids.isEmpty) {
+          photoChecksIncomplete = false;
+          _notify();
+          return;
+        }
+        final order = ++_observation;
+        final response = await api.json(
+          'POST',
+          '/management/captures/offline-preview-access',
+          workspace: scope.workspace,
+          body: {'captureIds': ids},
+          abortTrigger: run.future,
+        );
+        if (!identical(_photoCheck, run)) return;
+        final decisions = <String, String?>{};
+        final items = response['items'];
+        if (items is! List) return;
+        for (final item in items) {
+          if (item is! Json || !item.containsKey('sourceAssetId')) continue;
+          final id = item['captureId'];
+          final source = item['sourceAssetId'];
+          if (id is String &&
+              ids.contains(id) &&
+              (source == null || source is String)) {
+            decisions[id] = source as String?;
+          }
+        }
+        if (!await _observe(decisions, order) ||
+            decisions.length != ids.length) {
+          return;
+        }
+      }
+    } on ApiFailure catch (error) {
+      if (identical(_photoCheck, run) && error.status == 403) {
+        await workspaceDenied(scope.workspace);
+      }
+    } on Exception {
+      // The next foreground check retries outstanding IDs without interrupting the live page.
+    } finally {
+      if (identical(_photoCheck, run)) _cancelPhotoCheck();
+    }
+  }
+
+  void _cancelPhotoCheck() {
+    _photoCheck?.complete();
+    _photoCheck = null;
+  }
+
+  Future<void> _enterOffline({bool retryStorage = false}) async {
+    final scope = _scope;
+    final store = offlineStore;
+    if (scope == null || store == null || !active) return;
+    if (offline && _offlineEstablished && !retryStorage) return;
+    _authorizationGeneration++;
+    _exportAuthorized = false;
+    _expiry?.cancel();
+    _concealEdits = true;
+    _hidePrivate();
+    _notice = null;
+    final generation = ++_offlineGeneration;
+    offline = true;
+    offlineLocked = true;
+    _offlineEstablished = false;
+    _requireUnlock = false;
+    _unlocking = false;
+    unlockUnavailable = false;
+    offlineStorageUnavailable = false;
+    _admitting = false;
+    workspace = {'id': scope.workspace};
+    workspaces = [];
+    _notify();
+    try {
+      final policy = await store.policy(scope);
+      if (generation != _offlineGeneration) return;
+      if (policy == null) {
+        offline = false;
+        offlineLocked = false;
+        openId = null;
+        _accessProblem = 'Connect to confirm workspace access.';
+        _notify();
+        return;
+      }
+      lastWorkspaceCheck = policy.checkedAt;
+      _offlineEstablished = true;
+      _requireUnlock = policy.requireUnlock;
+      photoChecksIncomplete = policy.checksPending;
+      if (_requireUnlock) {
+        await unlockOffline();
+      } else {
+        await _loadOffline(scope, generation);
+      }
+    } on Exception {
+      _localReadFailed(generation);
+    }
+  }
+
+  void _localReadFailed(int generation) {
+    if (generation != _offlineGeneration) return;
+    offlineStorageUnavailable = true;
+    _notify();
+  }
+
+  Future<void> retryOfflineStorage() async {
+    if (offline && offlineStorageUnavailable) {
+      await _enterOffline(retryStorage: true);
+    }
+  }
+
+  Future<void> unlockOffline() async {
+    final scope = _scope;
+    if (scope == null ||
+        !active ||
+        !offline ||
+        !_offlineEstablished ||
+        !_requireUnlock ||
+        !offlineLocked ||
+        _unlocking ||
+        offlineStorageUnavailable) {
+      return;
+    }
+    final generation = _offlineGeneration;
+    _unlocking = true;
+    unlockUnavailable = false;
+    _notify();
+    try {
+      final unlocked = await offlineStore!.unlock();
+      if (generation != _offlineGeneration) return;
+      if (unlocked) {
+        await _loadOffline(scope, generation);
+      } else {
+        unlockUnavailable = true;
+      }
+    } on Exception {
+      if (generation == _offlineGeneration) unlockUnavailable = true;
+    } finally {
+      if (generation == _offlineGeneration) {
+        _unlocking = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> _loadOffline(OfflineScope scope, int generation) async {
+    try {
+      final information = await offlineStore!.workspaceInfo(scope);
+      if (generation != _offlineGeneration) return;
+      if (information == null) {
+        _localReadFailed(generation);
+        return;
+      }
+      final photos = await offlineStore!.photos(scope);
+      if (generation != _offlineGeneration) return;
+      workspace = information;
+      items = photos;
+      _byId = {for (final row in items) row['id'] as String: row};
+      detail = _byId[openId];
+      if (detail == null) openId = null;
+      offlineLocked = false;
+      offlineStorageUnavailable = false;
+      _accessProblem = null;
+      _pagingProblem = null;
+      _notify();
+    } on Exception {
+      _localReadFailed(generation);
+    }
+  }
+
+  Future<void> clearOfflinePhotos() async {
+    final generation = ++_offlineGeneration;
+    if (offline) {
+      _hidePrivate();
+      openId = null;
+      offlineLocked = true;
+      _offlineEstablished = false;
+      _notify();
+    }
+    try {
+      await offlineStore?.clear();
+    } finally {
+      if (!_disposed && generation == _offlineGeneration && offline && active) {
+        await _enterOffline(retryStorage: true);
+      }
+    }
+  }
+
+  Future<void> setOfflineLimitMiB(int mib) async {
+    final store = offlineStore;
+    if (store == null) return;
+    final generation = ++_offlineGeneration;
+    final shown = offline && !offlineLocked;
+    if (shown) {
+      offlineLocked = true;
+      unlockUnavailable = false;
+      workspace = {'id': workspaceId};
+      items = [];
+      detail = null;
+      _byId = {};
+      _invalidatePreviews();
+      _notify();
+    }
+    try {
+      await store.setBudget(mib);
+      offlineLimitMiB = mib;
+    } finally {
+      if (shown && offline && generation == _offlineGeneration) {
+        await _loadOffline(_scope!, generation);
+      }
+      _notify();
+    }
+  }
+
+  Future<void> admitDisplayed(
+    String id,
+    Uint8List bytes, {
+    bool detail = false,
+    bool inspection = false,
+    required String sourceAssetId,
+  }) async {
+    final scope = _scope;
+    final row = captureFor(id);
+    final frame = _frames[bytes];
+    final rendition = inspection
+        ? _PreviewRendition.inspection
+        : detail
+        ? _PreviewRendition.detail
+        : _PreviewRendition.grid;
+    if (scope == null ||
+        row == null ||
+        !canBrowse ||
+        frame?.generation != _offlineGeneration ||
+        frame?.key !=
+            (id: id, rendition: rendition, sourceAssetId: sourceAssetId) ||
+        row['offlinePreviewSourceAssetId'] != sourceAssetId ||
+        !_currentRow(row)) {
+      return;
+    }
+    try {
+      if (offline) {
+        await offlineStore!.touch(scope, id, sourceAssetId);
+      } else if (_admitting) {
+        await offlineStore!.admit(
+          scope,
+          row,
+          sourceAssetId,
+          rendition.name,
+          bytes,
+        );
+      }
+    } on Exception {
+      // Device space is optional for connected browsing.
+    }
+  }
+
+  Future<void> discover({bool initiallyOffline = false}) async {
     if (!active || _disposed || _discovery != null) return;
     final run = _discovery = Completer<void>();
     _accessProblem = null;
     _notify();
+    String? saved;
     try {
+      if (identity case final identity?) {
+        saved = await _stored<String?>((store) => store.selected(identity));
+        if (!identical(_discovery, run)) return;
+        offlineLimitMiB =
+            await _stored((store) => store.budget()) ?? offlineLimitMiB;
+        if (!identical(_discovery, run)) return;
+      }
+      if (initiallyOffline) throw const ApiFailure(0);
       final result = await api.json(
         'GET',
         '/workspaces',
@@ -212,13 +657,45 @@ class InboxModel extends ChangeNotifier {
       discoveryIncomplete = result['incomplete'] != false;
       if (discoveryIncomplete) {
         _accessProblem = 'Workspace discovery is incomplete. Retry before choosing a workspace.';
-      } else if (workspaces.length == 1 && workspace == null) {
-        await choose(workspaces.single);
+        if (saved != null && workspace == null) {
+          await _restoreOffline(saved);
+        } else if (workspace == null) {
+          _retryDiscovery();
+        }
+      } else {
+        final current = workspaceId;
+        if (current != null && !workspaces.any((row) => row['id'] == current)) {
+          leaveWorkspace();
+        }
+        if (identity case final identity?) {
+          await _stored(
+            (store) => store.retainWorkspaces(
+              identity,
+              workspaces.map((row) => row['id'] as String).toList(),
+            ),
+          );
+          if (!identical(_discovery, run)) return;
+        }
+        final previous = workspaces
+            .where((row) => row['id'] == saved)
+            .firstOrNull;
+        if (workspace == null &&
+            (previous != null || saved == null && workspaces.length == 1)) {
+          await _choose(
+            previous ?? workspaces.single,
+            forgetSelection: previous == null,
+          );
+        }
       }
-    } catch (_) {
+    } catch (error) {
       if (identical(_discovery, run)) {
         discoveryIncomplete = true;
         _accessProblem = 'Workspaces could not be loaded. Please retry.';
+        if (saved != null && workspace == null && _offlineFailure(error)) {
+          await _restoreOffline(saved);
+        } else if (_offlineFailure(error)) {
+          _retryDiscovery();
+        }
       }
     } finally {
       if (identical(_discovery, run)) {
@@ -229,15 +706,34 @@ class InboxModel extends ChangeNotifier {
     }
   }
 
-  Future<void> choose(Json choice) async {
+  void _retryDiscovery() {
+    _periodic?.cancel();
+    _periodic = Timer.periodic(_pollInterval, (_) => unawaited(discover()));
+  }
+
+  Future<void> _restoreOffline(String id) async {
+    workspace = {'id': id};
+    _startForegroundChecks();
+    await _enterOffline();
+  }
+
+  Future<void> choose(Json choice) => _choose(choice, forgetSelection: true);
+
+  Future<void> _choose(Json choice, {required bool forgetSelection}) async {
     if (discoveryIncomplete || !active || _disposed) return;
-    leaveWorkspace();
+    _leaveWorkspace(forgetSelection: forgetSelection);
     workspace = choice;
     _startForegroundChecks();
     await refresh();
   }
 
-  void leaveWorkspace() {
+  void leaveWorkspace() => _leaveWorkspace(forgetSelection: true);
+
+  void _leaveWorkspace({required bool forgetSelection}) {
+    final account = identity;
+    if (forgetSelection && account != null) {
+      unawaited(_stored((store) => store.forgetSelection(account)));
+    }
     _periodic?.cancel();
     _expiry?.cancel();
     workspace = null;
@@ -245,6 +741,14 @@ class InboxModel extends ChangeNotifier {
     _pages = 1;
     _notice = null;
     _accessProblem = null;
+    offline = false;
+    offlineLocked = false;
+    _offlineEstablished = false;
+    _admitting = false;
+    _offlineGeneration++;
+    _decisions.clear();
+    lastWorkspaceCheck = null;
+    photoChecksIncomplete = false;
     _clearPrivate();
     _notify();
   }
@@ -253,6 +757,15 @@ class InboxModel extends ChangeNotifier {
     if (active == value || _disposed) return;
     active = value;
     if (!value) {
+      _offlineGeneration++;
+      _unlocking = false;
+      _offlineEstablished = false;
+      unlockUnavailable = false;
+      offlineStorageUnavailable = false;
+      if (offline) {
+        offlineLocked = true;
+        workspace = {'id': workspaceId};
+      }
       _periodic?.cancel();
       _expiry?.cancel();
       _hidePrivate();
@@ -281,12 +794,17 @@ class InboxModel extends ChangeNotifier {
   }
 
   void _expire() {
+    if (offlineStore != null && _scope != null && active) {
+      unawaited(_enterOffline());
+      return;
+    }
     _clearPrivate();
     _accessProblem = 'Access could not be re-established. Refresh to continue.';
     _notify();
   }
 
   void _hidePrivate() {
+    _cancelPhotoCheck();
     _discovery?.complete();
     _discovery = null;
     _cancelRefresh();
@@ -312,11 +830,16 @@ class InboxModel extends ChangeNotifier {
     _hidePrivate();
     _notice = null;
     openId = null;
-    selected.clear();
-    drafts.clear();
+    _forgetAllEdits();
+  }
+
+  void _forgetAllEdits() {
+    _editScope = null;
+    _selected.clear();
+    _drafts.clear();
     _draftBase.clear();
     _unfinishedTags.clear();
-    outcomes.clear();
+    _outcomes.clear();
     _favoriteMessages.clear();
     _uncertainFavorites.clear();
     _pending.clear();
@@ -335,8 +858,55 @@ class InboxModel extends ChangeNotifier {
 
   Future<void> refresh() => _refreshInbox(retryScopeChange: true);
 
-  Future<Json> _readAccess(String id, Future<void> abort) =>
-      api.json('GET', '/management/access', workspace: id, abortTrigger: abort);
+  Future<Json> _readAccess(
+    String id,
+    Completer<void> run, {
+    bool startChecks = false,
+  }) async {
+    final result = await api.json(
+      'GET',
+      '/management/access',
+      workspace: id,
+      abortTrigger: run.future,
+    );
+    if (identical(_refresh, run)) {
+      await _recordAccess(result, run, startChecks: startChecks);
+    }
+    return result;
+  }
+
+  // Capture and preview reads all require Member. Curation/export denials have narrower meanings.
+  Future<bool> _handleMemberReadFailure(Object error) async {
+    final scope = _scope;
+    if (scope == null || offlineStore == null) return false;
+    if (error is ApiFailure && error.status == 403) {
+      await workspaceDenied(scope.workspace);
+      return true;
+    }
+    if (!_offlineFailure(error)) return false;
+    await _enterOffline();
+    return true;
+  }
+
+  Future<void> workspaceDenied(String workspaceId) async {
+    if (_disposed || this.workspaceId != workspaceId) return;
+    final scope = _scope;
+    _offlineGeneration++;
+    _admitting = false;
+    offline = false;
+    offlineLocked = false;
+    _offlineEstablished = false;
+    lastWorkspaceCheck = null;
+    photoChecksIncomplete = false;
+    _clearPrivate();
+    workspace = null;
+    workspaces = workspaces.where((row) => row['id'] != workspaceId).toList();
+    discoveryIncomplete = true;
+    _periodic?.cancel();
+    _accessProblem = const ApiFailure(403).toString();
+    _notify();
+    if (scope != null) await _stored((store) => store.removeWorkspace(scope));
+  }
 
   static Object _mediaScope(Json access) {
     final role = access['role'];
@@ -371,8 +941,12 @@ class InboxModel extends ChangeNotifier {
           _expire();
         } else {
           // A slow wake read can expire while its previous private state is still hidden.
-          _readFailed(run, const ApiFailure(0));
-          _finishRead(run);
+          unawaited(
+            _readFailed(
+              run,
+              const ApiFailure(0),
+            ).whenComplete(() => _finishRead(run)),
+          );
         }
       }
     });
@@ -381,11 +955,19 @@ class InboxModel extends ChangeNotifier {
     final previousDetailRead = _detailRead;
     _notify();
     try {
-      final previousAccess = access ?? await _readAccess(id, run.future);
+      final previousAccess =
+          access ?? await _readAccess(id, run, startChecks: true);
       if (!identical(_refresh, run)) return;
+      Json? newDetail;
+      // Check the open photo before requesting a page or a batch of cached IDs.
+      if (requestedDetail != null && offlineStore != null) {
+        newDetail = await _checkedCapture(id, requestedDetail, run);
+        if (!identical(_refresh, run)) return;
+      }
       final refreshed = <Json>[];
       String? next;
       for (var page = 0; page < _pages; page++) {
+        final order = ++_observation;
         final (rows, following) = await _readPage(
           id,
           queryFilter,
@@ -393,34 +975,48 @@ class InboxModel extends ChangeNotifier {
           run.future,
         );
         if (!identical(_refresh, run)) return;
-        refreshed.addAll(rows);
+        await _observeRows(rows, order);
+        if (!identical(_refresh, run)) return;
+        for (final row in rows.where(_currentRow)) {
+          refreshed.add(row);
+        }
         next = following;
         if (next == null) break;
       }
       final fresh = {for (final item in refreshed) item['id'] as String: item};
       // New arrivals can displace an authorized Capture beyond the loaded pages.
       final retain = {
-        ...selected,
-        ...drafts.keys,
+        ..._selected,
+        ..._drafts.keys,
         ..._pending.keys,
+        ..._uncertainFavorites.keys,
         ..._unfinishedTagTargets,
       };
       if (requestedDetail != null) retain.add(requestedDetail);
-      Json? newDetail;
       for (final captureId in retain) {
+        if (captureId == requestedDetail && offlineStore != null) {
+          if (newDetail != null && _currentRow(newDetail)) {
+            fresh[captureId] = newDetail;
+          } else {
+            newDetail = null;
+            fresh.remove(captureId);
+          }
+          continue;
+        }
         if (fresh.containsKey(captureId) && captureId != requestedDetail) {
           continue;
         }
-        final row = await _readCapture(id, captureId, run.future);
+        final row = await _checkedCapture(id, captureId, run);
         if (!identical(_refresh, run)) return;
         if (captureId == requestedDetail) newDetail = row;
+
         if (row == null) {
           fresh.remove(captureId);
         } else {
           fresh[captureId] = row;
         }
       }
-      final newAccess = await _readAccess(id, run.future);
+      final newAccess = await _readAccess(id, run);
       if (!identical(_refresh, run)) return;
       // Page and detail responses can predate a membership or visibility change.
       if (_mediaScope(previousAccess) != _mediaScope(newAccess)) {
@@ -435,9 +1031,20 @@ class InboxModel extends ChangeNotifier {
         }
         return;
       }
+      final scope = _scope;
+      if (scope != null && workspace?['name'] == null) {
+        final info = await _stored((store) => store.workspaceInfo(scope));
+        if (!identical(_refresh, run)) return;
+        if (info != null) workspace = info;
+      }
       final previouslyExportAuthorized = _exportAuthorized;
       final waking = _wakeAttempt != null;
       access = newAccess;
+      _editScope = _mediaScope(newAccess);
+      _concealEdits = false;
+      offline = false;
+      offlineLocked = false;
+      _offlineEstablished = false;
       _wakeAttempt = null;
       _exportAuthorized = canExport;
       var exportRevoked = previouslyExportAuthorized && !_exportAuthorized;
@@ -464,6 +1071,7 @@ class InboxModel extends ChangeNotifier {
         fresh[currentDetail['id'] as String] = currentDetail;
       }
       if (exportRevoked) _authorizationGeneration++;
+      fresh.removeWhere((_, row) => !_currentRow(row));
       _byId = fresh;
       if (_favoriteMessages.containsValue(_notice)) _notice = null;
       _favoriteMessages.clear();
@@ -483,13 +1091,15 @@ class InboxModel extends ChangeNotifier {
       }
       _uncertainFavorites.removeWhere((id, _) => fresh.containsKey(id));
       items = List.unmodifiable(
-        refreshed.where((item) => fresh.containsKey(item['id'])),
+        refreshed.where(
+          (item) => fresh.containsKey(item['id']) && _currentRow(item),
+        ),
       );
       cursor = next;
-      selected.removeWhere((id) => !fresh.containsKey(id));
+      _selected.removeWhere((id) => !fresh.containsKey(id));
       for (final id in {
-        ...drafts.keys,
-        ...outcomes.keys,
+        ..._drafts.keys,
+        ..._outcomes.keys,
         ..._pending.keys,
         ..._unfinishedTagTargets,
       }) {
@@ -502,8 +1112,9 @@ class InboxModel extends ChangeNotifier {
       _expiry?.cancel();
       _expiry = validity;
       _renewal = null;
+      unawaited(_checkRemaining());
     } catch (error) {
-      _readFailed(run, error);
+      await _readFailed(run, error);
     } finally {
       _finishRead(run);
     }
@@ -533,8 +1144,15 @@ class InboxModel extends ChangeNotifier {
     );
   }
 
-  void _readFailed(Completer<void> run, Object error, {bool paging = false}) {
+  Future<void> _readFailed(
+    Completer<void> run,
+    Object error, {
+    bool paging = false,
+  }) async {
     if (!identical(_refresh, run)) return;
+    if (await _handleMemberReadFailure(error) || !identical(_refresh, run)) {
+      return;
+    }
     final attempt = _wakeAttempt;
     if (!paging &&
         access == null &&
@@ -549,6 +1167,22 @@ class InboxModel extends ChangeNotifier {
     final problem = error is ApiFailure
         ? error.toString()
         : 'Connection unavailable. Pull to refresh.';
+    if (offline || offlineLocked) {
+      _offlineGeneration++;
+      offline = false;
+      offlineLocked = false;
+      _offlineEstablished = false;
+      _unlocking = false;
+      _admitting = false;
+      unlockUnavailable = false;
+      offlineStorageUnavailable = false;
+      _hidePrivate();
+      workspace = {'id': workspaceId};
+      if (error is ApiFailure && error.accessUnavailable) _forgetAllEdits();
+      _accessProblem = problem;
+      _notify();
+      return;
+    }
     if (error is ApiFailure && error.accessUnavailable) {
       _accessProblem = problem;
       _clearPrivate();
@@ -565,6 +1199,10 @@ class InboxModel extends ChangeNotifier {
       if (_notice == previous) _notice = _favoriteMessages[id];
     }
   }
+
+  static bool _offlineFailure(Object error) =>
+      _isTransient(error) ||
+      error is ApiFailure && error.authorizationUnconfirmed;
 
   void _finishRead(Completer<void> run) {
     if (!identical(_refresh, run)) return;
@@ -596,6 +1234,22 @@ class InboxModel extends ChangeNotifier {
     }
   }
 
+  Future<Json?> _checkedCapture(
+    String workspace,
+    String id,
+    Completer<void> run,
+  ) async {
+    final order = ++_observation;
+    final row = await _readCapture(workspace, id, run.future);
+    if (!identical(_refresh, run) && !identical(_detailRead, run)) return null;
+    if (row == null) {
+      await _observe({id: null}, order);
+    } else {
+      await _observeRows([row], order);
+    }
+    return row == null || !_currentRow(row) ? null : row;
+  }
+
   Future<void> loadMore() async {
     final id = workspaceId;
     final next = cursor;
@@ -603,11 +1257,14 @@ class InboxModel extends ChangeNotifier {
     final run = _refresh = Completer<void>();
     _notify();
     try {
+      final order = ++_observation;
       final (rows, following) = await _readPage(id, filter, next, run.future);
+      if (!identical(_refresh, run)) return;
+      await _observeRows(rows, order);
       if (!identical(_refresh, run)) return;
       final seen = {for (final row in items) row['id'] as String};
       final appended = rows
-          .where((row) => seen.add(row['id'] as String))
+          .where((row) => _currentRow(row) && seen.add(row['id'] as String))
           .toList();
       _byId.addEntries(
         appended.map((row) => MapEntry(row['id'] as String, row)),
@@ -617,14 +1274,14 @@ class InboxModel extends ChangeNotifier {
       _pages++;
       _pagingProblem = null;
     } catch (error) {
-      _readFailed(run, error, paging: true);
+      await _readFailed(run, error, paging: true);
     } finally {
       _finishRead(run);
     }
   }
 
   Future<void> setFilter(String value) async {
-    if (value == filter) return;
+    if (offline || value == filter) return;
     _cancelRefresh();
     _detailRead?.complete();
     _detailRead = null;
@@ -641,6 +1298,14 @@ class InboxModel extends ChangeNotifier {
 
   Future<void> _open(String id, {_PreviewKey? rejectedInspection}) async {
     final workspace = workspaceId;
+    if (offline) {
+      if (!canBrowse || !_byId.containsKey(id)) return;
+      _resetInspectionPreview();
+      openId = id;
+      detail = _byId[id];
+      _notify();
+      return;
+    }
     if (workspace == null || access == null || !active) return;
     if (rejectedInspection == null) {
       _resetInspectionPreview();
@@ -659,13 +1324,17 @@ class InboxModel extends ChangeNotifier {
     previews.removeWhere((key, _) => forDetail(key));
     _notify();
     try {
-      final result = await _readCapture(workspace, id, run.future);
+      final result = await _checkedCapture(workspace, id, run);
       if (!identical(_detailRead, run)) return;
       detail = result;
       if (result == null) _forgetMissingDetail(id);
       _notify();
     } catch (error) {
       if (!identical(_detailRead, run)) return;
+      if (await _handleMemberReadFailure(error) ||
+          !identical(_detailRead, run)) {
+        return;
+      }
       if (error is ApiFailure && error.accessUnavailable) {
         _clearPrivate();
         _accessProblem = error.toString();
@@ -682,7 +1351,7 @@ class InboxModel extends ChangeNotifier {
     detail = null;
     _byId.remove(id);
     items = items.where((row) => row['id'] != id).toList();
-    selected.remove(id);
+    _selected.remove(id);
     _forgetEdits(id);
     _invalidatePreviews();
     _notice = 'The open photograph is no longer available.';
@@ -699,13 +1368,14 @@ class InboxModel extends ChangeNotifier {
   }
 
   void clearSelection() {
-    selected.clear();
+    if (_concealEdits) return;
+    _selected.clear();
     _notify();
   }
 
   void toggle(String id) {
     if (access == null || captureFor(id) == null) return;
-    if (!selected.remove(id) && selected.length < 100) selected.add(id);
+    if (!_selected.remove(id) && _selected.length < 100) _selected.add(id);
     _notify();
   }
 
@@ -749,6 +1419,7 @@ class InboxModel extends ChangeNotifier {
       return region;
     } on ApiFailure catch (error) {
       if (current()) {
+        if (await _handleMemberReadFailure(error) || !current()) rethrow;
         if (error.accessUnavailable) {
           _clearPrivate();
           _accessProblem = error.toString();
@@ -763,6 +1434,7 @@ class InboxModel extends ChangeNotifier {
   }
 
   void _invalidatePreviews() {
+    _frames = Expando<({int generation, _PreviewKey key})>();
     _resetPreviewRequests();
     _resetInspectionPreview();
     previewEpoch++;
@@ -825,10 +1497,37 @@ class InboxModel extends ChangeNotifier {
         ? open != null && open['id'] == id && !previewWithdrawn(open)
         : _byId.containsKey(id);
     final workspace = workspaceId;
+    if (offline) {
+      final scope = _scope;
+      final row = captureFor(id);
+      final source = row?['offlinePreviewSourceAssetId'] as String?;
+      if (!canBrowse || scope == null || !visible || source == null) {
+        return (state: 'discarded', bytes: null);
+      }
+      final generation = _offlineGeneration;
+      final bytes = await _stored(
+        (store) => store.read(scope, id, best: detail),
+      );
+      if (bytes == null ||
+          !offline ||
+          !canBrowse ||
+          generation != _offlineGeneration ||
+          (detail && openId != id) ||
+          !identical(captureFor(id), row)) {
+        return (state: 'discarded', bytes: null);
+      }
+      _frames[bytes] = (
+        generation: generation,
+        key: (id: id, rendition: rendition, sourceAssetId: source),
+      );
+      return (state: 'ready', bytes: bytes);
+    }
     if (!active || access == null || workspace == null || !visible) {
       return (state: 'discarded', bytes: null);
     }
-    final sourceAssetId = detail && open != null ? previewSourceId(open) : null;
+    final sourceAssetId = detail && open != null
+        ? previewSourceId(open)
+        : _byId[id]?['offlinePreviewSourceAssetId'] as String?;
     final key = sourceAssetId == null
         ? '$id/$detail'
         : '$id/$detail/$sourceAssetId';
@@ -890,6 +1589,7 @@ class InboxModel extends ChangeNotifier {
     final (:id, :rendition, :sourceAssetId) = loadKey;
     final detail = rendition != _PreviewRendition.grid;
     final inspection = rendition == _PreviewRendition.inspection;
+    final generation = _offlineGeneration;
     bool current() {
       if (cancellation.isCompleted ||
           !identical(
@@ -898,12 +1598,18 @@ class InboxModel extends ChangeNotifier {
           )) {
         return false;
       }
-      if (!detail) return _byId.containsKey(id);
+      if (!detail) {
+        final row = _byId[id];
+        return row != null &&
+            _currentRow(row) &&
+            row['offlinePreviewSourceAssetId'] == sourceAssetId;
+      }
       final photo = this.detail;
       return openId == id &&
           (inspection || identical(_detailRead, detailRead)) &&
           photo != null &&
           photo['id'] == id &&
+          _currentRow(photo) &&
           previewSourceId(photo) == sourceAssetId &&
           !previewWithdrawn(photo);
     }
@@ -952,6 +1658,13 @@ class InboxModel extends ChangeNotifier {
         ]);
         if (!current()) return (state: 'discarded', bytes: null);
         final bytes = preview.bytes;
+        if (bytes != null &&
+            sourceAssetId != null &&
+            _admitting &&
+            generation == _offlineGeneration &&
+            preview.state == 'ready') {
+          _frames[bytes] = (generation: generation, key: loadKey);
+        }
         if (inspection) {
           if (preview.state == 'missing') {
             // A bound request can return 404 when the primary JPEG changes.
@@ -986,6 +1699,9 @@ class InboxModel extends ChangeNotifier {
         return preview;
       } catch (error) {
         if (!current()) return (state: 'discarded', bytes: null);
+        if (await _handleMemberReadFailure(error) || !current()) {
+          return (state: 'discarded', bytes: null);
+        }
         if (error is ApiFailure && error.accessUnavailable) {
           _clearPrivate();
           _accessProblem = error.toString();
@@ -1027,22 +1743,23 @@ class InboxModel extends ChangeNotifier {
     }
     final curation = capture['curation'] as Json;
     _draftBase.putIfAbsent(id, () => curation['revision'] as int);
-    drafts[id] = Map.unmodifiable({
-      ...?drafts[id],
+    _drafts[id] = Map.unmodifiable({
+      ...?_drafts[id],
       'rating': ?rating,
       if (tags != null) 'tags': List<String>.unmodifiable(tags),
     });
-    if (!_pending.containsKey(id)) outcomes.remove(id);
+    if (!_pending.containsKey(id)) _outcomes.remove(id);
     _notify();
   }
 
   void discardEdits(Iterable<String> ids) {
+    if (_concealEdits) return;
     final targets = ids.toSet();
     _discardUnfinishedTags(targets);
     for (final id in targets) {
       _removeDraft(id);
       if (_pending[id]?.operation == 'curation') _pending.remove(id);
-      if (!_pending.containsKey(id)) outcomes.remove(id);
+      if (!_pending.containsKey(id)) _outcomes.remove(id);
     }
     _notify();
   }
@@ -1056,7 +1773,7 @@ class InboxModel extends ChangeNotifier {
       return false;
     }
     if (operation == 'release' &&
-        (ids.any(drafts.containsKey) || hasUnfinishedTagFor(ids))) {
+        (ids.any(_drafts.containsKey) || hasUnfinishedTagFor(ids))) {
       _notice = 'Save or discard every pending edit before release.';
       _notify();
       return false;
@@ -1080,7 +1797,7 @@ class InboxModel extends ChangeNotifier {
       final id = capture['id'] as String;
       if (captureFor(id) == null) continue;
       final curation = capture['curation'] as Json;
-      if (operation == 'curation' && !drafts.containsKey(id)) continue;
+      if (operation == 'curation' && !_drafts.containsKey(id)) continue;
       if (operation != 'curation' && curation['releasedAt'] != null) continue;
       final revision = operation == 'curation'
           ? _draftBase[id]!
@@ -1088,7 +1805,7 @@ class InboxModel extends ChangeNotifier {
       submissions[id] = _PendingChange(
         operation,
         revision,
-        operation == 'curation' ? drafts[id] : null,
+        operation == 'curation' ? _drafts[id] : null,
       );
     }
     await _submit(submissions, operation);
@@ -1117,7 +1834,7 @@ class InboxModel extends ChangeNotifier {
           captureFor(id)?['curation']['revision'] != revision) {
         continue;
       }
-      final draft = drafts[id];
+      final draft = _drafts[id];
       if (operation == 'curation' && draft == null) continue;
       submissions[id] = _PendingChange(
         operation,
@@ -1143,7 +1860,7 @@ class InboxModel extends ChangeNotifier {
     for (final entry in submissions.entries) {
       final change = entry.value;
       _pending[entry.key] = change;
-      outcomes[entry.key] = 'unknown';
+      _outcomes[entry.key] = 'unknown';
       final current = captureFor(entry.key)!['curation'] as Json;
       request.add({
         'id': entry.key,
@@ -1177,7 +1894,7 @@ class InboxModel extends ChangeNotifier {
         final status = item['status'] as String;
         final current = item['current'] as Json?;
         if (current != null) _applyCuration(id, current);
-        outcomes[id] = status;
+        _outcomes[id] = status;
         if (status == 'committed') _acknowledge(id, change, current);
       }
       _notice = submissions.keys.any(_pending.containsKey)
@@ -1225,12 +1942,12 @@ class InboxModel extends ChangeNotifier {
         _ => false,
       };
       if (satisfied) {
-        outcomes[id] = 'confirmed after refresh';
+        _outcomes[id] = 'confirmed after refresh';
         _acknowledge(id, change, current);
         confirmed = true;
         releasedNow = releasedNow || change.operation == 'release';
       } else if (released && change.operation != 'curation') {
-        outcomes[id] = 'unavailable';
+        _outcomes[id] = 'unavailable';
         _pending.remove(id);
       } else {
         change.reviewRevision = current['revision'] as int;
@@ -1245,9 +1962,9 @@ class InboxModel extends ChangeNotifier {
 
   void _acknowledge(String id, _PendingChange change, Json? current) {
     _pending.remove(id);
-    if (change.operation != 'curation' || !drafts.containsKey(id)) return;
-    if (drafts[id]!.length == change.edits!.length &&
-        _matchesEdits(change.edits!, drafts[id]!)) {
+    if (change.operation != 'curation' || !_drafts.containsKey(id)) return;
+    if (_drafts[id]!.length == change.edits!.length &&
+        _matchesEdits(change.edits!, _drafts[id]!)) {
       _removeDraft(id);
     } else if (current?['revision'] case final int revision) {
       _draftBase[id] = revision;
@@ -1255,14 +1972,14 @@ class InboxModel extends ChangeNotifier {
   }
 
   void _removeDraft(String id) {
-    drafts.remove(id);
+    _drafts.remove(id);
     _draftBase.remove(id);
   }
 
   void _forgetEdits(String id) {
     _removeDraft(id);
     _discardUnfinishedTags({id});
-    outcomes.remove(id);
+    _outcomes.remove(id);
     _pending.remove(id);
   }
 
@@ -1271,10 +1988,10 @@ class InboxModel extends ChangeNotifier {
       (!edits.containsKey('tags') ||
           listEquals(edits['tags'] as List?, current['tags'] as List?));
 
-  bool get hasUnfinishedTags => _unfinishedTags.isNotEmpty;
+  bool get hasUnfinishedTags => !_concealEdits && _unfinishedTags.isNotEmpty;
 
   String unfinishedTag(Iterable<String> ids) =>
-      _unfinishedTags[_tagKey(ids)] ?? '';
+      _concealEdits ? '' : _unfinishedTags[_tagKey(ids)] ?? '';
 
   void setUnfinishedTag(Iterable<String> ids, String text) {
     final targets = ids.toSet();
@@ -1292,7 +2009,7 @@ class InboxModel extends ChangeNotifier {
   }
 
   bool hasUnfinishedTagFor(Iterable<String> ids) =>
-      _unfinishedTagTargets.any(ids.toSet().contains);
+      !_concealEdits && _unfinishedTagTargets.any(ids.toSet().contains);
 
   Iterable<String> get _unfinishedTagTargets =>
       _unfinishedTags.keys.expand((key) => key.split(','));
@@ -1307,6 +2024,7 @@ class InboxModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _offlineGeneration++;
     _periodic?.cancel();
     _expiry?.cancel();
     _clearPrivate();

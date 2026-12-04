@@ -180,6 +180,10 @@ public sealed partial class ConfigurationApiTests
         }
         using var denied = await pending;
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        if (revoked)
+            Assert.Equal("membership-revoked", Assert.Single(denied.Headers.GetValues("X-ShutterSpool-Access-Denial")));
+        else
+            Assert.False(denied.Headers.Contains("X-ShutterSpool-Access-Denial"));
         var problem = await denied.Content.ReadFromJsonAsync<JsonElement>(token);
         Assert.Equal(code, problem.GetProperty("errorCode").GetString());
 

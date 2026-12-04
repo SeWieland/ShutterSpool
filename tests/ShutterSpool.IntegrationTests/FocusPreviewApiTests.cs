@@ -87,6 +87,7 @@ public sealed partial class ConfigurationApiTests
         using var revoked = await fixture.Client.GetAsync(crop, token);
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         Assert.False(revoked.Headers.Contains("X-Source-Width"));
+        Assert.Equal("membership-revoked", Assert.Single(revoked.Headers.GetValues("X-ShutterSpool-Access-Denial")));
         var problem = await revoked.Content.ReadFromJsonAsync<JsonElement>(token);
         Assert.Equal("membership-revoked", problem.GetProperty("errorCode").GetString());
         fixture.Client.DefaultRequestHeaders.Authorization = null;

@@ -89,10 +89,14 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
     private static AccessChangeResult ChangeViewerPolicy(AccessChange change, AuthorizationGrant actor, WorkspaceViewerPolicyEntity policy)
     {
         if (!WorkspaceAccessPolicy.CanAdminister(actor.Role)) return new(change.OperationId, Denied);
+        if (change.RequireDeviceUnlockForOfflineBrowsing.HasValue && actor.Role != WorkspaceRole.Owner)
+            return new(change.OperationId, Denied);
         if (policy.Revision != change.ExpectedRevision)
             return new(change.OperationId, Conflict, ViewerPolicy: ViewerPolicy(policy));
         policy.IncludeUnreleased = change.IncludeUnreleased ?? policy.IncludeUnreleased;
         policy.AllowViewerJpegDownloadsAndSharing = change.AllowViewerJpegDownloadsAndSharing ?? policy.AllowViewerJpegDownloadsAndSharing;
+        policy.RequireDeviceUnlockForOfflineBrowsing = change.RequireDeviceUnlockForOfflineBrowsing
+            ?? policy.RequireDeviceUnlockForOfflineBrowsing;
         policy.Revision++;
         return new(change.OperationId, Applied, ViewerPolicy: ViewerPolicy(policy));
     }
@@ -145,7 +149,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database)
     private static WorkspaceMembership Membership(AuthorizationGrant grant) =>
         new(grant.Id, grant.Issuer, grant.Subject, grant.Role, grant.Revision, grant.IsActive, grant.DisplayName);
     private static WorkspaceViewerPolicy ViewerPolicy(WorkspaceViewerPolicyEntity policy) =>
-        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing);
+        new(policy.IncludeUnreleased, policy.Revision, policy.AllowViewerJpegDownloadsAndSharing, policy.RequireDeviceUnlockForOfflineBrowsing);
 
     public Task<bool> IsActiveAsync(string issuer, string subject, CancellationToken cancellationToken) =>
         database.AuthorizationGrants.AsNoTracking().AnyAsync(grant => grant.IsActive && grant.Issuer == issuer && grant.Subject == subject

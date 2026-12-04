@@ -43,14 +43,14 @@ Requests check current membership and permission before execution. Already admit
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /management/access` | Current `membershipId`, `role`, `revision`, capability flags and Viewer policy. Available to every active member. |
+| `GET /management/access` | Current `membershipId`, `role`, `revision`, capability flags and `viewerPolicy`, including offline device unlock. Available to every active member. |
 | `GET /management/members` | Workspace membership records for an Owner or Administrator. |
 | `POST /management/members/{id}/role` | Change an existing member's role, respecting actor/target Owner restrictions. |
 | `POST /management/members/{id}/promote-owner` | Separately confirmed Owner promotion by an Owner. |
 | `POST /management/members/{id}/remove` | Remove a membership under role and last-Owner safeguards. |
 | `POST /management/membership/leave` | Leave the caller's own membership under the last-Owner safeguard. |
-| `GET /management/viewer-policy` | Read `includeUnreleased`, `allowViewerJpegDownloadsAndSharing` and the current policy `revision` as any active member. |
-| `PUT /management/viewer-policy` | Update one or both policy fields as Owner or Administrator. Omitted fields keep their current values. |
+| `GET /management/viewer-policy` | Read `includeUnreleased`, `allowViewerJpegDownloadsAndSharing`, `requireDeviceUnlockForOfflineBrowsing` and the current policy `revision` as any active member. |
+| `PUT /management/viewer-policy` | Owners and Administrators can update the Viewer controls. Only Owners can supply `requireDeviceUnlockForOfflineBrowsing`. Omitted fields keep their current values. |
 
 Capabilities are `canCurate`, `canAdminister`, `canManageMembers` and `canManageOwners`; clients use these returned flags for control availability, while Server authorization remains authoritative.
 Each endpoint selects a named ASP.NET workspace policy; unclassified management endpoints deny access.
@@ -176,7 +176,16 @@ Previews support browsing; the [workflow guide](../../docs/core-workflow.md#3-le
 Use `GET /media/previews/{captureId}/detail?maximumDimension=4096` for the larger fullscreen overview.
 The optional `maximumDimension` on the `grid` and `detail` routes accepts an integer from 64 to 4,096 and overrides both dimensions for that request. The requested size forms part of the cache key.
 The WebP honors the JPEG's display orientation, preserves its proportions and fits within those bounds without upscaling. Ordinary preview cache rules apply.
-Pass the optional `sourceAssetId` UUID on `detail` to require a match with the primary JPEG already on screen. A changed or unavailable source returns `404` for that request.
+Pass the optional `sourceAssetId` UUID on either preview profile to bind the returned pixels to the specified primary JPEG of an Active Capture.
+The Server rechecks current access and the primary JPEG before returning bytes or an unchanged response. A changed, withdrawn or unavailable source returns `404`.
+
+Capture inbox and detail expose `offlinePreviewSourceAssetId` for the currently eligible primary JPEG.
+Use `POST /management/captures/offline-preview-access` with a `captureIds` array of 1–100 UUIDs to check other Captures in the workspace.
+The response contains one `items` entry per distinct ID with `captureId` and `sourceAssetId`. A null source means the Capture or its primary JPEG is unavailable for offline browsing under current workspace visibility.
+The lookup returns metadata only. Viewer JPEG export permission has no effect on eligibility.
+
+A `403` with `X-ShutterSpool-Access-Denial: membership-revoked` confirms loss of access to the selected workspace. The Server sends this header on confirmed membership loss even when the request is for a narrower operation such as a mutation or JPEG download.
+A `403` based solely on role or export permission leaves workspace membership intact and omits the header.
 
 For native-resolution inspection, `GET /media/previews/{captureId}/focus?sourceAssetId={primaryJpegAssetId}&x=5000&y=5000` selects the center of the visually oriented source JPEG.
 For `sourceAssetId`, pass the `previewAssetId` UUID from `GET /management/captures/{captureId}` for the primary JPEG used by the overview. This parameter is required. Both coordinates are integers from 0 to 10,000.

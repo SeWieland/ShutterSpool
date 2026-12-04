@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, RenderImage, RenderObject;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
@@ -95,12 +97,24 @@ class PhotoPreview extends StatefulWidget {
   }) {
     final id = captureId(capture);
     final source = previewSourceId(capture);
+    final offlineSource = capture['offlinePreviewSourceAssetId'] as String?;
     final withdrawn = previewWithdrawn(capture);
     return PhotoPreview._(
-      key: ValueKey((id, detail, source, withdrawn, model.previewEpoch)),
+      key: ValueKey((
+        model,
+        id,
+        detail,
+        source,
+        offlineSource,
+        withdrawn,
+        model.offline,
+        model.previewEpoch,
+      )),
       model: model,
       id: id,
       source: source,
+      offlineSource: offlineSource,
+      epoch: model.previewEpoch,
       revision: model.previewRevision,
       detail: detail,
       withdrawn: withdrawn,
@@ -114,6 +128,8 @@ class PhotoPreview extends StatefulWidget {
     required this.model,
     required this.id,
     required this.source,
+    required this.offlineSource,
+    required this.epoch,
     required this.revision,
     required this.detail,
     required this.withdrawn,
@@ -124,6 +140,8 @@ class PhotoPreview extends StatefulWidget {
   final InboxModel model;
   final String id;
   final String? source;
+  final String? offlineSource;
+  final int epoch;
   final int revision;
   final bool detail;
   final bool withdrawn;
@@ -141,7 +159,11 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   static const _sharpLimit = 2048;
   ImageProvider? _image;
   ImageInfo? _frame;
+  final _paintedImage = GlobalKey();
   Uint8List? _bytes;
+  Uint8List? _displayedBytes;
+  ScrollPosition? _scroll;
+  bool _checkingVisibility = false;
   Completer<void>? _previewRequest;
   Completer<void>? _inspectionRequest;
   VoidCallback? _cancelCandidate;
@@ -162,6 +184,18 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scroll = widget.offlineSource == null
+        ? null
+        : Scrollable.maybeOf(context)?.position;
+    if (identical(scroll, _scroll)) return;
+    _scroll?.removeListener(_checkVisibilityAfterFrame);
+    _scroll = scroll;
+    _scroll?.addListener(_checkVisibilityAfterFrame);
+  }
+
+  @override
   void didUpdateWidget(PhotoPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.withdrawn && oldWidget.revision != widget.revision) {
@@ -174,8 +208,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   bool _current(int epoch, [int? revision]) {
     final model = widget.model;
     final detail = model.detail;
-    return model.active &&
-        model.access != null &&
+    return model.canBrowse &&
         model.previewEpoch == epoch &&
         (revision == null || model.previewRevision == revision) &&
         (!widget.detail ||
@@ -223,14 +256,22 @@ class _PhotoPreviewState extends State<PhotoPreview> {
       return;
     }
     if (listEquals(bytes, _bytes)) {
+      _bytes = bytes;
+      _checkVisibilityAfterFrame();
       _trySharpen();
       return;
     }
     _cancelCandidate?.call();
-    _decode(bytes, _PreviewQuality.fit);
+    _decode(
+      bytes,
+      model.offline && widget.detail
+          ? _PreviewQuality.inspection
+          : _PreviewQuality.fit,
+    );
   }
 
   void _trySharpen() {
+    if (widget.model.offline) return;
     final viewport = widget.zoomedViewport;
     final bytes = _bytes;
     final image = _frame?.image;
@@ -325,7 +366,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
           _clearFrame();
           _image = candidate;
           _frame = frame;
-          _bytes = quality == _PreviewQuality.inspection ? null : bytes;
+          _bytes = bytes;
           _quality = quality;
           _sharpenAttempted = quality != _PreviewQuality.fit;
         });
@@ -348,11 +389,74 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     _frame = null;
     _image = null;
     _bytes = null;
+    _displayedBytes = null;
     _quality = _PreviewQuality.fit;
+  }
+
+  void _checkVisibilityAfterFrame() {
+    if (_checkingVisibility || _bytes == null || widget.offlineSource == null) {
+      return;
+    }
+    _checkingVisibility = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingVisibility = false;
+      if (!mounted || !_current(widget.epoch)) return;
+      final bytes = _bytes;
+      if (bytes == null || !_hasVisiblePixels()) {
+        _displayedBytes = null;
+        return;
+      }
+      if (identical(bytes, _displayedBytes)) return;
+      _displayedBytes = bytes;
+      unawaited(
+        widget.model.admitDisplayed(
+          widget.id,
+          bytes,
+          detail: widget.detail,
+          inspection:
+              !widget.model.offline && _quality == _PreviewQuality.inspection,
+          sourceAssetId: widget.offlineSource!,
+        ),
+      );
+    });
+  }
+
+  bool _hasVisiblePixels() {
+    if (ModalRoute.isCurrentOf(context) == false) return false;
+    final render = _paintedImage.currentContext?.findRenderObject();
+    if (render is! RenderImage || !render.attached || !render.hasSize) {
+      return false;
+    }
+    final image = render.image!;
+    final size = Size(image.width.toDouble(), image.height.toDouble());
+    final pixels = Alignment.center.inscribe(
+      applyBoxFit(render.fit!, size, render.size).destination,
+      render.paintBounds,
+    );
+    var visible = MatrixUtils.transformRect(
+      render.getTransformTo(null),
+      pixels,
+    ).intersect(Offset.zero & MediaQuery.sizeOf(context));
+    RenderObject child = render;
+    // Lazy lists build ahead; only the pixels inside every paint clip count.
+    var parent = child.parent;
+    while (parent != null) {
+      if (visible.isEmpty) return false;
+      if (!parent.paintsChild(child)) return false;
+      if (parent.describeApproximatePaintClip(child) case final clip?) {
+        visible = visible.intersect(
+          MatrixUtils.transformRect(parent.getTransformTo(null), clip),
+        );
+      }
+      child = parent;
+      parent = child.parent;
+    }
+    return visible.isFinite && !visible.isEmpty;
   }
 
   @override
   void dispose() {
+    _scroll?.removeListener(_checkVisibilityAfterFrame);
     _previewRequest?.complete();
     _inspectionRequest?.complete();
     _cancelCandidate?.call();
@@ -362,6 +466,12 @@ class _PhotoPreviewState extends State<PhotoPreview> {
 
   @override
   Widget build(BuildContext context) {
+    // Recheck after uncovering this route as well as after decoding or scrolling.
+    if (ModalRoute.isCurrentOf(context) == false) {
+      _displayedBytes = null;
+    } else {
+      _checkVisibilityAfterFrame();
+    }
     final theme = Theme.of(context);
     Widget placeholder(String message, IconData icon) => ColoredBox(
       color: theme.colorScheme.surfaceContainer,
@@ -393,6 +503,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     final Widget preview;
     if (frame != null) {
       preview = RawImage(
+        key: _paintedImage,
         image: frame.image,
         scale: frame.scale,
         width: double.infinity,

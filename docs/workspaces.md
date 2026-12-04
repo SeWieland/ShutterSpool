@@ -71,6 +71,16 @@ Viewers use these choices from [Android photograph detail](gallery.md#save-or-sh
 Turning the switch off stops new export requests and retries. An admitted transfer may finish, and copies already saved or shared cannot be recalled.
 Viewers can still browse visible photographs and [check focus in the Android development build](gallery.md#check-focus-at-11).
 
+## Require device unlock for offline browsing
+
+Workspace Owners can open web **Settings → Members → Offline browsing** and use **Require device unlock for offline browsing**.
+The switch starts off for new and existing workspaces and applies to all workspace roles.
+When it is on, the Android app asks for screen unlock before showing offline photos and when returning from the background.
+If someone changes this setting or a Viewer setting while you are editing, review the refreshed settings before retrying.
+If the outcome is uncertain, use **Check previous change**.
+
+The app applies policy changes when it can check access again. A device that stays disconnected uses its last confirmed policy. See [offline viewing and recovery on Android](gallery.md#browse-saved-photos-offline-on-android).
+
 ## Invite a member
 
 Owners and Administrators open **Settings → Members → Invitations**, enter the recipient's **Email address**, choose **Offered role**, and select **Create invitation**.
@@ -111,6 +121,7 @@ Later requests and bulk items use the new permissions. A denied action does not 
 
 Visibility changes apply to new reads; a response already in progress may finish.
 Live connections recheck access within 60 seconds and on reconnect. Previously delivered bytes cannot be recalled.
+Android devices check saved previews after reconnecting. See the [limits of offline viewing](gallery.md#browse-saved-photos-offline-on-android).
 Removing membership does not cancel already authorized durable delivery work.
 
 Membership, Owner and Viewer-policy changes check current authority again inside their atomic, audited update.

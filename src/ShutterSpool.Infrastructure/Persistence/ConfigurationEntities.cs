@@ -125,6 +125,7 @@ internal sealed class WorkspaceViewerPolicyEntity
     public int Id { get; set; } = 1;
     public bool IncludeUnreleased { get; set; }
     public bool AllowViewerJpegDownloadsAndSharing { get; set; }
+    public bool RequireDeviceUnlockForOfflineBrowsing { get; set; }
     public long Revision { get; set; }
 }
 

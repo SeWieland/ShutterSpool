@@ -116,6 +116,7 @@ internal static class CaptureDownloadEndpoint
         http.Response.Headers.Remove(HeaderNames.ContentDisposition);
         http.Response.ContentLength = null;
         http.Response.ContentType = null;
+        if (status == 403) WorkspaceAuthorizationResultHandler.SetAccessDenialHeader(http, code);
         if (status == 429) http.Response.Headers.RetryAfter = "2";
         return Results.Problem(statusCode: status, title: status switch
         {

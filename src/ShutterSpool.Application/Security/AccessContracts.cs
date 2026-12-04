@@ -14,10 +14,12 @@ public interface IAccessGrantStore
 
 public enum AccessChangeKind { Role, PromoteOwner, Remove, Leave, ViewerPolicy }
 public sealed record WorkspaceMembership(Guid Id, string Issuer, string Subject, WorkspaceRole Role, long Revision, bool IsActive, string? DisplayName = null);
-public sealed record WorkspaceViewerPolicy(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing = false);
+public sealed record WorkspaceViewerPolicy(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing = false,
+    bool RequireDeviceUnlockForOfflineBrowsing = false);
 public sealed record AccessChange(Guid OperationId, string ActorIssuer, string ActorSubject, Guid TargetId,
     long ExpectedRevision, AccessChangeKind Kind, WorkspaceRole? Role = null, bool Confirmed = false,
-    bool? IncludeUnreleased = false, bool? AllowViewerJpegDownloadsAndSharing = null);
+    bool? IncludeUnreleased = false, bool? AllowViewerJpegDownloadsAndSharing = null,
+    bool? RequireDeviceUnlockForOfflineBrowsing = null);
 public sealed record AccessChangeResult(Guid OperationId, string Status, WorkspaceMembership? Membership = null,
     WorkspaceViewerPolicy? ViewerPolicy = null)
 {

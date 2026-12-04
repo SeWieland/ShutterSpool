@@ -11,7 +11,7 @@ import { type BaseRequestBuilder, type Guid, type Parsable, type ParsableFactory
  */
 export interface WithProfileItemRequestBuilder extends BaseRequestBuilder<WithProfileItemRequestBuilder> {
     /**
-     * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
+     * Request a grid or detail preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG. A withdrawn or changed source returns 404.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      * @throws {HttpValidationProblemDetails} error when the service returns a 400 status code
@@ -21,14 +21,14 @@ export interface WithProfileItemRequestBuilder extends BaseRequestBuilder<WithPr
      */
      get(requestConfiguration?: RequestConfiguration<WithProfileItemRequestBuilderGetQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
-     * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
+     * Request a grid or detail preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG. A withdrawn or changed source returns 404.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<WithProfileItemRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
 }
 /**
- * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
+ * Request a grid or detail preview. sourceAssetId binds the preview to the active Capture's visible primary JPEG. A withdrawn or changed source returns 404.
  */
 export interface WithProfileItemRequestBuilderGetQueryParameters {
     maximumDimension?: number;

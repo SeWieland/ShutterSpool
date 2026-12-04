@@ -64,7 +64,7 @@ class LiveUpdates {
                   .toLowerCase() !=
               'text/event-stream') {
         CompanionApi.discard(response);
-        throw const ApiFailure(0);
+        throw ApiFailure(response.statusCode);
       }
 
       attempt.handshake = Timer(
@@ -143,12 +143,15 @@ class LiveUpdates {
       contentType: 'text/plain',
       abortTrigger: attempt.abort.future,
     );
+    if (response.statusCode != 200) {
+      CompanionApi.discard(response);
+      throw ApiFailure(response.statusCode);
+    }
     await CompanionApi.boundedBytes(
       response,
       _frameLimit,
       abortTrigger: attempt.abort.future,
     );
-    if (response.statusCode != 200) throw const ApiFailure(0);
   }
 
   Stream<String> _frames(Stream<List<int>> stream) {
