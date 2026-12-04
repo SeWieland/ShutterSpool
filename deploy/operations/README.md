@@ -52,7 +52,7 @@ The package uses standard .NET configuration with three files:
 | --- | --- | --- |
 | `appsettings.json` | Shared defaults and workspace definitions: allocations, paths and initial identities. | Server and maintenance |
 | `appsettings.Production.json` | Runtime connection strings, application secrets and production-only settings. | Server only |
-| `appsettings.Maintenance.json` | Runtime connections needed for validation, migration connections and the retained encryption key. | Maintenance only |
+| `appsettings.Maintenance.json` | Runtime connections needed for validation, migration connections and retained deployment and workspace keys. | Maintenance only |
 
 Edit the supplied files for your installation. Server selects Production; the operator container selects Maintenance.
 .NET loads `appsettings.json` and the selected environment file automatically, with normal environment-variable/command-line overrides.
@@ -279,6 +279,8 @@ Native recovery depends on the provider and configured account factors; email re
 
 If no existing Owner identity can be recovered, a trusted application/database operator may repair the workspace grant manually as exceptional maintenance. This requires privileged access and responsibility for the exact principal, workspace, remaining Owners and current authorization state. ShutterSpool supplies no custom recovery command, request, representative/contact registry or notification workflow.
 
+With the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint) enabled, direct database repair bypasses the access revision recorded by normal membership changes. Keep writers, outbound delivery and admission fenced while the independent authority verifies the intended grant change and reconciles the resulting access state. If the authority has no supported reconciliation path, keep the installation sealed until the operator can establish trusted state.
+
 Initial Owner provisioning remains explicit, locally audited and independent of SMTP. Ordinary restart cannot take over a workspace or replay its initial grant. Keep a current authorization checkpoint outside backups and reconcile current memberships and credentials before reopening restored state; an older database alone cannot establish current authority.
 
 ## Supported recovery boundary
@@ -286,7 +288,7 @@ Initial Owner provisioning remains explicit, locally audited and independent of 
 This package supports recovery of a complete consistent backup when no privacy erasure has occurred since its recovery point.
 Recovery from a backup predating erasure, or with uncertain erasure history, is unsupported.
 Existing suppression import/startup safeguards remain; never disable them to force a restore.
-The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package supplied from outside the backup, with the matching snapshot identity and deployment encryption key.
+The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package from outside the backup, with the matching snapshot identity and the key used to protect the workspace's credentials. A workspace without its own configured key inherits the deployment key.
 Ordinary startup cannot detect arbitrary database rollback or prove supplied suppression evidence is newest.
 
 Preserve the matching application databases, entire spool/recovery storage, configuration, deployment encryption key and required identity state together. Include the enrolled key for each workspace that has [its own encryption key](../../src/ShutterSpool.Server/README.md#local-security-configuration).

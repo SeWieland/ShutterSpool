@@ -75,7 +75,7 @@ Owners/Administrators enter an email address and non-Owner role. A focused backe
 The exact signed-in issuer/subject must explicitly accept using a fresh verified API access token. A browser profile, matching email or provider role cannot substitute for that check.
 See the [operator procedure](../../deploy/operations/README.md#prepare-invited-accounts-and-recipients) and [recipient guide](../workspaces.md#join-an-invited-workspace). External OIDC sign-in remains supported; automated account enrollment is Keycloak-specific.
 
-Creation, renewal and cancellation check current Administrator permission once at endpoint admission; admitted work may finish after that authority changes. No transactional actor recheck or original-inviter membership dependency is required.
+Creation, renewal and cancellation check current invitation authority at endpoint admission and again inside the tenant access-change transaction. The acting member must still be an active Owner or Administrator.
 Local offer changes, minimal audit and operation result commit together. Acceptance checks the exact recipient, current revision/state and PostgreSQL time under the tenant consistency boundary, then commits membership and accepted offer together.
 An issued offer survives its inviter's later demotion, removal or departure. Removing the recipient still invalidates their pending offers atomically.
 Acceptance/replay cannot change an existing role or undo later removal. A cancelled offer does not revoke a membership that already joined.
@@ -90,7 +90,7 @@ Ordinary enrollment uses native email/account control; a stolen setup link may e
 An ordinary restart never replays that grant or substitutes the deployment operator as a workspace member.
 Initial provisioning works without SMTP or a verified email. There is no default password, automatic first-login enrollment or unauthenticated recovery endpoint.
 
-Recover the same existing Owner identity through native IdP self-service or trusted administration, then use normal local Owner management. If no Owner identity is recoverable, a trusted application/database operator may repair the local grant as exceptional maintenance; there is no application recovery subsystem. See [Owner login recovery](../../deploy/operations/README.md#owner-login-recovery) for the operational boundary. Provider administration and attribution belong to the operator; a Server audit entry identifies the authenticated principal and does not prove which operator used IdP impersonation.
+Recover the same existing Owner identity through native IdP self-service or trusted administration, then use normal local Owner management. If no Owner identity is recoverable, follow [Owner login recovery](../../deploy/operations/README.md#owner-login-recovery) for exceptional grant repair and any independent checkpoint requirements. Provider administration and attribution belong to the operator; a Server audit entry identifies the authenticated principal and does not prove which operator used IdP impersonation.
 
 Member names are display-only claims cached when the member calls authenticated `GET /management/access`. Missing names fall back to the subject and may remain absent until that person accesses the workspace. There is no identity directory lookup, and names never authorize a grant.
 
