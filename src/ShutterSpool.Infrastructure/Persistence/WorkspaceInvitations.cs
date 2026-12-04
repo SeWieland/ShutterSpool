@@ -51,10 +51,14 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
         await LockAsync(cancellationToken);
         database.ChangeTracker.Clear();
         DateTimeOffset now = await DatabaseNowAsync(cancellationToken);
-        AuthorizationGrant? actor = await database.AuthorizationGrants.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.Issuer == change.ActorIssuer && item.Subject == change.ActorSubject, cancellationToken);
-        if (change is not WorkspaceInvitationAccept && (actor?.IsActive != true || !WorkspaceAccessPolicy.CanAdminister(actor.Role)))
-            return new(change.OperationId, Denied);
+        AuthorizationGrant? actor = null;
+        if (recovery?.Enabled == true)
+        {
+            actor = await database.AuthorizationGrants.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.Issuer == change.ActorIssuer && item.Subject == change.ActorSubject, cancellationToken);
+            if (change is not WorkspaceInvitationAccept && (actor?.IsActive != true || !WorkspaceAccessPolicy.CanAdminister(actor.Role)))
+                return new(change.OperationId, Denied);
+        }
         string request = SerializeInvitationRequest(change);
         WorkspaceAccessOperationEntity? recorded = await database.Set<WorkspaceAccessOperationEntity>().AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == change.OperationId, cancellationToken);

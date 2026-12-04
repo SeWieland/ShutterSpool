@@ -75,7 +75,7 @@ Owners/Administrators enter an email address and non-Owner role. A focused backe
 The exact signed-in issuer/subject must explicitly accept using a fresh verified API access token. A browser profile, matching email or provider role cannot substitute for that check.
 See the [operator procedure](../../deploy/operations/README.md#prepare-invited-accounts-and-recipients) and [recipient guide](../workspaces.md#join-an-invited-workspace). External OIDC sign-in remains supported; automated account enrollment is Keycloak-specific.
 
-Creation, renewal and cancellation check current invitation authority at endpoint admission and again inside the tenant access-change transaction. The acting member must still be an active Owner or Administrator.
+Creation, renewal and cancellation check current invitation authority at endpoint admission. On an ordinary installation, admitted work may finish after the actor loses authority. With the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint) enabled, the tenant transaction also verifies that the actor is still an active Owner or Administrator and records the actor's grant identity and revision for recovery.
 Local offer changes, minimal audit and operation result commit together. Acceptance checks the exact recipient, current revision/state and PostgreSQL time under the tenant consistency boundary, then commits membership and accepted offer together.
 An issued offer survives its inviter's later demotion, removal or departure. Removing the recipient still invalidates their pending offers atomically.
 Acceptance/replay cannot change an existing role or undo later removal. A cancelled offer does not revoke a membership that already joined.
@@ -164,7 +164,7 @@ APIs return a generated Source password only at creation or explicit credential 
 
 ## Constraints for changes
 
-- Authorize request admission in `ShutterSpool.Server`. Membership, Owner and Viewer-policy changes also recheck current authority inside their atomic tenant update; invitation administration uses admission alone.
+- Authorize request admission in `ShutterSpool.Server`. Recheck current authority inside atomic membership, Owner and Viewer-policy updates. Apply the transactional invitation authority check when the independent recovery checkpoint is enabled.
 - Treat the client, preview service, cache, and identity-provider roles as supporting layers, never as an independent authorization authority.
 - Keep local grants and credential state durable in PostgreSQL; tolerate cache loss safely.
 - Preserve issuer and subject as the stable person reference. Do not make provider-specific identities durable owners of media or workflow records.

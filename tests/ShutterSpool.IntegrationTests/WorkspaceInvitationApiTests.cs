@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using ShutterSpool.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using ShutterSpool.Application.Workspaces;
 using Microsoft.IdentityModel.Tokens;
 using ShutterSpool.Application.Security;
 using ShutterSpool.Infrastructure.Persistence;
@@ -175,6 +177,32 @@ public sealed partial class WorkspaceTenancyHttpTests
         Assert.False(await verify.ServiceProvider.GetRequiredService<IAccessGrantStore>().IsActiveAsync(Issuer, "unverified", Token));
     }
 
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.Forbidden)]
+    public async Task Invitation_admitted_before_inviter_loses_access_observes_the_workspace_checkpoint_mode(bool protectedAccess, HttpStatusCode expected)
+    {
+        var enrollment = new InvitationEnrollment();
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        await using var fixture = await TenantHttpFixture.CreateAsync(services =>
+        {
+            services.AddSingleton<IAccountEnrollment>(enrollment);
+            services.AddScoped(provider => new RecoveryCheckpoint(config, provider.GetRequiredService<WorkspaceContext>()));
+        });
+        var workspace = fixture.Workspaces[0];
+        await fixture.SetGrantAsync(workspace, "departing-inviter", true);
+        enrollment.DuringResolution = () => fixture.SetGrantAsync(workspace, "departing-inviter", false);
+        config["ShutterSpool:RecoveryCheckpoint:Enabled"] = protectedAccess.ToString();
+        using var inviter = fixture.Client("departing-inviter");
+        var request = new WorkspaceInvitationCreateRequest(Guid.NewGuid(), "selected@example.test");
+        using var admitted = await SendAsync(inviter, HttpMethod.Post, "/management/invitations", workspace.Id, request);
+        Assert.Equal(expected, admitted.StatusCode);
+        Assert.Equal(protectedAccess ? 0 : 1, enrollment.SetupCalls);
+        using var later = await SendAsync(inviter, HttpMethod.Post, "/management/invitations", workspace.Id, request with { OperationId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Forbidden, later.StatusCode);
+        Assert.Equal(1, enrollment.ResolveCalls);
+    }
+
     [Fact]
     public async Task Workspace_invitation_HTTP_authorizes_email_enrollment_and_retries_setup_without_duplicate_offer()
     {
@@ -254,12 +282,13 @@ public sealed partial class WorkspaceTenancyHttpTests
         public string ResolveStatus { get; set; } = "resolved";
         public string SetupStatus { get; set; } = "not-required";
 
-        public Task<AccountEnrollmentResult> ResolveAsync(string email, CancellationToken cancellationToken)
+        public Func<Task>? DuringResolution { get; set; }
+        public async Task<AccountEnrollmentResult> ResolveAsync(string email, CancellationToken cancellationToken)
         {
             ResolveCalls++;
+            if (DuringResolution is not null) await DuringResolution();
             Assert.Equal("selected@example.test", email);
-            return Task.FromResult(new AccountEnrollmentResult(ResolveStatus,
-                ResolveStatus == "resolved" ? new(Issuer, "selected-reference", email) : null));
+            return new(ResolveStatus, ResolveStatus == "resolved" ? new(Issuer, "selected-reference", email) : null);
         }
 
         public Task<string> SendSetupEmailAsync(AccountEnrollmentIdentity account, CancellationToken cancellationToken)
