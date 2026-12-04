@@ -57,7 +57,7 @@ The package uses standard .NET configuration with three files:
 Edit the supplied files for your installation. Server selects Production; the operator container selects Maintenance.
 .NET loads `appsettings.json` and the selected environment file automatically, with normal environment-variable/command-line overrides.
 There are no custom file readers or configuration-loading hooks.
-Workspace definitions exist once in the shared base. Keep runtime credentials and the encryption key consistent where both environment files need them.
+Keep allocation and identity definitions in the shared base. Use the private environment files for their credentials and encryption keys. Where both environments consume a key, supply the same value to both.
 
 The `studio` definition in `appsettings.json` contains its allocation, initial Owner and setup attribution:
 
@@ -137,7 +137,7 @@ Moving a validated database/root during recovery requires stopped writers and re
 
 ### Require terms for a new workspace
 
-Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix.
+Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix. Recipients review and accept the current text [when they join](../../docs/workspaces.md#join-an-invited-workspace).
 The exact UTF-8 text determines the version (lowercase SHA-256). An empty text leaves invitations waiting for terms.
 The runtime database role can read the published text. Only stopped-writer maintenance can replace it.
 To revise it, set the new text in the manifest and run the following command using the current workspace ID and published version. Use `unpublished` for the first publication after an empty text.
@@ -289,9 +289,11 @@ Existing suppression import/startup safeguards remain; never disable them to for
 The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package supplied from outside the backup, with the matching snapshot identity and deployment encryption key.
 Ordinary startup cannot detect arbitrary database rollback or prove supplied suppression evidence is newest.
 
-Preserve the matching application database, entire spool/recovery storage, encryption key, configuration and required identity state together.
+Preserve the matching application databases, entire spool/recovery storage, configuration, deployment encryption key and required identity state together. Include the enrolled key for each workspace that has [its own encryption key](../../src/ShutterSpool.Server/README.md#local-security-configuration).
 Do not regenerate missing keys. A successful dump is not restore proof.
 Acknowledgements and edits after the recovery point are absent; restoring cannot undo remote deliveries.
+
+If you enable the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint), keep writer startup, restore selection and traffic admission under your independent authority's procedure. It must confirm the archive's eligibility and verify the restored data and access revisions against its current record. The ordinary startup commands below apply to installations without that profile.
 
 ## Stop writers before capture
 
@@ -354,7 +356,7 @@ The release manifest identifies artifacts, not backup completeness.
 The archive and roles dump contain secrets. Encrypt the completed set under operator custody and keep recovery keys separately accessible.
 Time and space grow with retained originals; a backup on the same failed disk provides no independent recovery.
 For an upgrade, leave the writers stopped after verifying the recovery set and continue with [Upgrade and rollback](#upgrade-and-rollback).
-At the end of a backup-only window, restart the selected graph and verify health and authenticated media access:
+At the end of a backup-only window on an ordinary installation, restart the selected graph and verify health and authenticated media access:
 
 ```sh
 docker compose up --detach --wait --wait-timeout 240
@@ -364,6 +366,8 @@ docker compose exec -T server dotnet ShutterSpool.Server.dll --health-check
 Label a failed capture incomplete. Inspect service states before deliberately resuming; preserve partial backup and original volumes.
 
 ## Restore into an isolated candidate
+
+For an installation with the independent checkpoint enabled, use your recovery authority's procedure to select and verify the archive. Keep the candidate isolated from the live checkpoint socket and keep Server, camera edges and delivery workers stopped during candidate verification. The database and storage staging steps below still apply. Follow your authority's procedure for writer startup and admission on the verified target.
 
 Use the same compatible package/image, a new directory/project name and empty volumes.
 Keep the original installation and backup intact. Restore configuration privately, preserving ownership, then change `COMPOSE_PROJECT_NAME` before any Compose command.
@@ -419,7 +423,7 @@ Restore every additional workspace database/root during the same interval. Reest
 Any failed restore leaves the candidate closed.
 Compare complete spool inventory and representative original hashes with the backup, including numeric ownership.
 
-Isolate delivery destinations or preserve their original storage identity and account for at-least-once retries before starting Server.
+On an ordinary installation, isolate delivery destinations or preserve their original storage identity and account for at-least-once retries before starting Server.
 Server resumes workers after recovery; unpublished HTTP ports do not suppress outbound delivery.
 Start only selected private dependencies and Server, without starting the proxy/edges:
 
@@ -434,6 +438,8 @@ Verify Source/Capture identities, curation, original hashes and delivery outcome
 Open traffic only after validation and deliberate operator cutover. Stop isolated validation candidates and preserve their volumes afterward.
 
 ## Upgrade and rollback
+
+If the independent checkpoint profile is enabled, perform the stopped-writer upgrade and restart through the operator's recovery authority. Keep its eligibility, startup and admission checks in force throughout rollback.
 
 1. Check that `upgradeBaseline.publishedRelease` in the new `release-manifest.json` names the installed release tag. That tag is the installed manifest's version prefixed with `v`. If the tag differs or the field is empty, stop before replacing the package.
 2. [Stop writers](#stop-writers-before-capture) and [capture a complete backup](#capture-a-complete-backup). Verify the recovery set and retain it with the predecessor package. Keep writers stopped through package replacement and migration. Keep public traffic blocked at the operator's proxy or firewall throughout validation.
