@@ -317,7 +317,8 @@ The release manifest identifies artifacts, not backup completeness.
 
 The archive and roles dump contain secrets. Encrypt the completed set under operator custody and keep recovery keys separately accessible.
 Time and space grow with retained originals; a backup on the same failed disk provides no independent recovery.
-After checking every capture, restart the selected graph and verify health and authenticated media access:
+For an upgrade, leave the writers stopped after verifying the recovery set and continue with [Upgrade and rollback](#upgrade-and-rollback).
+At the end of a backup-only window, restart the selected graph and verify health and authenticated media access:
 
 ```sh
 docker compose up --detach --wait --wait-timeout 240
@@ -398,11 +399,17 @@ Open traffic only after validation and deliberate operator cutover. Stop isolate
 
 ## Upgrade and rollback
 
-Use only the release's explicitly named compatible predecessor.
-Drain writers, capture a verified recovery set, replace the package and complete its required recovery checks before reopening traffic.
-If the selected compatible predecessor used HTTP callbacks, prepare the [dedicated HTTPS callback certificate and trust file](../certificates/README.md#required-files) before starting the new package.
-When the release manifest specifies `tenantMigrations: true`, use the explicit [workspace upgrade command](#upgrade-databases) with operator migration credentials. A manifest specifying `tenantMigrations: false` skips that step.
-Keep the whole instance closed until all registered databases, storage identities, keys, allocation limits and recovery checks pass. A maintenance page alone does not stop writers.
+1. Check that `upgradeBaseline.publishedRelease` in the new `release-manifest.json` names the installed release tag. That tag is the installed manifest's version prefixed with `v`. If the tag differs or the field is empty, stop before replacing the package.
+2. [Stop writers](#stop-writers-before-capture) and [capture a complete backup](#capture-a-complete-backup). Verify the recovery set and retain it with the predecessor package. Keep writers stopped through package replacement and migration. Keep public traffic blocked at the operator's proxy or firewall throughout validation.
+3. Reapply the existing Compose project name, service choices, database targets, workspace mounts, keys, configuration and identity settings to the new package. Preserve its version and pinned `SERVER_IMAGE` digest.
+   Privately inspect the resolved configuration with `docker compose --profile maintenance config` before running maintenance or restarting services. Confirm Server and maintenance reach the intended databases and retained workspace allocations, and that bundled volumes still point to the installed state. Relative bind sources can change when the new package is extracted elsewhere.
+   If the predecessor used HTTP callbacks, prepare the [dedicated HTTPS callback certificate and trust file](../certificates/README.md#required-files) before starting the new package.
+4. If `upgradeBaseline.tenantMigrations` is `true`, run the [workspace upgrade command](#upgrade-databases) from the new package with PostgreSQL available and operator migration credentials. A value of `false` skips that step.
+5. Before starting Server, preserve destination identities and account for at-least-once delivery retries. Outbound delivery can resume while public ingress is blocked, and rollback cannot undo a remote delivery.
+   Start the selected dependencies, Server and HTTPS proxy with admission still restricted. Keep the configured application and issuer HTTPS origins reachable for the operator's authenticated checks, and keep issuer discovery reachable from Server. Verify health, registered databases, storage identities, keys, allocation limits and authenticated access to retained media.
+   Start the enabled camera edges from the new package while camera admission is still restricted. Verify edge startup before reopening traffic. If you introduced or changed the callback HTTPS identity, follow the controlled upload check in the [certificate replacement procedure](../certificates/README.md#controlled-replacement) with public traffic still blocked.
+
+A maintenance page alone does not stop writers.
 Never run old and new Servers concurrently against one database/spool.
 Failed initialization leaves the installation closed; preserve diagnostics and the pre-upgrade set.
 
