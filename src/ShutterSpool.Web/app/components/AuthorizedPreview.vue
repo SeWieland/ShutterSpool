@@ -42,21 +42,25 @@ function clear(nextState: DisplayState = "pending") {
     etag = undefined;
     state.value = nextState;
 }
-async function applyDerivative({ response, blob, recheck }: Awaited<ReturnType<typeof derivative>>, signal: AbortSignal, dimension?: number) {
+function unavailablePreview(response: Response, recheck?: boolean) {
+    const temporary = !recheck && (response.status >= 500 || response.status === 429);
+    if (temporary && displayedUrl.value && props.sourceId) return;
+    clear("unavailable");
+    if (props.bindSource && (recheck || response.status === 404)) emit('withdrawn');
+}
+function readyPreview({ response, blob, recheck }: Awaited<ReturnType<typeof derivative>>) {
     if (response.status === 304) return;
     const previewState = response.headers.get("X-Preview-State")?.toLowerCase();
     if (response.ok && previewState && previewState !== "ready") {
-        if (props.bindSource && displayedUrl.value && (previewState === "pending" || previewState === "unavailable")) return;
+        const deferred = previewState === "pending" || previewState === "unavailable";
+        if (props.bindSource && displayedUrl.value && deferred) return;
         clear(previewState === "pending" ? "pending" : "unavailable");
         return;
     }
-    if (!response.ok || !blob) {
-        if (!recheck && (response.status >= 500 || response.status === 429) && displayedUrl.value && props.sourceId) return;
-        clear("unavailable");
-        if (props.bindSource && (recheck || response.status === 404)) emit('withdrawn');
-        return;
-    }
-    const nextTag = response.headers.get("ETag") ?? undefined;
+    if (response.ok && blob) return blob;
+    unavailablePreview(response, recheck);
+}
+async function publishPreview(blob: Blob, nextTag: string | undefined, signal: AbortSignal, dimension?: number) {
     if (etag && nextTag === etag) return;
     const url = candidateUrl.value = URL.createObjectURL(blob);
     await nextTick();
@@ -96,7 +100,8 @@ async function load(force = false) {
             props.bindSource ? props.sourceId : undefined,
         );
         request.signal.throwIfAborted();
-        await applyDerivative(result, request.signal, dimension);
+        const blob = readyPreview(result);
+        if (blob) await publishPreview(blob, result.response.headers.get("ETag") ?? undefined, request.signal, dimension);
     } catch {
         if (request.signal.aborted) return;
         if (displayedUrl.value && props.sourceId) discardCandidate();

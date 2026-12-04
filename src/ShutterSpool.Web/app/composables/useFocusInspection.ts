@@ -10,7 +10,7 @@ const limit = (value: number, min: number, max: number) => Math.min(max, Math.ma
 function cropGeometry(response: Response) {
     const read = (name: string) => {
         const value = response.headers.get(name);
-        return value !== null && /^\d+$/.test(value) ? Number(value) : NaN;
+        return value !== null && /^\d+$/.test(value) ? Number(value) : Number.NaN;
     };
     const width = read('X-Source-Width');
     const height = read('X-Source-Height');
@@ -141,7 +141,7 @@ export function useFocusInspection(options: {
         const viewportWidth = width * scale;
         const viewportHeight = height * scale;
         let current = center;
-        if (frame && frame.point === center) {
+        if (frame?.point === center) {
             const position = framePosition(frame, viewportWidth, viewportHeight);
             current = {
                 x: Math.round(range * (frame.region.left + viewportWidth / 2 - position.x) / frame.region.width),

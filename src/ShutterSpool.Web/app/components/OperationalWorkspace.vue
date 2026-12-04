@@ -195,6 +195,11 @@ const focusInspection = useFocusInspection({
     recheck: recheckFullscreenOverview,
 });
 const { active: focusActive, displayed: focusDisplayed, candidate: focusCandidate, frames: focusFrames, status: focusStatus } = focusInspection;
+const focusFeedback = computed(() => {
+    if (!focusActive.value || focusStatus.value === 'ready') return '';
+    if (focusStatus.value === 'loading') return 'Loading focus detail…';
+    return focusDisplayed.value ? 'Could not load the next focus area.' : 'Focus detail unavailable.';
+});
 const viewerViewport = shallowRef({ width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 });
 function measureViewer() {
     viewerViewport.value = { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 };
@@ -258,6 +263,16 @@ const curationVisit = useCurationVisit(capture, activeId);
 const editSessions = curationVisit.sessions;
 const tagDrafts = curationVisit.tagDrafts;
 const edit = curationVisit.activeSession;
+const viewerProblemEdit = computed(() => {
+    const current = edit.value;
+    if (!focusActive.value && view.value === 'Curation' && current && !['Saved', 'Saving'].includes(current.status)) return current;
+});
+const viewerEditValues = computed(() => {
+    const current = viewerProblemEdit.value;
+    if (!current) return '';
+    const { server, intent } = current;
+    return `Server ${server.rating} / ${server.label ?? 'None'} / ${server.tags?.join(' · ') || 'No tags'}; your edits ${intent.rating} / ${intent.label ?? 'None'} / ${intent.tags.join(' · ') || 'No tags'}`;
+});
 const viewerRecovery = computed(() => viewerFavoriteFeedback.value || slideshow.retry || !!slideshow.message
     || activeOverviewRecovery.value?.phase === 'manual'
     || focusActive.value && focusStatus.value !== 'ready'
@@ -2004,6 +2019,8 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                     ? (focusDisplayed ? 'Arrow keys move the focus area.' : 'Use the direction buttons to move the focus area.') + ' Escape returns to the overview.'
                     : 'Left and Right browse. In Curation, 0 clears the rating, 1–5 rate, R rejects, plus and minus zoom, Home fits, and arrows pan while zoomed. Escape closes.' }}
             </p>
+            <output class="sr-only">{{ focusFeedback }}</output>
+            <output class="sr-only">{{ viewerProblemEdit?.status }} {{ viewerEditValues }}</output>
             <div
                 class="zoom-surface"
                 :aria-hidden="!!focusDisplayed"
@@ -2047,7 +2064,8 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 <button class="viewer-next" aria-label="Next photograph" @click="navigate(1)">
                     <UIcon name="i-lucide-chevron-right" />
                 </button>
-                <div class="viewer-tools" role="group" aria-label="Photograph scale">
+                <fieldset class="viewer-tools">
+                    <legend class="sr-only">Photograph scale</legend>
                     <template v-if="view === 'Curation' && !focusDisplayed">
                         <button aria-label="Zoom out" title="Zoom out (−)" :disabled="zoom <= 1" @click="setZoom(zoom / 1.25)"><UIcon name="i-lucide-zoom-out" /></button>
                         <button aria-label="Zoom in" title="Zoom in (+)" :disabled="zoom >= 6" @click="setZoom(zoom * 1.25)"><UIcon name="i-lucide-zoom-in" /></button>
@@ -2058,35 +2076,28 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         @click="toggleFocusInspection">
                         {{ focusActive ? 'Back to overview' : 'Inspect at 1:1' }}
                     </button>
-                </div>
+                </fieldset>
                 <button v-if="activeOverviewRecovery?.phase === 'manual'" class="viewer-overview-retry"
                     :disabled="!live.online.value" @click="retryFullscreenOverview">Retry overview</button>
                 <div v-if="focusActive" class="viewer-focus-controls">
-                    <div class="slideshow-transport" role="group" aria-label="Move focus area">
+                    <fieldset class="slideshow-transport">
+                        <legend class="sr-only">Move focus area</legend>
                         <button v-for="direction in focusDirections" :key="direction.name" :aria-label="`Move focus ${direction.name}`"
                             :title="`Move focus ${direction.name}`" @click="focusInspection.step(direction.x, direction.y)">
                             <UIcon :name="`i-lucide-arrow-${direction.name}`" />
                         </button>
-                    </div>
-                    <span v-if="focusStatus !== 'ready'" class="viewer-focus-status" role="status">
-                        {{ focusStatus === 'loading' ? 'Loading focus detail…'
-                            : focusDisplayed ? 'Could not load the next focus area.' : 'Focus detail unavailable.' }}
+                    </fieldset>
+                    <div v-if="focusFeedback" class="viewer-focus-status">
+                        <span aria-hidden="true">{{ focusFeedback }}</span>
                         <button v-if="focusStatus === 'unavailable'" ref="focusRetryButton" @click="retryFocusInspection">Retry focus detail</button>
-                    </span>
+                    </div>
                 </div>
-                <div v-if="!focusActive && view === 'Curation' && edit && edit.status !== 'Saved' && edit.status !== 'Saving'" class="viewer-save-state" role="status">
-                    {{ edit.status }}
-                    <template v-if="edit.status !== 'Saved' && edit.status !== 'Saving'">
-                        <span>
-                            Server {{ edit.server.rating }} / {{ edit.server.label ?? 'None' }} /
-                            {{ edit.server.tags?.join(' · ') || 'No tags' }};
-                            your edits {{ edit.intent.rating }} / {{ edit.intent.label ?? 'None' }} /
-                            {{ edit.intent.tags.join(' · ') || 'No tags' }}
-                        </span>
-                        <button :disabled="!live.online.value" @click="edit.check">Check outcome</button>
-                        <button @click="edit.useServer">Use server values</button>
-                        <button :disabled="!live.online.value || !!edit.server.releasedAt" @click="edit.reapply">Reapply my edits</button>
-                    </template>
+                <div v-if="viewerProblemEdit" class="viewer-save-state">
+                    <span aria-hidden="true">{{ viewerProblemEdit.status }}</span>
+                    <span aria-hidden="true">{{ viewerEditValues }}</span>
+                    <button :disabled="!live.online.value" @click="viewerProblemEdit.check">Check outcome</button>
+                    <button @click="viewerProblemEdit.useServer">Use server values</button>
+                    <button :disabled="!live.online.value || !!viewerProblemEdit.server.releasedAt" @click="viewerProblemEdit.reapply">Reapply my edits</button>
                 </div>
                 <div v-if="!focusActive && view === 'Gallery'" class="viewer-favorite"><FavoriteControl v-if="mayCurate" compact :capture-id="activeId" :evidence="capture?.retention" :disabled="!live.online.value" @feedback="viewerFavoriteFeedback = $event" @refresh="refresh(new Set([$event]))" /></div>
                 <div v-if="!focusActive && view === 'Gallery'" class="viewer-playback">

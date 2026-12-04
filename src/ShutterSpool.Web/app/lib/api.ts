@@ -131,6 +131,27 @@ export async function requestGalleryDownload(captureId: string, choice: Download
     return response;
 }
 
+interface DerivativeResponse {
+    response: Response;
+    blob: Blob | undefined;
+    recheck?: boolean;
+}
+
+async function unavailableDerivative(response: Response, signal: AbortSignal, errorBodyDeadline: AbortController, sourceBound: boolean): Promise<DerivativeResponse> {
+    const generation = accessGeneration();
+    const timeout = setTimeout(() => errorBodyDeadline.abort(), 10_000);
+    try {
+        const problem = await response.json().catch(() => null);
+        signal.throwIfAborted();
+        const code = problem?.errorCode;
+        if (sourceBound && code === 'preview-access-unverified')
+            return { response, blob: undefined, recheck: true };
+        if (generation === accessGeneration() && code !== 'DEPENDENCY_UNAVAILABLE')
+            closeWorkspaceAccess();
+        return { response, blob: undefined };
+    } finally { clearTimeout(timeout); }
+}
+
 export async function derivative(
     captureId: string,
     profile: "thumbnail" | "detail",
@@ -138,7 +159,7 @@ export async function derivative(
     etag?: string,
     maximumDimension?: number,
     sourceAssetId?: string,
-) {
+): Promise<DerivativeResponse> {
     return withPreviewSlot(signal, async () => {
         signal.throwIfAborted();
         const path = `/media/previews/${encodeURIComponent(captureId)}/${profile === "thumbnail" ? "grid" : "detail"}`;
@@ -165,20 +186,8 @@ export async function derivative(
             void response.body?.cancel().catch(() => {});
             return { response, blob: undefined };
         }
-        if (response.status === 503) {
-            const generation = accessGeneration();
-            const timeout = setTimeout(() => errorBodyDeadline.abort(), 10_000);
-            try {
-                const problem = await response.json().catch(() => null);
-                signal.throwIfAborted();
-                const code = problem?.errorCode;
-                if (sourceAssetId && code === 'preview-access-unverified')
-                    return { response, blob: undefined, recheck: true };
-                if (generation === accessGeneration() && code !== 'DEPENDENCY_UNAVAILABLE')
-                    closeWorkspaceAccess();
-            } finally { clearTimeout(timeout); }
-            return { response, blob: undefined };
-        }
+        if (response.status === 503)
+            return unavailableDerivative(response, signal, errorBodyDeadline, !!sourceAssetId);
         const blob = response.ok ? await response.blob() : undefined;
         return { response, blob };
     });
