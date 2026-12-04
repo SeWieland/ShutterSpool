@@ -24,8 +24,12 @@ public sealed class PreviewPostgresTests
         try
         {
             Directory.CreateDirectory(root);
-            string connection = new NpgsqlConnectionStringBuilder(adminConnection) { Database = databaseName }.ConnectionString;
-            var options = new DbContextOptionsBuilder<ShutterSpoolDbContext>().UseNpgsql(connection).Options;
+            string connection = new NpgsqlConnectionStringBuilder(adminConnection)
+            {
+                Database = databaseName, MinPoolSize = 0, MaxPoolSize = 1, Timeout = 3,
+            }.ConnectionString;
+            await using var dataSource = NpgsqlDataSource.Create(connection);
+            var options = new DbContextOptionsBuilder<ShutterSpoolDbContext>().UseNpgsql(dataSource).Options;
             Guid sourceId = Guid.NewGuid(), captureId = Guid.NewGuid(), rawId = Guid.NewGuid(), jpegId = Guid.NewGuid();
             string spoolKey = $"spool/{jpegId:N}";
             byte[] jpeg = [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 1, 0, 1,
@@ -57,8 +61,9 @@ public sealed class PreviewPostgresTests
             var settings = new PreviewSettings();
             using var gate = new PreviewGenerationGate(settings);
             var spool = new FileSystemSpool(new FileSystemSpoolOptions { RootPath = root, ReservedBytes = 0 });
+            // The source check must work with the only connection held by the original lock.
             var previews = new PreviewService(new EfPreviewSourceResolver(database), new FileSystemPreviewCache(configuration),
-                new ImaginaryPreviewGenerator(spool, http, settings, gate), settings);
+                new ImaginaryPreviewGenerator(spool, http, settings, gate), settings, assetLock: new PostgresOriginalAssetLock(dataSource));
             Assert.Equal(PreviewState.Pending, (await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
 
             await AddAssetAsync(database, jpegId, sourceId, spoolKey, jpeg.Length);

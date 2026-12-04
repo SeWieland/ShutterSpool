@@ -186,16 +186,16 @@ public sealed class PreviewServiceTests
     }
 
     [Fact]
-    public async Task Cache_or_generator_failure_is_unavailable_then_a_later_request_recovers()
+    public async Task Cache_or_generator_failure_can_be_retried_and_a_later_request_recovers()
     {
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/jpeg", 3)), FailGeneration = true };
         var service = adapters.CreateService(new PreviewSettings());
         Guid captureId = Guid.NewGuid();
 
-        Assert.Equal(PreviewState.Unavailable, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
+        Assert.Equal(PreviewState.Retry, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
         adapters.FailGeneration = false;
         adapters.FailWrite = true;
-        Assert.Equal(PreviewState.Unavailable, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
+        Assert.Equal(PreviewState.Retry, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
         adapters.FailWrite = false;
         Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
     }
@@ -234,6 +234,32 @@ public sealed class PreviewServiceTests
     }
 
     [Fact]
+    public async Task Interactive_and_background_previews_wait_before_acquiring_an_original_lock()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid assetId = Guid.NewGuid();
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
+        var locks = new FakeOriginalAssetLock();
+        var useGate = new PreviewAssetUseGate();
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate, assetLock: locks);
+        Guid captureId = Guid.NewGuid();
+        using IDisposable slot = await useGate.EnterRequestAsync(TimeSpan.Zero, token);
+
+        Task<PreviewResult> read = service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token);
+        Task<PreviewWarmOutcome> warm = service.WarmAsync(captureId, assetId, PreviewProfile.Grid, token);
+
+        Assert.False(read.IsCompleted);
+        Assert.False(warm.IsCompleted);
+        Assert.Equal(0, locks.SharedAcquisitions);
+        slot.Dispose();
+
+        Assert.Equal(PreviewState.Ready, (await read).State);
+        Assert.Equal(PreviewWarmOutcome.Ready, await warm);
+        Assert.Equal(2, locks.SharedAcquisitions);
+        Assert.Equal(1, adapters.GenerationCount);
+    }
+
+    [Fact]
     public async Task Shared_asset_lock_covers_current_source_check_cache_read_generation_and_publication()
     {
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/jpeg", 3)) };
@@ -243,13 +269,15 @@ public sealed class PreviewServiceTests
 
         Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Grid,
             cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Equal(2, adapters.ResolutionCount);
+        Assert.Equal(1, adapters.ResolutionCount);
+        Assert.Same(locks.LastLease, adapters.CheckedLease);
         Assert.Same(locks.LastLease, adapters.SharedLeaseUsed);
         Assert.True(locks.LastLease!.Disposed);
 
         Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Grid,
             cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Equal(4, adapters.ResolutionCount);
+        Assert.Equal(2, adapters.ResolutionCount);
+        Assert.Same(locks.LastLease, adapters.CheckedLease);
         Assert.Equal(2, locks.SharedAcquisitions);
         Assert.Equal(1, adapters.GenerationCount);
     }
@@ -274,12 +302,12 @@ public sealed class PreviewServiceTests
     }
 
     [Theory]
-    [InlineData(false, null, false, PreviewState.Missing)]
-    [InlineData(true, null, false, PreviewState.Pending)]
-    [InlineData(true, null, true, PreviewState.Unavailable)]
-    [InlineData(true, "spool/new", false, PreviewState.Pending)]
+    [InlineData(false, null, false, PreviewState.Missing, PreviewWarmOutcome.Obsolete)]
+    [InlineData(true, null, false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
+    [InlineData(true, null, true, PreviewState.Unavailable, PreviewWarmOutcome.Retry)]
+    [InlineData(true, "spool/new", false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
     public async Task A_source_change_under_the_shared_lock_prevents_serving_the_old_preview(
-        bool captureExists, string? newKey, bool unavailable, PreviewState expected)
+        bool captureExists, string? newKey, bool unavailable, PreviewState expected, PreviewWarmOutcome expectedWarmOutcome)
     {
         Guid captureId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
@@ -297,6 +325,8 @@ public sealed class PreviewServiceTests
 
         Assert.Equal(expected, result.State);
         Assert.Null(result.Content);
+        Assert.Equal(expectedWarmOutcome, await service.WarmAsync(captureId, assetId, PreviewProfile.Grid,
+            TestContext.Current.CancellationToken));
         Assert.Equal(0, adapters.GenerationCount);
     }
 
@@ -311,6 +341,7 @@ public sealed class PreviewServiceTests
         public Dictionary<string, byte[]> Cache { get; } = [];
         public int GenerationCount { get; private set; }
         public int ResolutionCount { get; private set; }
+        public IOriginalAssetLockLease? CheckedLease { get; private set; }
         public IOriginalAssetLockLease? SharedLeaseUsed { get; private set; }
 
         public PreviewService CreateService(PreviewSettings settings) => new(this, this, this, settings);
@@ -318,7 +349,22 @@ public sealed class PreviewServiceTests
         public Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken)
         {
             ResolutionCount++;
-            return Task.FromResult(ResolveChange?.Invoke() ?? Resolution);
+            return Task.FromResult(Resolution);
+        }
+        public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken)
+        {
+            CheckedLease = sharedLease;
+            var lease = (FakeLockLease)sharedLease;
+            PreviewResolution current = ResolveChange?.Invoke() ?? Resolution;
+            return Task.FromResult(current switch
+            {
+                _ when !lease.Available => LockedPreviewSource.OriginalUnavailable,
+                { CaptureExists: false } => LockedPreviewSource.CaptureMissing,
+                { SourceUnavailable: true } => LockedPreviewSource.SourceUnavailable,
+                { Source: { } source } when source.AssetId == lease.AssetId && source.SpoolKey == lease.StorageKey =>
+                    LockedPreviewSource.Current,
+                _ => LockedPreviewSource.SourceChanged,
+            });
         }
         public Task<byte[]?> ReadAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult(Cache.GetValueOrDefault(key));
         public Task<bool> ContainsAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult(Cache.ContainsKey(key));
@@ -352,17 +398,18 @@ public sealed class PreviewServiceTests
         public Task<IOriginalAssetLockLease> AcquireSharedAsync(Guid assetId, string storageKey, CancellationToken cancellationToken)
         {
             SharedAcquisitions++;
-            return Task.FromResult<IOriginalAssetLockLease>(LastLease = new FakeLockLease(assetId, storageKey));
+            return Task.FromResult<IOriginalAssetLockLease>(LastLease = new FakeLockLease(assetId, storageKey, Available));
         }
         public Task<IOriginalAssetLockLease> AcquireExclusiveAsync(Guid assetId, string storageKey, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
         public Task<bool> IsAvailableAsync(IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken) => Task.FromResult(Available);
     }
 
-    private sealed class FakeLockLease(Guid assetId, string storageKey) : IOriginalAssetLockLease
+    private sealed class FakeLockLease(Guid assetId, string storageKey, bool available) : IOriginalAssetLockLease
     {
         public Guid AssetId { get; } = assetId;
         public string StorageKey { get; } = storageKey;
+        public bool Available { get; } = available;
         public bool Disposed { get; private set; }
         public void Dispose() => Disposed = true;
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }

@@ -1,4 +1,5 @@
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Spool;
 
 namespace ShutterSpool.Core.Tests;
 
@@ -83,6 +84,8 @@ public sealed class PreviewPrewarmServiceTests
         public PreviewService CreateService(PreviewSettings settings) => new(this, this, this, settings);
         public Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken) =>
             Task.FromResult(new PreviewResolution(true, new PreviewSource(assetId, "spool/jpeg", 1)));
+        public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<byte[]?> ReadAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult(Cache.GetValueOrDefault(key));
         public Task<bool> ContainsAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult(Cache.ContainsKey(key));
         public Task<bool> WriteAsync(string key, byte[] content, CancellationToken cancellationToken)

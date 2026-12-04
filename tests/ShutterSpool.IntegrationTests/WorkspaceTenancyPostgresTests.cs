@@ -48,7 +48,7 @@ public sealed partial class WorkspaceTenancyPostgresTests
             Assert.False(await scope.ServiceProvider.GetRequiredService<AccessGrantService>()
                 .IsAllowedAsync("https://identity.example", "outsider", token));
             var builder = new NpgsqlConnectionStringBuilder(database.Database.GetConnectionString());
-            Assert.Equal(4, builder.MaxPoolSize);
+            Assert.Equal(8, builder.MaxPoolSize);
             Assert.Equal(0, builder.MinPoolSize);
             ISpoolQuotaStore quota = scope.ServiceProvider.GetRequiredService<ISpoolQuotaStore>();
             SpoolQuotaSettings current = await quota.GetSettingsAsync(token);

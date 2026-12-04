@@ -4,6 +4,14 @@ public sealed class PreviewAssetUseGate
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<Guid, State> _states = [];
+    private readonly SemaphoreSlim _requestSlot = new(1, 1);
+
+    public async Task<IDisposable> EnterRequestAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (!await _requestSlot.WaitAsync(timeout, cancellationToken))
+            throw new TimeoutException("The workspace preview queue is busy.");
+        return new Lease(() => _requestSlot.Release());
+    }
 
     public IDisposable? TryEnter(Guid assetId)
     {

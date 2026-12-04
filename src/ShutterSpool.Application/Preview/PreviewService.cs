@@ -11,8 +11,9 @@ public enum PreviewCacheMode { Disk, Memory }
 public enum PreviewWarmOutcome { Ready, Retry, Invalid, Obsolete }
 public sealed record PreviewWarmResult(PreviewWarmOutcome Outcome, bool Published = false);
 public sealed class PreviewPermanentException(string message, Exception? inner = null) : IOException(message, inner) { }
-public enum PreviewState { Missing, Pending, Unavailable, Ready }
+public enum PreviewState { Missing, Pending, Unavailable, Ready, Retry }
 public sealed record PreviewResult(PreviewState State, byte[]? Content = null, Guid? SourceAssetId = null, bool Published = false);
+public enum LockedPreviewSource { Current, OriginalUnavailable, CaptureMissing, SourceChanged, SourceUnavailable }
 
 public interface IPreviewActivityPublisher
 {
@@ -23,6 +24,7 @@ public interface IPreviewActivityPublisher
 public interface IPreviewSourceResolver
 {
     Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken);
+    Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken);
 }
 
 public interface IPreviewCache
@@ -93,26 +95,34 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
 
         try
         {
+            using IDisposable? slot = await EnterRequestAsync(cancellationToken);
             PreviewResolution resolution = await sources.ResolveAsync(captureId, cancellationToken);
             if (!resolution.CaptureExists) return new(PreviewState.Missing);
             if (resolution.Source is null) return new(resolution.SourceUnavailable ? PreviewState.Unavailable : PreviewState.Pending);
 
             using IDisposable? use = useGate?.TryEnter(resolution.Source.AssetId);
             if (useGate is not null && use is null) return new(PreviewState.Unavailable);
-            await using IOriginalAssetLockLease? sharedLease = assetLock is null ? null
-                : await assetLock.AcquireSharedAsync(resolution.Source.AssetId, resolution.Source.SpoolKey, cancellationToken);
-            PreviewResult? changed = await CheckLockedSourceAsync(captureId, resolution.Source, sharedLease, cancellationToken);
-            if (changed is not null) return changed;
-            CachedPreview cached = await EnsureCachedAsync(captureId, resolution.Source, profile, size, sharedLease, cancellationToken);
-            return new(PreviewState.Ready, cached.Content, resolution.Source.AssetId, cached.Published);
+            var (lockedSource, cached) = await CacheCurrentSourceAsync(captureId, resolution.Source, profile, size, cancellationToken);
+            if (cached is not null)
+                return new(PreviewState.Ready, cached.Content, resolution.Source.AssetId, cached.Published);
+            return new(lockedSource switch
+            {
+                LockedPreviewSource.CaptureMissing => PreviewState.Missing,
+                LockedPreviewSource.SourceChanged => PreviewState.Pending,
+                _ => PreviewState.Unavailable,
+            });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception error) when (error is PreviewPermanentException or FileNotFoundException or DirectoryNotFoundException)
         {
             return new(PreviewState.Unavailable);
+        }
+        catch (Exception)
+        {
+            return new(PreviewState.Retry);
         }
     }
 
@@ -126,21 +136,16 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
         PreviewSize size = SizeFor(profile);
         try
         {
+            using IDisposable? slot = await EnterRequestAsync(cancellationToken);
             PreviewResolution resolution = await sources.ResolveAsync(captureId, cancellationToken);
             if (!resolution.CaptureExists || resolution.Source?.AssetId != expectedAssetId)
                 return new(resolution.SourceUnavailable ? PreviewWarmOutcome.Retry : PreviewWarmOutcome.Obsolete);
             using IDisposable? use = useGate?.TryEnter(expectedAssetId);
             if (useGate is not null && use is null) return new(PreviewWarmOutcome.Retry);
-            await using IOriginalAssetLockLease? sharedLease = assetLock is null ? null
-                : await assetLock.AcquireSharedAsync(expectedAssetId, resolution.Source.SpoolKey, cancellationToken);
-            if (sharedLease is not null)
-            {
-                if (!await assetLock!.IsAvailableAsync(sharedLease, cancellationToken)) return new(PreviewWarmOutcome.Obsolete);
-                PreviewResolution? changed = await RevalidateSourceAsync(captureId, resolution.Source, cancellationToken);
-                if (changed is not null) return ResolveWarmSourceChange(changed);
-            }
-            CachedPreview cached = await EnsureCachedAsync(captureId, resolution.Source, profile, size, sharedLease, cancellationToken);
-            return new(PreviewWarmOutcome.Ready, cached.Published);
+            var (lockedSource, cached) = await CacheCurrentSourceAsync(captureId, resolution.Source, profile, size, cancellationToken);
+            if (cached is not null)
+                return new(PreviewWarmOutcome.Ready, cached.Published);
+            return new(lockedSource == LockedPreviewSource.SourceUnavailable ? PreviewWarmOutcome.Retry : PreviewWarmOutcome.Obsolete);
         }
         catch (PreviewPermanentException)
         {
@@ -156,27 +161,21 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
         }
     }
 
-    private async Task<PreviewResolution?> RevalidateSourceAsync(Guid captureId, PreviewSource source,
-        CancellationToken cancellationToken)
-    {
-        PreviewResolution current = await sources.ResolveAsync(captureId, cancellationToken);
-        return current.CaptureExists && current.Source?.AssetId == source.AssetId
-            && current.Source.SpoolKey == source.SpoolKey ? null : current;
-    }
+    private async Task<IDisposable?> EnterRequestAsync(CancellationToken cancellationToken) =>
+        useGate is null ? null : await useGate.EnterRequestAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
 
-    private async Task<PreviewResult?> CheckLockedSourceAsync(Guid captureId, PreviewSource source,
-        IOriginalAssetLockLease? sharedLease, CancellationToken cancellationToken)
+    private async Task<(LockedPreviewSource Source, CachedPreview? Cached)> CacheCurrentSourceAsync(Guid captureId, PreviewSource source,
+        PreviewProfile profile, PreviewSize size, CancellationToken cancellationToken)
     {
-        if (sharedLease is null) return null;
-        if (!await assetLock!.IsAvailableAsync(sharedLease, cancellationToken)) return new(PreviewState.Unavailable);
-        PreviewResolution? current = await RevalidateSourceAsync(captureId, source, cancellationToken);
-        if (current is null) return null;
-        if (!current.CaptureExists) return new(PreviewState.Missing);
-        return new(current.Source is null && current.SourceUnavailable ? PreviewState.Unavailable : PreviewState.Pending);
+        await using IOriginalAssetLockLease? sharedLease = assetLock is null ? null
+            : await assetLock.AcquireSharedAsync(source.AssetId, source.SpoolKey, cancellationToken);
+        if (sharedLease is not null)
+        {
+            var lockedSource = await sources.CheckLockedAsync(captureId, sharedLease, cancellationToken);
+            if (lockedSource != LockedPreviewSource.Current) return (lockedSource, null);
+        }
+        return (LockedPreviewSource.Current, await EnsureCachedAsync(captureId, source, profile, size, sharedLease, cancellationToken));
     }
-
-    private static PreviewWarmResult ResolveWarmSourceChange(PreviewResolution current) =>
-        new(current.SourceUnavailable ? PreviewWarmOutcome.Retry : PreviewWarmOutcome.Obsolete);
 
     private PreviewSize SizeFor(PreviewProfile profile) => profile switch
     {
