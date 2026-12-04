@@ -262,6 +262,10 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal("applied", applied.Status);
         Assert.Equal("conflict", (await resumed.ChangeInvitationAsync(accept with { ActorSubject = "wrong" }, token)).Status);
         WorkspaceAccessOperationEntity audit = await restarted.Set<WorkspaceAccessOperationEntity>().SingleAsync(item => item.Id == accept.OperationId, token);
+        string legacyRequest = JsonSerializer.Serialize(new { accept.InvitationId, accept.ExpectedRevision, accept.EmailVerified,
+            accept.OperationId, accept.ActorIssuer, accept.ActorSubject });
+        Assert.Equal(legacyRequest, audit.Request);
+        Assert.Equal("conflict", (await resumed.ChangeInvitationAsync(accept with { AcceptTerms = true }, token)).Status);
         Assert.Equal("invitation-accept", audit.Kind);
         using JsonDocument before = JsonDocument.Parse(audit.BeforeState!);
         using JsonDocument after = JsonDocument.Parse(audit.AfterState!);

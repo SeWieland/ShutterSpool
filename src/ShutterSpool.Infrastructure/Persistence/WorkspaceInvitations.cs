@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ShutterSpool.Application.Security;
 using ShutterSpool.Domain.Security;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
@@ -54,7 +55,7 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
             item.Issuer == change.ActorIssuer && item.Subject == change.ActorSubject, cancellationToken);
         if (change is not WorkspaceInvitationAccept && (actor?.IsActive != true || !WorkspaceAccessPolicy.CanAdminister(actor.Role)))
             return new(change.OperationId, Denied);
-        string request = JsonSerializer.Serialize(change, change.GetType());
+        string request = SerializeInvitationRequest(change);
         WorkspaceAccessOperationEntity? recorded = await database.Set<WorkspaceAccessOperationEntity>().AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == change.OperationId, cancellationToken);
         if (recorded is not null)
@@ -113,6 +114,16 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
         }
         return result.Offer is not null && change is WorkspaceInvitationAccept
             ? result with { Offer = WithTerms(result.Offer, terms) } : result;
+    }
+
+    private static string SerializeInvitationRequest(WorkspaceInvitationChange change)
+    {
+        if (change is not WorkspaceInvitationAccept accept) return JsonSerializer.Serialize(change, change.GetType());
+        // Audit replays and pending access intents compare the original persisted request byte for byte.
+        JsonObject request = JsonSerializer.SerializeToNode(accept)!.AsObject();
+        if (accept.TermsVersion is null) request.Remove(nameof(accept.TermsVersion));
+        if (!accept.AcceptTerms) request.Remove(nameof(accept.AcceptTerms));
+        return request.ToJsonString();
     }
 
     internal async Task<bool> ResumeAccessAsync(Guid operationId, string kind, string request, CancellationToken token)
