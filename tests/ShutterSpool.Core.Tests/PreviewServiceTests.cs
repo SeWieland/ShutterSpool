@@ -302,12 +302,12 @@ public sealed class PreviewServiceTests
     }
 
     [Theory]
-    [InlineData(false, null, false, PreviewState.Missing)]
-    [InlineData(true, null, false, PreviewState.Pending)]
-    [InlineData(true, null, true, PreviewState.Unavailable)]
-    [InlineData(true, "spool/new", false, PreviewState.Pending)]
+    [InlineData(false, null, false, PreviewState.Missing, PreviewWarmOutcome.Obsolete)]
+    [InlineData(true, null, false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
+    [InlineData(true, null, true, PreviewState.Unavailable, PreviewWarmOutcome.Retry)]
+    [InlineData(true, "spool/new", false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
     public async Task A_source_change_under_the_shared_lock_prevents_serving_the_old_preview(
-        bool captureExists, string? newKey, bool unavailable, PreviewState expected)
+        bool captureExists, string? newKey, bool unavailable, PreviewState expected, PreviewWarmOutcome expectedWarmOutcome)
     {
         Guid captureId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
@@ -325,6 +325,8 @@ public sealed class PreviewServiceTests
 
         Assert.Equal(expected, result.State);
         Assert.Null(result.Content);
+        Assert.Equal(expectedWarmOutcome, await service.WarmAsync(captureId, assetId, PreviewProfile.Grid,
+            TestContext.Current.CancellationToken));
         Assert.Equal(0, adapters.GenerationCount);
     }
 
