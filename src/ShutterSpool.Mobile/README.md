@@ -1,7 +1,7 @@
 # Android companion
 
 The source build targets Android 12 (API 31) and later. Current development checks use an Android emulator.
-A Play tester release and signed-device qualification are pending.
+Invited testers can install the companion through Google Play internal testing. Signed-device qualification is pending.
 
 ## Build and check
 
@@ -17,15 +17,30 @@ flutter devices
 flutter run -d <android-device-id>
 ```
 
-`flutter build apk --debug` builds an APK signed with your local debug certificate. Signed tester builds require separate release signing.
-Keep signing keys, credentials and generated build output outside Git.
+`flutter build apk --debug` builds an APK signed with your local debug certificate.
 
 [Mobile CI](../../.github/workflows/mobile-ci.yml) runs analysis and `flutter test --coverage` for mobile changes. Its `dart-coverage-<attempt>` artifact contains `dart-lcov.info` with repository-relative source paths.
+
+## Build a signed Android bundle
+
+Use the registered upload key for a bundle intended for Play. To sign locally with your own key, [create a keystore](https://docs.flutter.dev/deployment/android#create-an-upload-keystore) and back it up.
+Keep the keystore, credentials and generated build output outside Git. Set these environment variables for the build process.
+
+| Variable | Value |
+| --- | --- |
+| `SHUTTERSPOOL_ANDROID_KEYSTORE` | Absolute path to the upload keystore |
+| `SHUTTERSPOOL_ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `SHUTTERSPOOL_ANDROID_KEY_ALIAS` | Upload key alias |
+| `SHUTTERSPOOL_ANDROID_KEY_PASSWORD` | Upload key password |
+
+Run `flutter build appbundle --release` from this directory. The bundle is written to `build/app/outputs/bundle/release/app-release.aab`.
+Leave Flutter's pub step enabled so it regenerates the Android plugin registrant for release mode.
 
 ## Connect and sign in
 
 Enter your test instance's HTTPS address, including its non-default port if it uses one. The field starts at `https://demo.shutterspool.com`.
 Both the instance and its issuer must be reachable over trusted HTTPS, and the callback host must publish an Android association for `com.shutterspool.mobile` and the certificate that signed the installed APK.
+For a Play installation, the association uses the SHA-256 fingerprint of the Play app-signing certificate.
 See the [bundled Keycloak and callback setup](../../deploy/README.md#android-sign-in-with-bundled-keycloak) or [AppHost setup](../ShutterSpool.AppHost/README.md#prepare-a-local-android-sign-in-test).
 
 Authentication uses the system browser, PKCE and protected operating-system session storage.

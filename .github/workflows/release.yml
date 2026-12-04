@@ -163,3 +163,56 @@ jobs:
             gh workflow run propose-pilot-release.yml \
               --repo SeWieland/ShutterSpool.Infrastructure --ref main
           fi
+
+  play-internal:
+    name: Publish Android to Play internal testing
+    needs: [preflight, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: play-internal
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the published source and mobile assets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          lfs: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - name: Build the release bundle with the registered upload key
+        working-directory: src/ShutterSpool.Mobile
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          SHUTTERSPOOL_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          SHUTTERSPOOL_ANDROID_KEY_ALIAS: ${{ vars.ANDROID_UPLOAD_KEY_ALIAS }}
+          SHUTTERSPOOL_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          # Tagged-release run 5 and existing Play build 2 both identify v0.4.0-alpha.1.
+          code=$((GITHUB_RUN_NUMBER - 5 + 2))
+          (( code > 2 && code <= 2100000000 ))
+          echo "PLAY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          umask 077
+          export SHUTTERSPOOL_ANDROID_KEYSTORE="$RUNNER_TEMP/play-upload.keystore"
+          trap 'rm -f -- "$SHUTTERSPOOL_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "${KEYSTORE_BASE64:?Missing Android upload keystore}" | base64 --decode > "$SHUTTERSPOOL_ANDROID_KEYSTORE"
+          unset KEYSTORE_BASE64
+          flutter pub get --enforce-lockfile
+          flutter build appbundle --release --build-name="$RELEASE_TAG" --build-number="$code"
+      - name: Obtain a short-lived Play access token
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - name: Release the signed bundle to internal testers
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/play-release-notes.txt"
+          python3 tools/publish-play-internal.py < "$RUNNER_TEMP/play-release-notes.txt"

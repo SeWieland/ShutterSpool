@@ -89,7 +89,7 @@ jobs:
         run: python tests/verify-camera-ftp-client.py
       - name: Test NuGet notice collection
         run: python tests/verify-dotnet-notices.py
-      - name: Test Compose packaging
+      - name: Test Compose packaging and Play publishing
         env:
           COVERAGE_FILE: ${{ runner.temp }}/package-tests.coverage
           PYTHONPATH: ${{ runner.temp }}/package-coverage
@@ -97,6 +97,7 @@ jobs:
           python -m pip install --only-binary :all: --require-hashes --target "$PYTHONPATH" -r tests/requirements.txt
           test_status=0
           python -m coverage run --include='tools/*.py' tests/verify-release-build.py || test_status=$?
+          python -m coverage run --append --include='tools/*.py' tests/verify-play-publish.py || test_status=$?
           if [ -s "$COVERAGE_FILE" ]; then
             python -m coverage xml -o "$RUNNER_TEMP/ci-coverage/python.xml"
           fi
