@@ -6,8 +6,6 @@ Applicable license and security requirements, and truthful compatibility claims,
 See [package installation](../deploy/README.md) and [maintenance](../deploy/operations/README.md) for operational requirements.
 
 Pushing an eligible release tag authorizes publication of its matching container and complete GitHub Release.
-After the GitHub Release is public, the same workflow submits its Android bundle to Google Play internal testing using the configured `play-internal` environment.
-See the [mobile release guide](../src/ShutterSpool.Mobile/README.md#publish-to-google-play-from-github) for setup and how to retry a failed Play job.
 
 ## One version identifies the release
 
@@ -42,6 +40,8 @@ Do not infer physical-camera, provider, power-loss or restore-after-erasure guar
 
 The [`release.yml` workflow](../.github/workflows/release.yml) runs for `vX.Y.Z` and `vX.Y.Z-suffix` tags on commits in `main`. After tag/source, required-CI and version checks, it creates a GitHub Release draft with GitHub-generated notes, uses the official Docker build-push action to publish the versioned Linux amd64 image directly to `ghcr.io/sewieland/shutterspool`, packages and attaches the Compose ZIP, verifies anonymous manifest retrieval and complete assets, then publishes the draft automatically. Stable qualification is complete before creating a stable tag.
 
+After the GitHub Release is public, the workflow submits the matching [Android companion](../src/ShutterSpool.Mobile/README.md) build to Google Play internal testing. This applies to experimental and stable tags. Play submission can fail after GitHub publication, and a successful submission can precede availability to testers.
+
 The Compose configuration pins the image by digest. The Compose-only `tools/build-release.py` command takes version, revision and image digest inputs and does not build or export an image. No local image archive, private package, ORAS transfer, moving alias or candidate promotion is used.
 
 The Server image build collects notices for published NuGet packages and browser bundles. Review changes to upstream license, copyright and NOTICE text when updating dependencies. If a bundled dependency omits required text, add the upstream text with its exact version and source before building a release. See the [NuGet notice manifest](../tools/dotnet-notices/manifest.json) and [web notice configuration](../src/ShutterSpool.Web/scripts/dependency-notices.mjs).
@@ -50,7 +50,7 @@ The Compose ZIP carries the deployment assets and their notices.
 SFTPGo attribution is generated at build time from the image selected in `deploy/images/compose.yaml`. The generator reads the Linux amd64 image metadata, then produces the app metadata and packaged notices with matching source and terms links. The package builder uses Node.js to run the same generator and checks every camera-edge profile against the resulting image digest. Builds need Docker Hub access; the running app makes no registry request for attribution.
 Image updates require no manual version/source-link edits. Missing metadata or mismatched images fail the build; upstream LICENSE/NOTICE changes remain part of dependency review, without a separate hash-approval mechanism. Independently replacing an operator's SFTPGo image requires rebuilding matching attribution.
 
-GitHub's generated notes provide the initial release inventory. The tag authorizes automatic publication of the GitHub Release. Experimental versions receive normal CI and basic package checks. Stable releases require qualification for their documented product and compatibility promises before tagging.
+GitHub's generated notes provide the initial release inventory. Experimental versions receive normal CI and basic package checks. Stable releases require qualification for their documented product and compatibility promises before tagging.
 
 The workflow verifies anonymous image-manifest retrieval and complete release assets before publishing the release. GitHub and GHCR do not publish atomically: a failure may leave a public image or draft release. Available package files remain in a seven-day Actions artifact. Use standard GitHub facilities to inspect recovery; never rebuild over an existing version or replace different content. If recovery inputs are missing or their identity differs, stop for manual inspection. No custom resume system is provided.
 

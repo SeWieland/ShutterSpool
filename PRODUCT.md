@@ -12,7 +12,7 @@ web
 
 The responsive Nuxt 4 / Vue 3 / TypeScript web workspace is a static SPA served by the .NET Server.
 The runtime includes camera FTP/FTPS ingress and local/WebDAV delivery.
-The [Android companion](src/ShutterSpool.Mobile/README.md) uses Google Play internal testing for early distribution.
+The [Android companion](src/ShutterSpool.Mobile/README.md) supports photo browsing and curation.
 Phone-library import, video playback and shared invitation galleries are not available in this repository.
 
 ## Users
