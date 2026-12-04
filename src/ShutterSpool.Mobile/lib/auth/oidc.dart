@@ -7,8 +7,9 @@ import 'package:http/http.dart' as http;
 const callbackUrl = 'https://mobile-auth.shutterspool.com/oauth/callback';
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.message);
+  const AuthFailure(this.message, {this.transient = false});
   final String message;
+  final bool transient;
   @override
   String toString() => message;
 }
@@ -22,6 +23,7 @@ const invalidScope = AuthFailure(
 );
 const unavailable = AuthFailure(
   'Could not reach the sign-in service. Check the connection and try again.',
+  transient: true,
 );
 const requestRejected = AuthFailure(
   'The identity provider rejected this request. Please sign in again.',
@@ -118,7 +120,9 @@ class AuthTransport {
         uri = next;
         continue;
       }
-      if (response.statusCode >= 500) throw unavailable;
+      if (response.statusCode == 429 || response.statusCode >= 500) {
+        throw unavailable;
+      }
       if (form != null &&
           (response.statusCode == 400 || response.statusCode == 401)) {
         throw requestRejected;

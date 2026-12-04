@@ -119,6 +119,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final initialRead = _model.open(id);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
+        allowSnapshotting: false,
         builder: (context) => PhotoDetail(
           model: _model,
           id: id,
@@ -127,7 +128,7 @@ class _InboxScreenState extends State<InboxScreen> {
         ),
       ),
     );
-    if (mounted && _model.openId == id) _model.closeDetail();
+    if (mounted) _model.closeDetail();
   }
 
   @override
@@ -146,11 +147,31 @@ class _InboxScreenState extends State<InboxScreen> {
           appBar: AppBar(
             titleSpacing: 4,
             title: Text(
-              authorized
-                  ? (_model.canCurate ? 'Curation' : 'Gallery')
-                  : 'Photographs',
+              authorized ? widget.title : 'Photographs',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            actions: widget.accountActions,
+            actions: [
+              if (authorized)
+                Semantics(
+                  liveRegion: true,
+                  child: Tooltip(
+                    message: _model.live
+                        ? 'Live updates on'
+                        : 'Live updates unavailable',
+                    triggerMode: TooltipTriggerMode.tap,
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: Icon(
+                        _model.live ? Icons.sensors : Icons.sensors_off,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ...widget.accountActions,
+            ],
             leading: selecting
                 ? IconButton(
                     tooltip: 'Clear selection',
@@ -173,36 +194,6 @@ class _InboxScreenState extends State<InboxScreen> {
                 constraints: const BoxConstraints(maxWidth: 1120),
                 child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium,
-                            ),
-                          ),
-                          if (authorized) ...[
-                            Icon(
-                              _model.live ? Icons.sensors : Icons.sensors_off,
-                              size: 18,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: StatusText(
-                                _model.live
-                                    ? 'Live updates on'
-                                    : 'Live updates unavailable',
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
                     if (authorized)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -241,11 +232,13 @@ class _InboxScreenState extends State<InboxScreen> {
                                   children: [
                                     const Icon(Icons.filter_list, size: 20),
                                     const SizedBox(width: 8),
-                                    Text(switch (_model.filter) {
-                                      'picked' => 'Picked',
-                                      'unreleased' => 'Unreleased',
-                                      _ => 'All photographs',
-                                    }),
+                                    Flexible(
+                                      child: Text(switch (_model.filter) {
+                                        'picked' => 'Picked',
+                                        'unreleased' => 'Unreleased',
+                                        _ => 'All photographs',
+                                      }),
+                                    ),
                                     const Icon(Icons.arrow_drop_down, size: 20),
                                   ],
                                 ),

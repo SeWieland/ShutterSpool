@@ -1,6 +1,6 @@
 # Use the Gallery
 
-The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports Favorites and single-photograph JPEG save and share.
+The Gallery in your browser supports photographs, downloads and slideshow playback. The Android development companion supports fullscreen inspection, Favorites and single-photograph JPEG save and share.
 
 ## Download photographs
 
@@ -22,6 +22,28 @@ In desktop Chrome over HTTPS, confirm the destination in the browser’s save pi
 If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
 
 Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+
+## Inspect a photograph on Android
+
+Use the [Android development build](../src/ShutterSpool.Mobile/README.md#connect-and-sign-in) with a mobile-enabled instance.
+
+In the grid under your workspace name, tap a photograph to open its details. Tap the picture again to view it fullscreen. Pinch or use the zoom buttons to inspect it. Drag to pan while enlarged. At **Fit photograph**, swipe left for the next photograph or right for the previous one in the current filter. The arrow buttons also move between photographs.
+
+From the fullscreen overview, **Close fullscreen** or Android Back returns to the details of the photograph on screen.
+
+Browsing requires a connection. After the phone wakes, the app checks your access and automatically retries temporary preview failures.
+
+### Check focus at 1:1
+
+Focus inspection requires a Server version that supports it and a photograph with an available primary JPEG.
+Zoom in on the fullscreen photograph and drag to center a detail such as an eye or a feather.
+At deep zoom, the app can load an overview up to 4,096 pixels on its longest edge while keeping the current image visible.
+
+Choose **Inspect at 1:1** to see a region at native resolution. Each physical screen pixel represents one decoded pixel from the primary JPEG.
+Drag or use the directional controls to inspect another area.
+
+Viewers can inspect photographs they can see even when JPEG downloads are disabled.
+If the detail fails to load, choose **Retry focus detail** when offered, or use **Close focus view** to return to the fullscreen overview.
 
 ## Mark or remove a Favorite on Android
 

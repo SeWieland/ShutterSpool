@@ -195,4 +195,55 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
     await failure;
   });
+
+  test(
+    'only inspection requests the bounded 4096 px Detail rendition',
+    () async {
+      const source = '82000000-0000-4000-8000-000000000001';
+      final requests = <Uri>[];
+      final api = CompanionApi(
+        Uri.parse('https://photos.example'),
+        (_) async => 'synthetic',
+        client: MockClient.streaming((request, _) async {
+          expect(request.headers['X-ShutterSpool-Workspace'], 'workspace');
+          expect(request.headers['authorization'], 'Bearer synthetic');
+          requests.add(request.url);
+          final inspection = request.url.queryParameters.containsKey(
+            'maximumDimension',
+          );
+          return http.StreamedResponse(
+            Stream.value([1, 2, 3]),
+            200,
+            headers: {'content-type': 'image/webp'},
+            contentLength: inspection ? 4 * 1024 * 1024 + 1 : 3,
+          );
+        }),
+      );
+      addTearDown(api.close);
+      await api.preview('photo', 'workspace', sourceAssetId: source);
+      await api.preview('photo', 'workspace', detail: true);
+      await api.preview(
+        'photo',
+        'workspace',
+        detail: true,
+        sourceAssetId: source,
+      );
+      await expectLater(
+        api.inspectionPreview('photo', 'workspace', sourceAssetId: source),
+        throwsFormatException,
+      );
+      expect(requests.map((request) => request.path), [
+        '/media/previews/photo/grid',
+        '/media/previews/photo/detail',
+        '/media/previews/photo/detail',
+        '/media/previews/photo/detail',
+      ]);
+      expect(requests.map((request) => request.queryParameters), [
+        <String, String>{},
+        <String, String>{},
+        {'sourceAssetId': source},
+        {'maximumDimension': '4096', 'sourceAssetId': source},
+      ]);
+    },
+  );
 }

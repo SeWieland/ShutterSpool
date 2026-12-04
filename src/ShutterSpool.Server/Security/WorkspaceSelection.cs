@@ -32,6 +32,8 @@ internal sealed class WorkspaceSelectionMiddleware(RequestDelegate next)
             await next(http);
             return;
         }
+        if (http.Request.Path.StartsWithSegments("/media"))
+            http.Response.Headers.CacheControl = "private, no-store";
         if (http.User.Identity?.IsAuthenticated != true)
         {
             http.Response.StatusCode = StatusCodes.Status401Unauthorized;

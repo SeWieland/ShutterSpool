@@ -101,7 +101,7 @@ public sealed class PreviewPostgresTests
         {
             Requests++;
             Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.Contains("/fit?", request.RequestUri!.PathAndQuery);
+            Assert.Equal("/thumbnail?width=1&type=webp&stripmeta=true&nocrop=true", request.RequestUri!.PathAndQuery);
             Assert.Equal(expectedOriginal, await request.Content!.ReadAsByteArrayAsync(cancellationToken));
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(WebP) };
         }

@@ -620,8 +620,8 @@ public sealed partial class ConfigurationApiTests
         Guid currentTransferId = Guid.NewGuid();
         DateTimeOffset capturedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         long admissionTimestamp = checked(capturedAt.ToUnixTimeMilliseconds() * 1_000_000);
-        string oldKey = $"{captureId:N}/{oldAssetId:N}/grid-480x480.webp";
-        string currentKey = $"{captureId:N}/{currentAssetId:N}/grid-480x480.webp";
+        string oldKey = $"{captureId:N}/{oldAssetId:N}/grid-00480x00480.webp";
+        string currentKey = $"{captureId:N}/{currentAssetId:N}/grid-00480x00480.webp";
 
         await using (var database = new ShutterSpoolDbContext(fixture.Database.Options))
         {
@@ -987,12 +987,14 @@ public sealed partial class ConfigurationApiTests
         public static async Task<ConfigurationApiFixture> CreateAsync(bool revokeBatchAuthorization = false,
             bool failBatchAuthorizationDependency = false, bool enableCameraIngress = false, bool invalidEncryptionKey = false,
             CameraIngressSettings? profileSettings = null, string? minimumPasswordLength = null,
-            ICameraIngressDirectories? directoriesOverride = null, bool useKestrel = false)
+            ICameraIngressDirectories? directoriesOverride = null, bool useKestrel = false, HttpMessageHandler? imaginary = null,
+            Action<IServiceCollection>? configureServices = null)
         {
             var storage = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
             storage.Configuration["Logging:LogLevel:Default"] = "Warning";
             storage.Configuration["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "None";
             storage.Configuration["ShutterSpool:Security:Authority"] = "https://issuer.test";
+            if (imaginary is not null) storage.Configuration["ShutterSpool:Preview:MaxConcurrentGenerations"] = "1";
             storage.Configuration["ShutterSpool:Workspaces:UsableCapacityBytes"] = "1000000000";
             storage.Configuration["ShutterSpool:Workspaces:Definitions:studio0:AllocatedBytes"] = "1000000000";
             storage.Configuration["ShutterSpool:Workspaces:Definitions:studio0:OwnerIssuer"] = "https://issuer.test";
@@ -1044,6 +1046,10 @@ public sealed partial class ConfigurationApiTests
             }
                 builder.ConfigureTestServices(services =>
                 {
+                configureServices?.Invoke(services);
+                if (imaginary is not null)
+                    services.AddHttpClient<ShutterSpool.Infrastructure.Preview.ImaginaryPreviewGenerator>()
+                        .ConfigurePrimaryHttpMessageHandler(() => imaginary);
                 services.RemoveAll<IHostedService>();
                 services.AddHostedService(provider => provider.GetRequiredService<LiveChangeBuffer>());
                 services.AddHostedService(provider => provider.GetRequiredService<SourceAuthenticationObservationWorker>());

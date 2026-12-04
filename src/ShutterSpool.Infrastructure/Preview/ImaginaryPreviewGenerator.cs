@@ -20,20 +20,21 @@ internal sealed class PreviewGenerationGate(PreviewSettings settings) : IDisposa
     public void Dispose() => _slots.Dispose();
 }
 
-internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader originals, HttpClient imaginary,
+internal sealed partial class ImaginaryPreviewGenerator(ICommittedOriginalReader originals, HttpClient imaginary,
     PreviewSettings settings, PreviewGenerationGate generationGate,
     ShutterSpool.Application.Workspaces.WorkspaceContext? workspace = null,
-    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null) : IPreviewGenerator, IDownloadJpegGenerator
+    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null) : IPreviewGenerator, IDownloadJpegGenerator, IFocusCropGenerator
 {
     private const long MaximumInputBytes = 64L * 1024 * 1024;
     private const int MaximumWebPOutputBytes = 4 * 1024 * 1024;
     private const int MaximumJpegOutputBytes = 32 * 1024 * 1024;
 
     public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, CancellationToken cancellationToken) =>
-        GenerateCoreAsync(source, size, null, cancellationToken);
+        GenerateAsync(source, size, null, cancellationToken);
 
-    public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease sharedLease,
-        CancellationToken cancellationToken) => GenerateCoreAsync(source, size, sharedLease, cancellationToken);
+    public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
+        CancellationToken cancellationToken) => TransformAsync(source, sharedLease,
+            (jpeg, original, display, token) => RequestWebPAsync(jpeg, original, display, size, token), cancellationToken);
 
     public async Task<DownloadFile> GenerateAsync(Func<CancellationToken, Task<DownloadFile>> openOriginal,
         int maximumDimension, CancellationToken token)
@@ -46,17 +47,16 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
             DownloadFile file = await openOriginal(deadline.Token);
-            await using Stream original = file.Content;
+            await using var original = new CommittedOriginal(file.Content);
             if (file.Length > MaximumInputBytes) throw new DownloadSizeException();
             if (file.Length <= 0) throw new InvalidDataException("Empty JPEG source.");
-            await using var seekable = await SeekableMediaStream.OpenAsync(original, file.Length, MaximumInputBytes, workspace, quota, deadline.Token);
+            await using var seekable = await SeekableMediaStream.OpenAsync(original.Stream, file.Length, MaximumInputBytes, workspace, quota, deadline.Token);
+            if (!ReferenceEquals(seekable.Stream, original.Stream)) await original.ReleaseAsync();
             PreviewSize display = ValidateJpegDimensions(seekable.Stream, orient: true);
-            int longSide = Math.Min(maximumDimension, Math.Max(display.Width, display.Height));
-            string axis = display.Width >= display.Height ? "width" : "height";
-            // Imaginary /fit embeds a rotated source in its pre-rotation canvas. A single displayed edge preserves aspect.
+            (string axis, int longSide) = ThumbnailEdge(display, new PreviewSize(maximumDimension, maximumDimension));
             using var request = new HttpRequestMessage(HttpMethod.Post,
                 $"thumbnail?{axis}={longSide}&type=jpeg&stripmeta=true&quality=90&nocrop=true");
-            request.Content = new OriginalUpload(new BoundedReadStream(seekable.Stream, MaximumInputBytes), original);
+            request.Content = new OriginalUpload(seekable.Stream, original);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
             using var response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new DownloadBusyException();
@@ -70,8 +70,8 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         finally { generationGate.Release(); }
     }
 
-    private async Task<byte[]> GenerateCoreAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
-        CancellationToken cancellationToken)
+    private async Task<T> TransformAsync<T>(PreviewSource source, IOriginalAssetLockLease? sharedLease,
+        Func<Stream, CommittedOriginal, PreviewSize, CancellationToken, Task<T>> transform, CancellationToken cancellationToken)
     {
         if (source.Size is <= 0 or > MaximumInputBytes) throw new PreviewPermanentException("Preview source exceeds its input limit.");
         if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken))
@@ -80,24 +80,26 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
-            await using Stream original = sharedLease is null
-                ? await originals.OpenReadAsync(source.SpoolKey, deadline.Token)
-                : await originals.OpenReadAsync(source.AssetId, source.SpoolKey, sharedLease, deadline.Token);
+            await using var original = new CommittedOriginal(sharedLease is null
+                ? await originals.OpenReadAsync(source.AssetId, source.SpoolKey, deadline.Token)
+                : await originals.OpenReadAsync(source.AssetId, source.SpoolKey, sharedLease, deadline.Token));
             SeekableMedia seekable;
-            try { seekable = await SeekableMediaStream.OpenAsync(original, source.Size, MaximumInputBytes, workspace, quota, deadline.Token); }
+            try { seekable = await SeekableMediaStream.OpenAsync(original.Stream, source.Size, MaximumInputBytes, workspace, quota, deadline.Token); }
             catch (Exception error) when (error is MediaUnreadableException or MediaSizeLimitException or MediaSizeMismatchException or InvalidDataException or EndOfStreamException)
             {
                 throw new PreviewPermanentException("Preview source size does not match its committed metadata.", error);
             }
             await using (seekable)
             {
-                try { ValidateJpegDimensions(seekable.Stream); }
+                if (!ReferenceEquals(seekable.Stream, original.Stream)) await original.ReleaseAsync();
+                PreviewSize display;
+                try { display = ValidateJpegDimensions(seekable.Stream, orient: true); }
                 catch (Exception error) when (error is InvalidDataException or MediaSizeLimitException)
                 {
                     throw new PreviewPermanentException("Invalid or oversized JPEG preview source.", error);
                 }
 
-                return await RequestWebPAsync(seekable.Stream, size, deadline.Token);
+                return await transform(seekable.Stream, original, display, deadline.Token);
             }
         }
         finally
@@ -106,21 +108,32 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         }
     }
 
-    private async Task<byte[]> RequestWebPAsync(Stream jpeg, PreviewSize size, CancellationToken cancellationToken)
+    private async Task<byte[]> RequestWebPAsync(Stream jpeg, CommittedOriginal original, PreviewSize display, PreviewSize size,
+        CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"fit?width={size.Width}&height={size.Height}&type=webp&stripmeta=true");
-        request.Content = new StreamContent(new BoundedReadStream(jpeg, MaximumInputBytes), 64 * 1024);
+        (string axis, int length) = ThumbnailEdge(display, size);
+        using MemoryStream buffer = await RequestPreviewAsync(jpeg, original, $"thumbnail?{axis}={length}&type=webp&stripmeta=true&nocrop=true",
+            MaximumWebPOutputBytes, cancellationToken);
+        byte[] bytes = buffer.ToArray();
+        if (!PreviewMediaValidation.IsWebP(bytes, size)) throw new InvalidDataException("Preview generator returned invalid WebP.");
+        return bytes;
+    }
+
+    // Imaginary /fit embeds rotated pixels in the pre-rotation canvas. Use only the tighter displayed edge.
+    private static (string Axis, int Length) ThumbnailEdge(PreviewSize display, PreviewSize bounds) =>
+        (long)bounds.Width * display.Height <= (long)bounds.Height * display.Width
+            ? ("width", Math.Min(bounds.Width, display.Width))
+            : ("height", Math.Min(bounds.Height, display.Height));
+
+    private async Task<MemoryStream> RequestPreviewAsync(Stream jpeg, CommittedOriginal original, string operation, int maximumBytes,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, operation);
+        request.Content = new OriginalUpload(jpeg, original);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         using HttpResponseMessage response = await imaginary.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        MemoryStream buffer;
-        try { buffer = await ReadOutputAsync(response, MaximumWebPOutputBytes, cancellationToken); }
+        try { return await ReadOutputAsync(response, maximumBytes, cancellationToken); }
         catch (MediaSizeLimitException error) { throw new PreviewPermanentException("Preview output exceeds its limit.", error); }
-        using (buffer)
-        {
-            byte[] bytes = buffer.ToArray();
-            if (!PreviewMediaValidation.IsWebP(bytes, size)) throw new InvalidDataException("Preview generator returned invalid WebP.");
-            return bytes;
-        }
     }
 
     private static void ValidateOutput(MemoryStream output, PreviewSize display, int longSide)
@@ -174,12 +187,22 @@ internal sealed class ImaginaryPreviewGenerator(ICommittedOriginalReader origina
         return true;
     }
 
-    private sealed class OriginalUpload(Stream upload, Stream original) : StreamContent(upload, 64 * 1024)
+    private sealed class CommittedOriginal(Stream stream) : IAsyncDisposable
+    {
+        private Stream? _stream = stream;
+        public Stream Stream => _stream ?? throw new ObjectDisposedException(nameof(CommittedOriginal));
+
+        public ValueTask ReleaseAsync() => Interlocked.Exchange(ref _stream, null)?.DisposeAsync() ?? ValueTask.CompletedTask;
+        ValueTask IAsyncDisposable.DisposeAsync() => ReleaseAsync();
+    }
+
+    private sealed class OriginalUpload(Stream input, CommittedOriginal original)
+        : StreamContent(new BoundedReadStream(input, MaximumInputBytes), 64 * 1024)
     {
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
         {
             try { await base.SerializeToStreamAsync(stream, context, cancellationToken); }
-            finally { await original.DisposeAsync(); }
+            finally { await original.ReleaseAsync(); }
         }
     }
 

@@ -49,6 +49,7 @@ class FakeApi extends CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
     Future<void>? abortTrigger,
   }) => photo!(id, workspace, detail);
 }
@@ -559,6 +560,222 @@ void main() {
     expect(inbox.items.single['id'], 'one');
     expect(inbox.detail?['id'], 'one');
   });
+
+  for (final detail in [false, true]) {
+    testWidgets(
+      'a transient ${detail ? 'detail' : 'grid'} preview on wake recovers without an inbox refresh',
+      (tester) async {
+        var online = true;
+        var attempts = 0;
+        final api = FakeApi()
+          ..respond = (method, path, workspace, query, body) async {
+            if (path.endsWith('/access')) return curator;
+            if (path.endsWith('/one')) return capture('one', 2);
+            return inboxPage([capture('one', 2)]);
+          }
+          ..photo = (id, workspace, detail) async {
+            attempts++;
+            if (!online) throw const ApiFailure(0);
+            return (state: 'ready', bytes: Uint8List.fromList([7]));
+          };
+        final inbox = InboxModel(api);
+        try {
+          await inbox.choose({'id': 'a'});
+          if (detail) await inbox.open('one');
+          await inbox.preview('one', detail: detail);
+          inbox.foreground(false);
+          expect(inbox.previews, isEmpty);
+          inbox.foreground(true);
+          await tester.pump();
+          expect(inbox.captureFor('one')?['curation']['revision'], 2);
+
+          online = false;
+          final recovered = inbox.preview('one', detail: detail);
+          final coalesced = inbox.preview('one', detail: detail);
+          await tester.pump();
+          expect(attempts, 2);
+          final inboxReads = api.calls.length;
+          online = true;
+          await tester.pump(const Duration(seconds: 5));
+          expect((await recovered).bytes, [7]);
+          expect((await coalesced).bytes, [7]);
+          expect(attempts, 3);
+          expect(api.calls, hasLength(inboxReads));
+        } finally {
+          inbox.dispose();
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'a preview retry stops after its budget or a permanent response',
+    (tester) async {
+      final requests = <String>[];
+      final api = FakeApi()
+        ..respond = (method, path, workspace, query, body) async {
+          if (path.endsWith('/access')) return curator;
+          return inboxPage([capture('offline', 1), capture('missing', 1)]);
+        }
+        ..photo = (id, workspace, detail) async {
+          requests.add(id);
+          if (id == 'offline') throw const ApiFailure(503);
+          return (state: 'missing', bytes: null);
+        };
+      final inbox = InboxModel(api);
+      try {
+        await inbox.choose({'id': 'a'});
+        final retry = inbox.preview('offline');
+        expect((await inbox.preview('missing')).state, 'missing');
+        await tester.pump(const Duration(seconds: 5));
+        expect((await retry).state, 'retryable');
+        expect((await inbox.preview('offline')).state, 'retryable');
+        expect((await inbox.preview('missing')).state, 'missing');
+        expect(requests.where((request) => request == 'offline'), hasLength(4));
+        expect(requests.where((request) => request == 'missing'), hasLength(1));
+      } finally {
+        inbox.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'switching workspaces cancels retry and discards late preview pixels',
+    (tester) async {
+      final late = Completer<PreviewData>();
+      var retriesInOldWorkspace = 0;
+      final api = FakeApi()
+        ..respond = (method, path, workspace, query, body) async {
+          if (path.endsWith('/access')) return curator;
+          return inboxPage([capture('one', 1), capture('two', 1)]);
+        }
+        ..photo = (id, workspace, detail) async {
+          if (workspace == 'b') {
+            return (state: 'ready', bytes: Uint8List.fromList([5]));
+          }
+          if (id == 'two') return late.future;
+          retriesInOldWorkspace++;
+          throw const ApiFailure(0);
+        };
+      final inbox = InboxModel(api);
+      try {
+        await inbox.choose({'id': 'a'});
+        final retry = inbox.preview('one');
+        final stale = inbox.preview('two');
+        await tester.pump();
+        expect(retriesInOldWorkspace, 1);
+        await inbox.choose({'id': 'b'});
+        expect((await inbox.preview('two')).bytes, [5]);
+
+        late.complete((state: 'ready', bytes: Uint8List.fromList([9])));
+        await tester.pump(const Duration(seconds: 5));
+        expect((await retry).state, 'discarded');
+        expect((await stale).state, 'discarded');
+        expect(retriesInOldWorkspace, 1);
+        expect((await inbox.preview('two')).bytes, [5]);
+      } finally {
+        inbox.dispose();
+      }
+    },
+  );
+
+  for (final (scenario, failure, attempts, retainsDetail) in const [
+    ('revoked access', ApiFailure(403), 1, false),
+    (
+      'unconfirmed authorization',
+      ApiFailure(503, authorizationUnconfirmed: true),
+      1,
+      false,
+    ),
+    ('persistent connection failure', ApiFailure(0), 4, true),
+  ]) {
+    testWidgets(
+      '$scenario on wake keeps an open detail and late pixels hidden',
+      (tester) async {
+        final late = Completer<PreviewData>();
+        var fail = false;
+        var accessReads = 0;
+        final api = FakeApi()
+          ..respond = (method, path, workspace, query, body) async {
+            if (path.endsWith('/access')) {
+              accessReads++;
+              if (fail) throw failure;
+              return curator;
+            }
+            if (path.endsWith('/one')) return capture('one', 1);
+            return inboxPage([capture('one', 1)]);
+          }
+          ..photo = (id, workspace, detail) => late.future;
+        final inbox = InboxModel(api);
+        try {
+          await inbox.choose({'id': 'a'});
+          await inbox.open('one');
+          inbox.toggle('one');
+          inbox.edit(inbox.detail!, rating: 3);
+          final stale = inbox.preview('one', detail: true);
+          final previousReads = accessReads;
+
+          inbox.foreground(false);
+          fail = true;
+          inbox.foreground(true);
+          await tester.pump();
+          late.complete((state: 'ready', bytes: Uint8List.fromList([9])));
+          await tester.pump(const Duration(seconds: 5));
+
+          expect(accessReads, previousReads + attempts);
+          expect(inbox.openId, retainsDetail ? 'one' : isNull);
+          expect(inbox.drafts, retainsDetail ? contains('one') : isEmpty);
+          expect(inbox.selected, retainsDetail ? contains('one') : isEmpty);
+          expect(inbox.captureFor('one'), isNull);
+          expect(inbox.previews, isEmpty);
+          expect((await stale).state, 'discarded');
+        } finally {
+          inbox.dispose();
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'a slow wake keeps edits and detail hidden until authorization succeeds',
+    (tester) async {
+      var waking = false;
+      var attempts = 0;
+      final api = FakeApi()
+        ..respond = (method, path, workspace, query, body) async {
+          if (path.endsWith('/access')) {
+            if (waking && ++attempts <= 4) {
+              await Future<void>.delayed(const Duration(seconds: 15));
+              if (attempts < 4) throw const ApiFailure(0);
+            }
+            return curator;
+          }
+          if (path.endsWith('/one')) return capture('one', 1);
+          return inboxPage([capture('one', 1)]);
+        };
+      final inbox = InboxModel(api);
+      try {
+        await inbox.choose({'id': 'a'});
+        await inbox.open('one');
+        inbox.edit(inbox.detail!, rating: 4);
+        inbox.foreground(false);
+        waking = true;
+        inbox.foreground(true);
+        await tester.pump(const Duration(seconds: 56));
+        expect(inbox.access, isNull);
+        expect(inbox.items, isEmpty);
+        expect(inbox.detail, isNull);
+        expect(inbox.openId, 'one');
+        expect(inbox.drafts['one']?['rating'], 4);
+        await tester.pump(const Duration(seconds: 10));
+        expect(inbox.detail?['id'], 'one');
+        expect(inbox.drafts['one']?['rating'], 4);
+      } finally {
+        inbox.dispose();
+        await tester.pump(const Duration(seconds: 15));
+      }
+    },
+  );
 
   test('refresh discards superseded requests without resetting displayed preview identity', () async {
     final arriving = <Completer<PreviewData>>[];

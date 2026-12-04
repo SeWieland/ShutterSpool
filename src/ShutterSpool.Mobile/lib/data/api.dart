@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -33,6 +34,16 @@ class ApiFailure implements Exception {
 }
 
 typedef PreviewData = ({String state, Uint8List? bytes});
+typedef FocusRegion = ({
+  Uint8List bytes,
+  int sourceWidth,
+  int sourceHeight,
+  int left,
+  int top,
+  int side,
+});
+
+const inspectionPreviewDimension = 4096;
 
 class CompanionApi {
   CompanionApi(this.origin, this.bearer, {http.Client? client})
@@ -83,11 +94,13 @@ class CompanionApi {
         request.body = body;
       }
       final response = await _client.send(request);
-      if (_closed ||
-          cancelled ||
-          response.statusCode >= 300 && response.statusCode < 400) {
+      if (_closed || cancelled) {
         discard(response);
         throw const ApiFailure(0);
+      }
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        discard(response);
+        throw ApiFailure(response.statusCode);
       }
       return response;
     }
@@ -120,7 +133,9 @@ class CompanionApi {
       throw _failure(status, bytes, workspace: workspace);
     }
     final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is! Map<String, dynamic>) throw const ApiFailure(0);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Expected a JSON object.');
+    }
     return decoded;
   }
 
@@ -128,12 +143,46 @@ class CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
+    Future<void>? abortTrigger,
+  }) => _preview(
+    id,
+    workspace,
+    detail ? 'detail' : 'grid',
+    query: detail && sourceAssetId != null
+        ? {'sourceAssetId': sourceAssetId}
+        : null,
+    abortTrigger: abortTrigger,
+  );
+
+  Future<PreviewData> inspectionPreview(
+    String id,
+    String workspace, {
+    String? sourceAssetId,
+    Future<void>? abortTrigger,
+  }) => _preview(
+    id,
+    workspace,
+    'detail',
+    query: {
+      'maximumDimension': '$inspectionPreviewDimension',
+      'sourceAssetId': ?sourceAssetId,
+    },
+    abortTrigger: abortTrigger,
+  );
+
+  Future<PreviewData> _preview(
+    String id,
+    String workspace,
+    String profile, {
+    Map<String, String>? query,
     Future<void>? abortTrigger,
   }) async {
     final (response, bytes) = await _read(
       'GET',
-      '/media/previews/$id/${detail ? 'detail' : 'grid'}',
+      '/media/previews/$id/$profile',
       workspace: workspace,
+      query: query,
       abortTrigger: abortTrigger,
     );
     final state = response.headers['x-preview-state'];
@@ -150,6 +199,67 @@ class CompanionApi {
       return (state: 'ready', bytes: bytes);
     }
     return (state: state == 'pending' ? 'pending' : 'unavailable', bytes: null);
+  }
+
+  Future<FocusRegion> focusRegion(
+    String id,
+    String workspace, {
+    required String sourceAssetId,
+    required int x,
+    required int y,
+    Future<void>? abortTrigger,
+  }) async {
+    RangeError.checkValueInInterval(x, 0, 10000, 'x');
+    RangeError.checkValueInInterval(y, 0, 10000, 'y');
+    final (response, bytes) = await _read(
+      'GET',
+      '/media/previews/$id/focus',
+      workspace: workspace,
+      responseLimit: 5 * 1024 * 1024,
+      query: {'sourceAssetId': sourceAssetId, 'x': '$x', 'y': '$y'},
+      abortTrigger: abortTrigger,
+    );
+    if (response.statusCode != 200) {
+      throw _failure(response.statusCode, bytes, workspace: workspace);
+    }
+    final data = ByteData.sublistView(bytes);
+    const invalid = FormatException('Invalid focus region.');
+    if (response.headers['content-type']
+                ?.split(';')
+                .first
+                .trim()
+                .toLowerCase() !=
+            'image/png' ||
+        bytes.length < 33 ||
+        data.getUint32(0) != 0x89504e47 ||
+        data.getUint32(4) != 0x0d0a1a0a ||
+        data.getUint32(8) != 13 ||
+        data.getUint32(12) != 0x49484452) {
+      throw invalid;
+    }
+    int header(String name) => int.tryParse(response.headers[name] ?? '') ?? -1;
+    final width = header('x-source-width');
+    final height = header('x-source-height');
+    final left = header('x-crop-left');
+    final top = header('x-crop-top');
+    final side = math.min(1024, math.min(width, height));
+    if (side <= 0 ||
+        data.getUint32(16) != side ||
+        data.getUint32(20) != side ||
+        left < 0 ||
+        top < 0 ||
+        left > width - side ||
+        top > height - side) {
+      throw invalid;
+    }
+    return (
+      bytes: bytes,
+      sourceWidth: width,
+      sourceHeight: height,
+      left: left,
+      top: top,
+      side: side,
+    );
   }
 
   static ApiFailure _failure(int status, Uint8List bytes, {String? workspace}) {
@@ -178,6 +288,7 @@ class CompanionApi {
     String? workspace,
     Map<String, String>? query,
     String? body,
+    int responseLimit = _responseLimit,
     Future<void>? abortTrigger,
   }) async {
     final deadline = Completer<void>();
@@ -202,7 +313,7 @@ class CompanionApi {
       try {
         final bytes = await boundedBytes(
           response,
-          _responseLimit,
+          responseLimit,
           abortTrigger: abort,
         );
         if (_closed) throw const ApiFailure(0);
@@ -213,6 +324,8 @@ class CompanionApi {
         }
         rethrow;
       }
+    } on http.ClientException {
+      throw const ApiFailure(0);
     } finally {
       timer.cancel();
     }
@@ -226,12 +339,12 @@ class CompanionApi {
     final declared = response.contentLength;
     if (declared != null && declared > maximum) {
       discard(response);
-      throw const ApiFailure(0);
+      throw const FormatException('Response exceeds the byte limit.');
     }
     final bytes = BytesBuilder(copy: false);
     final result = Completer<Uint8List>();
-    void fail() {
-      if (!result.isCompleted) result.completeError(const ApiFailure(0));
+    void fail([Object error = const ApiFailure(0)]) {
+      if (!result.isCompleted) result.completeError(error);
     }
 
     final timer = Timer(_timeout, fail);
@@ -240,7 +353,7 @@ class CompanionApi {
       (chunk) {
         if (result.isCompleted) return;
         if (bytes.length + chunk.length > maximum) {
-          fail();
+          fail(const FormatException('Response exceeds the byte limit.'));
         } else {
           bytes.add(chunk);
         }

@@ -4,32 +4,40 @@
 // @ts-ignore
 import { createHttpValidationProblemDetailsFromDiscriminatorValue, createProblemDetailsFromDiscriminatorValue, type HttpValidationProblemDetails, type ProblemDetails } from '../../../../models/index.js';
 // @ts-ignore
-import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
+import { type BaseRequestBuilder, type Guid, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
 
 /**
  * Builds and executes requests for operations under /media/previews/{id}/{profile}
  */
 export interface WithProfileItemRequestBuilder extends BaseRequestBuilder<WithProfileItemRequestBuilder> {
     /**
+     * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      * @throws {HttpValidationProblemDetails} error when the service returns a 400 status code
+     * @throws {ProblemDetails} error when the service returns a 403 status code
      * @throws {ProblemDetails} error when the service returns a 404 status code
+     * @throws {ProblemDetails} error when the service returns a 503 status code
      */
      get(requestConfiguration?: RequestConfiguration<WithProfileItemRequestBuilderGetQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<WithProfileItemRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
 }
+/**
+ * Request a grid or detail preview. For detail, sourceAssetId binds the overview to the visible primary JPEG. A changed source returns 404.
+ */
 export interface WithProfileItemRequestBuilderGetQueryParameters {
     maximumDimension?: number;
+    sourceAssetId?: Guid;
 }
 /**
  * Uri template for the request builder.
  */
-export const WithProfileItemRequestBuilderUriTemplate = "{+baseurl}/media/previews/{id}/{profile}{?maximumDimension*}";
+export const WithProfileItemRequestBuilderUriTemplate = "{+baseurl}/media/previews/{id}/{profile}{?maximumDimension*,sourceAssetId*}";
 /**
  * Metadata for all the requests in the request builder.
  */
@@ -39,7 +47,9 @@ export const WithProfileItemRequestBuilderRequestsMetadata: RequestsMetadata = {
         responseBodyContentType: "image/webp",
         errorMappings: {
             400: createHttpValidationProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
+            403: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
             404: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
+            503: createProblemDetailsFromDiscriminatorValue as ParsableFactory<Parsable>,
         },
         adapterMethodName: "sendPrimitive",
         responseBodyFactory:  "ArrayBuffer",

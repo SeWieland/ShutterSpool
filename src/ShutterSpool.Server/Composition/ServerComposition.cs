@@ -2,6 +2,7 @@ using Npgsql;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Server.Api.Workspaces;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using ShutterSpool.Application.Preview;
 using ShutterSpool.Application.Sources;
@@ -63,6 +64,15 @@ internal static class ServerComposition
         cameraIngress.Validate();
         builder.Services.AddSingleton(cameraIngress);
         builder.Services.AddSingleton<DownloadSlots>();
+        builder.Services.AddScoped<PreviewPublicationAccess>();
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.AddConcurrencyLimiter(FocusPreviewEndpoint.PolicyName, limit =>
+                limit.PermitLimit = builder.Configuration.GetValue("ShutterSpool:Preview:MaxConcurrentGenerations",
+                    new PreviewSettings().MaxConcurrentGenerations));
+            options.OnRejected = (context, _) => new(Results.Problem(statusCode: 503, title: "Focus preview busy")
+                .ExecuteAsync(context.HttpContext));
+        });
         string? configuredMinimum = builder.Configuration["ShutterSpool:CameraCredentials:MinimumPasswordLength"];
         var cameraCredentialPolicy = new CameraCredentialPolicy();
         if (configuredMinimum is not null)
@@ -189,6 +199,7 @@ internal static class ServerComposition
         app.UseMiddleware<WorkspaceLiveTokenMiddleware>();
         app.UseMiddleware<SecurityAuditMiddleware>();
         app.UseAuthorization();
+        app.UseRateLimiter();
 
         app.MapAuthConfig();
 

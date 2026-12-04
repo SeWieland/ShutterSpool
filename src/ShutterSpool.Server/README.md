@@ -173,11 +173,28 @@ Previews support browsing; the [workflow guide](../../docs/core-workflow.md#3-le
 
 `GET /media/previews/{captureId}/grid` and `/detail` require the same verified OIDC token, current membership and Capture visibility as other private media, including the selected workspace. Cached bytes and an ETag never bypass these checks. The one-segment route uses `grid`. Ready WebP responses use `Cache-Control: private, no-cache` and an ETag: the browser may store the bytes but must revalidate, and an authorized unchanged request receives `304`. Pending, unavailable and missing responses use `private, no-store`; `X-Preview-State` describes the state. RAW-only Captures return a static SVG with `pending`; failed or inaccessible JPEG generation returns the SVG with `unavailable`.
 
-The Server resolves the current primary JPEG from PostgreSQL and sends only its committed bytes to a private Imaginary `/fit` request on a cache miss. Set `ShutterSpool:Preview:ImaginaryUrl` to the private service URL. Each workspace fixes its cache at `<workspace-storage-root>/previews` inside its assigned allocation; a deployment-level cache path does not override that boundary. Cache files are disposable; deleting them regenerates derivatives while the JPEG original remains. Keep the cache root writable only by the Server. Imaginary needs neither a spool mount nor remote URL fetching.
+Use `GET /media/previews/{captureId}/detail?maximumDimension=4096` for the larger fullscreen overview.
+The optional `maximumDimension` on the `grid` and `detail` routes accepts an integer from 64 to 4,096 and overrides both dimensions for that request. The requested size forms part of the cache key.
+The WebP honors the JPEG's display orientation, preserves its proportions and fits within those bounds without upscaling. Ordinary preview cache rules apply.
+Pass the optional `sourceAssetId` UUID on `detail` to require a match with the primary JPEG already on screen. A changed or unavailable source returns `404` for that request.
+
+For native-resolution inspection, `GET /media/previews/{captureId}/focus?sourceAssetId={primaryJpegAssetId}&x=5000&y=5000` selects the center of the visually oriented source JPEG.
+For `sourceAssetId`, pass the `previewAssetId` UUID from `GET /management/captures/{captureId}` for the primary JPEG used by the overview. This parameter is required. Both coordinates are integers from 0 to 10,000.
+The Server returns a lossless, metadata-stripped PNG with a square side of up to 1,024 source pixels and clamps the region at image edges.
+`X-Source-Width` and `X-Source-Height` give the oriented JPEG dimensions. `X-Crop-Left` and `X-Crop-Top` give the returned region's origin in that coordinate system.
+
+The focus endpoint requires current preview access to the Active Capture and its retained primary JPEG. Viewers can use it with JPEG export disabled.
+A missing, changed or withdrawn JPEG returns `404`. A busy service or rendering failure returns `503`.
+Focus responses use `private, no-store` and each PNG is capped at 5 MiB.
+
+The Server resolves the current primary JPEG from PostgreSQL and sends only its committed bytes to private Imaginary.
+It uses `/thumbnail` with one limiting edge in display orientation to generate grid and detail WebP previews, including the 4,096-pixel overview. Focus uses `/extract` for each requested region. Both share the configured generation limit.
+Set `ShutterSpool:Preview:ImaginaryUrl` to the private service URL. Each workspace fixes its cache at `<workspace-storage-root>/previews` inside its assigned allocation; a deployment-level cache path does not override that boundary. Cache files are disposable; deleting them regenerates derivatives while the JPEG original remains. Keep the cache root writable only by the Server. Imaginary needs neither a spool mount nor remote URL fetching.
+After upgrading to this renderer, older grid and detail derivatives stay out of use. The Server generates new derivatives on request or through pending prewarm work.
 
 `ShutterSpool:Preview:PrewarmMode` defaults to `GridOnly`. `Off` leaves generation to authorized requests; `GridOnly` prepares the grid after a primary JPEG is grouped; `Full` prepares grid and detail. PostgreSQL holds pending work and retry leases so Server restarts and Imaginary outages do not lose prewarming. Invalid JPEG input stops background retries; temporary failures back off. An authorized request still generates a missing derivative on demand.
 
-Set `ShutterSpool:Preview:GridWidth`, `GridHeight`, `DetailWidth`, and `DetailHeight` to change the WebP maximum dimensions. Defaults are 480×480 and 2048×2048; each dimension must be 64–4096 pixels. JPEG input is capped at 64 MiB and 60 megapixels, and output at 4 MiB. `MaxConcurrentGenerations` defaults to 32 per Server replica (valid range 1–128); `GenerationQueueTimeoutSeconds` and `GenerationTimeoutSeconds` default to 60 and 90 (valid range 1–600). The AppHost exposes corresponding parameters and separate Imaginary throttle, CPU and HTTP-timeout parameters. Preview faults never change Capture or Asset state.
+Set `ShutterSpool:Preview:GridWidth`, `GridHeight`, `DetailWidth`, and `DetailHeight` to change the WebP maximum dimensions. Defaults are 480×480 and 2048×2048; each dimension must be 64–4096 pixels. JPEG input is capped at 64 MiB and 60 megapixels, and WebP output at 4 MiB. `MaxConcurrentGenerations` defaults to 32 per Server replica (valid range 1–128); `GenerationQueueTimeoutSeconds` and `GenerationTimeoutSeconds` default to 60 and 90 (valid range 1–600). The AppHost exposes corresponding parameters and separate Imaginary throttle, CPU and HTTP-timeout parameters. Preview faults never change Capture or Asset state.
 
 ## Private Capture downloads
 
@@ -201,7 +218,6 @@ Capture reads support inclusive signed-rating intervals (`rating`/`ratingMaximum
 to the existing filter-bound Capture cursor. `/management/tags?q=...` returns at most twelve case-insensitive
 substring suggestions for nonempty queries up to 64 characters. `/management/destinations/{id}/work` pages
 delivery history by immutable creation time/ID with an optional exact `state` filter; rows include Capture identity.
-Preview routes accept `maximumDimension` from 64 to 4096, with the requested size included in derivative cache identity.
 These reads use existing management/media authorization and Application ports. Released read-only behavior is
 a web-workspace restriction; the existing server's versioned current-curation policy remains intact.
 

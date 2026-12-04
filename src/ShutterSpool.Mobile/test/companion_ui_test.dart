@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shutterspool_mobile/auth/auth_session.dart';
+import 'package:shutterspool_mobile/auth/oidc.dart' as oidc;
 import 'package:shutterspool_mobile/data/api.dart';
 import 'package:shutterspool_mobile/data/media_export.dart';
 import 'package:shutterspool_mobile/inbox/inbox_model.dart';
@@ -25,6 +26,7 @@ class _Session extends AuthSession {
   String? requestedInstance;
   final attempt = Completer<void>();
   Completer<bool>? restoreGate;
+  AuthFailure? nextBearerFailure;
 
   @override
   Uri? get origin => signedIn ? _origin : null;
@@ -36,6 +38,15 @@ class _Session extends AuthSession {
   Future<bool> restore() async {
     if (restoreGate case final gate?) signedIn = await gate.future;
     return signedIn;
+  }
+
+  @override
+  Future<String> bearer(Uri recipient, {required int generation}) async {
+    if (nextBearerFailure case final failure?) {
+      nextBearerFailure = null;
+      throw failure;
+    }
+    return 'synthetic';
   }
 
   @override
@@ -153,6 +164,7 @@ class _Api extends CompanionApi {
     String id,
     String workspace, {
     bool detail = false,
+    String? sourceAssetId,
     Future<void>? abortTrigger,
   }) =>
       previewResponse?.call(id) ??
@@ -287,10 +299,18 @@ Future<void> _decodeGridPreview(
   Finder preview,
   Uint8List bytes, {
   void Function(Object, StackTrace?)? onError,
+  bool detail = false,
 }) async {
   await tester.runAsync(() async {
     await precacheImage(
-      ResizeImage(MemoryImage(bytes), width: 416),
+      detail
+          ? ResizeImage(
+              MemoryImage(bytes),
+              policy: ResizeImagePolicy.fit,
+              width: 1280,
+              height: 2048,
+            )
+          : ResizeImage(MemoryImage(bytes), width: 416),
       tester.element(preview),
       onError: onError,
     );
@@ -315,6 +335,321 @@ const _foreground = [
 ];
 
 void main() {
+  for (final detail in [false, true]) {
+    testWidgets(
+      'an unavailable SVG on wake can recover the ${detail ? 'detail' : 'grid'} preview',
+      (tester) async {
+        var waking = false;
+        var withdrawn = false;
+        var requests = 0;
+        final rendition = detail ? 'detail' : 'grid';
+        final api = _Api(
+          previewHttp: (request) async {
+            if (!request.url.path.endsWith('/amber/$rendition') || !waking) {
+              return http.Response(
+                '<svg/>',
+                200,
+                headers: {
+                  'content-type': 'image/svg+xml',
+                  'x-preview-state': 'pending',
+                },
+              );
+            }
+            requests++;
+            if (requests == 1 || withdrawn) {
+              return http.Response(
+                '<svg/>',
+                200,
+                headers: {
+                  'content-type': 'image/svg+xml',
+                  'x-preview-state': 'unavailable',
+                },
+              );
+            }
+            return http.Response.bytes(
+              previewBytes,
+              200,
+              headers: {'content-type': 'image/webp'},
+            );
+          },
+        );
+        try {
+          await _launch(tester, api, _Exporter());
+          if (detail) await _tap(tester, find.text('Amber.jpg'));
+          final photo = find.byWidgetPredicate(
+            (widget) =>
+                widget is PhotoPreview &&
+                widget.id == 'amber' &&
+                widget.detail == detail,
+          );
+          _lifecycle(tester, _background);
+          waking = true;
+          _lifecycle(tester, _foreground);
+          await tester.pump();
+          await tester.pump();
+          expect(requests, 1);
+          await tester.pump(const Duration(seconds: 5));
+          expect(requests, 2);
+          await _decodeGridPreview(tester, photo, previewBytes, detail: detail);
+          expect(_gridImage(tester, photo).image, isNotNull);
+
+          withdrawn = true;
+          await tester.pump(const Duration(seconds: 40));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 5));
+          expect(requests, 3);
+          expect(
+            find.descendant(
+              of: photo,
+              matching: find.text('Preview unavailable'),
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          await _exit(tester);
+        }
+      },
+    );
+  }
+
+  testWidgets('a disposed preview stops retrying after its last consumer', (
+    tester,
+  ) async {
+    var requests = 0;
+    final inbox = InboxModel(
+      _Api(
+        previewResponse: (_) async {
+          requests++;
+          if (requests < 3) throw const ApiFailure(0);
+          return (state: 'pending', bytes: null);
+        },
+      ),
+    );
+    await inbox.choose({'id': 'studio'});
+    final photo = inbox.items.first;
+    Future<void> show(Set<int> consumers) => tester.pumpWidget(
+      MaterialApp(
+        home: Column(
+          children: [
+            for (final id in consumers)
+              SizedBox(
+                key: ValueKey(id),
+                height: 100,
+                child: PhotoPreview(model: inbox, capture: photo),
+              ),
+          ],
+        ),
+      ),
+    );
+    try {
+      await show({1, 2});
+      expect(requests, 1);
+      await show({2});
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(requests, 2);
+      await show({});
+      await tester.pump(const Duration(seconds: 5));
+      expect(requests, 2);
+
+      await show({2});
+      await tester.pump();
+      expect(requests, 3);
+      expect(find.text('Preview pending'), findsOneWidget);
+    } finally {
+      await _exit(tester);
+      inbox.dispose();
+    }
+  });
+
+  testWidgets('a disposed preview releases a slot and rejects its late reply', (
+    tester,
+  ) async {
+    final oldPhoto = Completer<PreviewData>();
+    final pending = Completer<PreviewData>();
+    final requests = <String>[];
+    final api = _Api(
+      previewResponse: (id) {
+        requests.add(id);
+        if (id == 'amber') {
+          return requests.where((request) => request == id).length == 1
+              ? oldPhoto.future
+              : Future.value((state: 'pending', bytes: null));
+        }
+        return pending.future;
+      },
+    );
+    api.photos.addAll([
+      for (final id in ['three', 'four', 'five', 'six']) _photo(id, id),
+    ]);
+    final inbox = InboxModel(api);
+    await inbox.choose({'id': 'studio'});
+    Future<void> show(Set<String> hidden) => tester.pumpWidget(
+      MaterialApp(
+        home: Column(
+          children: [
+            for (final photo in inbox.items)
+              if (!hidden.contains(captureId(photo)))
+                SizedBox(
+                  key: ValueKey(captureId(photo)),
+                  height: 75,
+                  child: PhotoPreview(model: inbox, capture: photo),
+                ),
+          ],
+        ),
+      ),
+    );
+    try {
+      await show({});
+      expect(requests, ['amber', 'silver', 'three', 'four']);
+      await show({'six'});
+      await show({'amber', 'six'});
+      await tester.pump();
+      expect(requests, ['amber', 'silver', 'three', 'four', 'five']);
+
+      pending.complete((state: 'pending', bytes: null));
+      await show({'six'});
+      await tester.pump();
+      expect(requests.where((request) => request == 'amber'), hasLength(2));
+      oldPhoto.complete((state: 'ready', bytes: previewBytes));
+      await tester.pump();
+      expect(inbox.previews, isEmpty);
+      expect(find.text('Preview pending'), findsNWidgets(5));
+      expect(requests, isNot(contains('six')));
+    } finally {
+      if (!oldPhoto.isCompleted) {
+        oldPhoto.complete((state: 'pending', bytes: null));
+      }
+      if (!pending.isCompleted) {
+        pending.complete((state: 'pending', bytes: null));
+      }
+      await _exit(tester);
+      inbox.dispose();
+    }
+  });
+
+  for (final malformed in ['[]', '{"items": false}']) {
+    testWidgets('a malformed wake response $malformed is terminal', (
+      tester,
+    ) async {
+      var waking = false;
+      var captureReads = 0;
+      final api = CompanionApi(
+        _origin,
+        (_) async => 'synthetic',
+        client: MockClient((request) async {
+          if (request.url.path == '/management/access') {
+            return http.Response('{"role":"Viewer"}', 200);
+          }
+          captureReads++;
+          return http.Response(waking ? malformed : '{"items":[]}', 200);
+        }),
+      );
+      final inbox = InboxModel(api);
+      try {
+        await inbox.choose({'id': 'studio'});
+        inbox.foreground(false);
+        waking = true;
+        inbox.foreground(true);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 5));
+        expect(captureReads, 2);
+        expect(inbox.access, isNull);
+      } finally {
+        inbox.dispose();
+      }
+    });
+  }
+
+  for (final denied in [false, true]) {
+    testWidgets(
+      denied
+          ? 'a rejected bearer on wake keeps the prior photograph hidden'
+          : 'a transient bearer failure on wake recovers without a live hint',
+      (tester) async {
+        final session = _Session();
+        final api = _Api();
+        var accessReads = 0;
+        try {
+          await tester.pumpWidget(
+            MainApp(
+              auth: session,
+              exporter: _Exporter(),
+              apiFactory: (origin, bearer) => CompanionApi(
+                origin,
+                bearer,
+                client: MockClient((request) async {
+                  final path = request.url.path;
+                  if (path.startsWith('/media/previews/')) {
+                    return http.Response('', 404);
+                  }
+                  if (path == '/live/changes/negotiate') {
+                    return http.Response('', 503);
+                  }
+                  if (path == '/management/access') accessReads++;
+                  final body = await api.json(request.method, path);
+                  return http.Response(jsonEncode(body), 200);
+                }),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Amber.jpg'), findsOneWidget);
+
+          _lifecycle(tester, _background);
+          session.nextBearerFailure = denied
+              ? oidc.requestRejected
+              : oidc.unavailable;
+          final readsBeforeWake = accessReads;
+          _lifecycle(tester, _foreground);
+          await tester.pump();
+          expect(find.text('Amber.jpg'), findsNothing);
+          expect(accessReads, readsBeforeWake);
+
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Amber.jpg'),
+            denied ? findsNothing : findsOneWidget,
+          );
+          expect(
+            accessReads,
+            denied ? readsBeforeWake : greaterThan(readsBeforeWake),
+          );
+        } finally {
+          await _exit(tester);
+          api.close();
+        }
+      },
+    );
+  }
+
+  testWidgets('compact workspace header keeps filters and account accessible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const name = 'December portrait session at the riverside studio';
+    final api = _Api(curator: true);
+    api.workspaces.single['name'] = name;
+    await _launch(tester, api, _Exporter());
+    expect(find.widgetWithText(AppBar, name), findsOneWidget);
+    expect(find.text(name), findsOneWidget);
+    expect(find.byTooltip('Live updates unavailable'), findsOneWidget);
+    final filter = find.byTooltip('Filter photographs');
+    expect(
+      tester.getTopLeft(filter).dy,
+      closeTo(tester.getBottomLeft(find.byType(AppBar)).dy, 2),
+    );
+    expect(find.text('Select'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Account and workspaces'));
+    expect(find.text('Sign out'), findsOneWidget);
+    await _exit(tester);
+  });
+
   testWidgets('idle refresh keeps the grid image and tile position', (
     tester,
   ) async {
@@ -561,7 +896,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(photo, findsNothing);
         expect(find.text('Silver.raw'), findsOneWidget);
-        expect(find.text('Gallery'), findsOneWidget);
+        expect(find.widgetWithText(AppBar, 'Studio'), findsOneWidget);
         await _exit(tester);
       },
     );
@@ -778,7 +1113,7 @@ void main() {
       final api = _Api(allowExport: true);
       final exporter = _Exporter();
       await _launch(tester, api, exporter);
-      expect(find.text('Gallery'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Studio'), findsOneWidget);
       expect(find.text('Select'), findsNothing);
       await _tap(tester, find.text('Amber.jpg'));
       expect(find.text('Curation'), findsNothing);
