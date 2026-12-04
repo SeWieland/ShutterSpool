@@ -134,7 +134,7 @@ test.each(['pending', 'unavailable'])('bound revalidation keeps the same overvie
     assert.deepEqual(view.revoke.mock.calls, []);
 });
 
-test.each(['network', 'server', 'decode'] as const)('a %s failure drops the previous preview when its source is unknown', async failure => {
+test.each(['network', 'server', 'decode', 'retry'] as const)('a %s failure preserves a displayed preview even when its source metadata is unknown', async failure => {
     const view = await preview(false);
     view.requests[0]!.resolve(ready('published'));
     await flushPromises();
@@ -152,7 +152,17 @@ test.each(['network', 'server', 'decode'] as const)('a %s failure drops the prev
             view.decode.mockRejectedValueOnce(new Error('Invalid image'));
             view.requests[1]!.resolve(ready('broken'));
             break;
+        case 'retry':
+            view.requests[1]!.resolve(new Response('<svg/>', { headers: { 'X-Preview-State': 'retry' } }));
+            break;
     }
+    await flushPromises();
+    assert.equal(view.url(), cachedUrl);
+    assert.deepEqual(view.display(), ['ready']);
+
+    view.update();
+    assert.equal(view.requests[2]!.etag, 'published');
+    view.requests[2]!.resolve(new Response(null, { status: 404 }));
     await flushPromises();
     assert.equal(view.url(), undefined);
     assert.ok(view.revoke.mock.calls.some(([url]) => url === cachedUrl));

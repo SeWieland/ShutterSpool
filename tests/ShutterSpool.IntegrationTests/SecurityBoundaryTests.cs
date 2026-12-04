@@ -353,6 +353,8 @@ public sealed class SecurityBoundaryTests(WorkspaceWebApplicationFactory factory
             Lookups++;
             return Task.FromResult(new PreviewResolution(true, Pending ? null : new PreviewSource(Guid.Empty, "spool/test", 12)));
         }
+        public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken) =>
+            Task.FromResult(LockedPreviewSource.Current);
         public Task<byte[]?> ReadAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult<byte[]?>("RIFF\0\0\0\0WEBP"u8.ToArray());
         public Task<bool> ContainsAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult(true);
         public Task<bool> WriteAsync(string key, byte[] content, CancellationToken cancellationToken) => throw new NotSupportedException();

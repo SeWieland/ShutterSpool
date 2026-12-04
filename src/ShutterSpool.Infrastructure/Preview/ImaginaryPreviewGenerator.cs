@@ -23,7 +23,8 @@ internal sealed class PreviewGenerationGate(PreviewSettings settings) : IDisposa
 internal sealed partial class ImaginaryPreviewGenerator(ICommittedOriginalReader originals, HttpClient imaginary,
     PreviewSettings settings, PreviewGenerationGate generationGate,
     ShutterSpool.Application.Workspaces.WorkspaceContext? workspace = null,
-    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null) : IPreviewGenerator, IDownloadJpegGenerator, IFocusCropGenerator
+    ShutterSpool.Application.Retention.ISpoolQuotaStore? quota = null,
+    PreviewAssetUseGate? useGate = null) : IPreviewGenerator, IDownloadJpegGenerator, IFocusCropGenerator
 {
     private const long MaximumInputBytes = 64L * 1024 * 1024;
     private const int MaximumWebPOutputBytes = 4 * 1024 * 1024;

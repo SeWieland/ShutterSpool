@@ -21,7 +21,7 @@ internal static class WorkspaceRuntime
             ?? throw new WorkspaceOperator.RefusedException("The workspace runtime secret reference is unavailable.");
         var parsed = new NpgsqlConnectionStringBuilder(connection)
         {
-            MinPoolSize = 0, MaxPoolSize = 4, Timeout = 3, CommandTimeout = 30,
+            MinPoolSize = 0, MaxPoolSize = 8, Timeout = 3, CommandTimeout = 30,
             ApplicationName = "ShutterSpool workspace", IncludeErrorDetail = false,
         };
         return new ConfigurationBuilder().AddConfiguration(deployment).AddInMemoryCollection(new Dictionary<string, string?>

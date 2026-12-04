@@ -44,7 +44,7 @@ function clear(nextState: DisplayState = "pending") {
 }
 function unavailablePreview(response: Response, recheck?: boolean) {
     const temporary = !recheck && (response.status >= 500 || response.status === 429);
-    if (temporary && displayedUrl.value && props.sourceId) return;
+    if (temporary && displayedUrl.value) return;
     clear("unavailable");
     if (props.bindSource && (recheck || response.status === 404)) emit('withdrawn');
 }
@@ -53,7 +53,7 @@ function applyPreviewResponse({ response, blob, recheck }: Awaited<ReturnType<ty
     const previewState = response.headers.get("X-Preview-State")?.toLowerCase();
     if (response.ok && previewState && previewState !== "ready") {
         const deferred = previewState === "pending" || previewState === "unavailable";
-        if (props.bindSource && displayedUrl.value && deferred) return;
+        if (displayedUrl.value && (previewState === "retry" || props.bindSource && deferred)) return;
         clear(previewState === "pending" ? "pending" : "unavailable");
         return;
     }
@@ -104,7 +104,7 @@ async function load(force = false) {
         await applyPreviewResponse(result, request.signal, dimension);
     } catch {
         if (request.signal.aborted) return;
-        if (displayedUrl.value && props.sourceId) discardCandidate();
+        if (displayedUrl.value) discardCandidate();
         else clear("unavailable");
     } finally {
         if (controller === request) controller = undefined;

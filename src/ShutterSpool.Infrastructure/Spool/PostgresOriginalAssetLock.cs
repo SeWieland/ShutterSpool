@@ -11,12 +11,8 @@ internal sealed class PostgresOriginalAssetLock(NpgsqlDataSource dataSource) : I
     public Task<IOriginalAssetLockLease> AcquireExclusiveAsync(Guid assetId, string storageKey, CancellationToken cancellationToken) =>
         AcquireAsync(assetId, storageKey, shared: false, cancellationToken);
 
-    public async Task<bool> IsAvailableAsync(IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken)
-    {
-        Lease lease = RequireSharedLease(sharedLease);
-        await using var command = lease.Connection.CreateCommand();
-        command.CommandText = """
-            SELECT EXISTS (
+    internal const string OriginalAvailabilitySql = """
+            EXISTS (
                 SELECT 1 FROM assets AS asset
                 WHERE asset."Id" = @asset_id AND asset."SpoolKey" = @storage_key AND asset."State" = 'Spooled'
                   AND NOT EXISTS (
@@ -30,9 +26,21 @@ internal sealed class PostgresOriginalAssetLock(NpgsqlDataSource dataSource) : I
                         AND capture."RetentionDisposition" NOT IN ('Active', 'Trash'))
             )
             """;
+
+    public async Task<bool> IsAvailableAsync(IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken)
+    {
+        await using var command = CreateAvailabilityCommand(sharedLease, $"SELECT {OriginalAvailabilitySql}");
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    internal static NpgsqlCommand CreateAvailabilityCommand(IOriginalAssetLockLease sharedLease, string sql)
+    {
+        Lease lease = RequireSharedLease(sharedLease);
+        var command = lease.Connection.CreateCommand();
+        command.CommandText = sql;
         command.Parameters.AddWithValue("asset_id", lease.AssetId);
         command.Parameters.AddWithValue("storage_key", lease.StorageKey);
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+        return command;
     }
 
     private async Task<IOriginalAssetLockLease> AcquireAsync(Guid assetId, string storageKey, bool shared,

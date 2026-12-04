@@ -124,7 +124,7 @@ See [roles and access changes](authentication-and-authorization.md#roles-and-acc
 
 Workers retain their distinct responsibilities and cycle through tenants with bounded work per turn.
 Slow delivery and preview work use bounded shared slots; no permanent worker stack or service provider is created per tenant.
-The current limits are 32 registered workspaces and four pooled connections per workspace, with no minimum idle pool.
+The current limits are 32 registered workspaces and eight pooled connections per workspace, with no minimum idle pool.
 These are resource bounds, not throughput or availability guarantees.
 
 The operator provisions fixed filesystem-enforced allocations whose total fits usable capacity after reserves and other host data.

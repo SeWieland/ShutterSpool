@@ -73,7 +73,7 @@ public sealed class CorePipelineTests
         await using (AsyncServiceScope scope = WorkspaceFixture.Scope(restarted, workspace))
         {
             // The generator endpoint and Valkey are deliberately unavailable.
-            Assert.Equal(PreviewState.Unavailable, (await scope.ServiceProvider.GetRequiredService<PreviewService>()
+            Assert.Equal(PreviewState.Retry, (await scope.ServiceProvider.GetRequiredService<PreviewService>()
                 .GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token)).State);
             Assert.True(await scope.ServiceProvider.GetRequiredService<CaptureRoutingService>().ProcessOneAsync(token));
             ShutterSpoolDbContext workflow = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();

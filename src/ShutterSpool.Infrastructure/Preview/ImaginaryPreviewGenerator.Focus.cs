@@ -6,13 +6,15 @@ namespace ShutterSpool.Infrastructure.Preview;
 
 internal sealed partial class ImaginaryPreviewGenerator
 {
-    public Task<FocusCrop> GenerateFocusAsync(PreviewSource source, int x, int y, CancellationToken cancellationToken)
+    public async Task<FocusCrop> GenerateFocusAsync(PreviewSource source, int x, int y, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(x);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(x, 10000);
         ArgumentOutOfRangeException.ThrowIfNegative(y);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(y, 10000);
-        return TransformAsync(source, null, ExtractAsync, cancellationToken);
+        using IDisposable? slot = useGate is null ? null : await useGate.EnterRequestAsync(
+            TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
+        return await TransformAsync(source, null, ExtractAsync, cancellationToken);
 
         async Task<FocusCrop> ExtractAsync(Stream jpeg, CommittedOriginal original, PreviewSize display, CancellationToken token)
         {
