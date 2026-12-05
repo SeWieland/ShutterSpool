@@ -41,18 +41,7 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
             .FromSql($"SELECT * FROM privacy_erasures WHERE \"Id\" = {request.OperationId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is not null)
-        {
-            bool sameScope = await ScopeMatchesAsync(request, cancellationToken);
-            if (!sameScope)
-                return await FinishBeginAsync(transaction, PrivacyErasureStatus.Conflict, "OPERATION_SCOPE_MISMATCH", [], cancellationToken);
-            if (journal?.Enabled == true && existing.State != CompletedOperationState)
-            {
-                await journal.RequireContinuationAsync(existing, cancellationToken);
-                await database.SaveChangesAsync(cancellationToken);
-            }
-            return await FinishBeginAsync(transaction, ParseStatus(existing.State), existing.ErrorCode,
-                await GetWorkCoreAsync(request.OperationId, cancellationToken), cancellationToken);
-        }
+            return await ResumeExistingBeginAsync(request, existing, transaction, cancellationToken);
 
         PreviewSelection? selected = await ReadSelectionAsync(request.Selections, cancellationToken);
         if (selected is null)
@@ -104,6 +93,20 @@ internal sealed class EfPrivacyErasureStore(ShutterSpoolDbContext database, Time
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(PrivacyErasureStatus.Pending, blocker, blocker is null ? workResult.Work : []);
+    }
+
+    private async Task<PrivacyErasureBeginResult> ResumeExistingBeginAsync(PrivacyErasureRequest request,
+        PrivacyErasureOperationEntity existing, IDbContextTransaction transaction, CancellationToken token)
+    {
+        if (!await ScopeMatchesAsync(request, token))
+            return await FinishBeginAsync(transaction, PrivacyErasureStatus.Conflict, "OPERATION_SCOPE_MISMATCH", [], token);
+        if (journal?.Enabled == true && existing.State != CompletedOperationState)
+        {
+            await journal.RequireContinuationAsync(existing, token);
+            await database.SaveChangesAsync(token);
+        }
+        return await FinishBeginAsync(transaction, ParseStatus(existing.State), existing.ErrorCode,
+            await GetWorkCoreAsync(request.OperationId, token), token);
     }
 
     public async Task<IReadOnlyList<PrivacyErasureAssetWork>> GetPendingAsync(Guid operationId, int maximumCount,

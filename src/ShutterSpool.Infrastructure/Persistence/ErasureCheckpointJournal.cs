@@ -12,7 +12,7 @@ using System.Text.Json;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
-internal sealed class ErasureCheckpointJournal(ShutterSpoolDbContext database,
+internal sealed partial class ErasureCheckpointJournal(ShutterSpoolDbContext database,
     RecoveryCheckpoint checkpoint, WorkspaceContext workspace,
     WorkspaceAccessContext access)
 {
@@ -137,13 +137,13 @@ internal sealed class ErasureCheckpointJournal(ShutterSpoolDbContext database,
         }
     }
 
-    [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [LibraryImport("kernel32.dll", EntryPoint = "MoveFileExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool MoveFileEx(string existing, string replacement, int flags);
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern int OpenDirectory(string path, int flags);
-    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static extern int Fsync(SafeFileHandle file);
+    private static partial bool MoveFileEx(string existing, string replacement, int flags);
+    [LibraryImport("libc", EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int OpenDirectory(string path, int flags);
+    [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static partial int Fsync(SafeFileHandle file);
 
     internal static void RequireStorageGeneration(WorkspaceDefinition target, long expected)
     {
@@ -172,31 +172,9 @@ internal sealed class ErasureCheckpointJournal(ShutterSpoolDbContext database,
     {
         if (!Enabled || !SealedRecovery) throw Unresolved();
         var intent = await database.Set<RecoveryErasureIntent>().AsNoTracking().SingleOrDefaultAsync(x => !x.Confirmed, token);
-        if (intent?.State == "Prepared")
-        {
-            // Recover a lost reserve reply before deciding whether the exact request can still apply.
-            await checkpoint.ReserveAsync(intent.Id, "erasure", intent.ExpectedGeneration, token);
-            bool applied = intent.Kind switch
-            {
-                "begin" => ResolveReplay(await erasure.EraseAsync(JsonSerializer.Deserialize<PrivacyErasureRequest>(intent.Request)!, token)),
-                "import" => await ResumeImportAsync(intent, suppression, token),
-                "continue" => ResolveReplay(await erasure.ContinueAsync(intent.Id, true, token)),
-                _ => throw Unresolved(),
-            };
-            if (!applied)
-            {
-                await using var transaction = await database.Database.BeginTransactionAsync(token);
-                var state = await LockStateAsync(token);
-                if (state.ErasureGeneration != intent.ExpectedGeneration || await database.PrivacyErasureOperations.AnyAsync(x =>
-                    x.CheckpointOperationId == intent.Id || intent.Kind == "begin" && x.Id == intent.Id, token)) throw Unresolved();
-                int changed = await database.Set<RecoveryErasureIntent>().Where(x => x.Id == intent.Id && x.State == "Prepared")
-                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.State, "NotApplied"), token);
-                if (changed != 1) throw Unresolved();
-                await transaction.CommitAsync(token);
-            }
-        }
         if (intent is not null)
         {
+            if (intent.State == "Prepared") await ReplayPreparedIntentAsync(intent, erasure, suppression, token);
             while (await database.PrivacyErasureOperations.AsNoTracking()
                 .Where(x => x.CheckpointOperationId == intent.Id && x.State != "Completed").OrderBy(x => x.Id)
                 .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token) is Guid operation)
@@ -210,6 +188,33 @@ internal sealed class ErasureCheckpointJournal(ShutterSpoolDbContext database,
         while (await database.PrivacyErasureOperations.AsNoTracking().Where(x => x.State != "Completed")
             .OrderBy(x => x.Id).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token) is Guid legacy)
             if ((await erasure.ContinueAsync(legacy, true, token)).Status != PrivacyErasureStatus.Completed) throw Unresolved();
+    }
+
+    private async Task ReplayPreparedIntentAsync(RecoveryErasureIntent intent, PrivacyErasureService erasure,
+        PrivacyErasureSuppressionPersistence suppression, CancellationToken token)
+    {
+        // Recover a lost reserve reply before deciding whether the exact request can still apply.
+        await checkpoint.ReserveAsync(intent.Id, "erasure", intent.ExpectedGeneration, token);
+        bool applied = intent.Kind switch
+        {
+            "begin" => ResolveReplay(await erasure.EraseAsync(JsonSerializer.Deserialize<PrivacyErasureRequest>(intent.Request)!, token)),
+            "import" => await ResumeImportAsync(intent, suppression, token),
+            "continue" => ResolveReplay(await erasure.ContinueAsync(intent.Id, true, token)),
+            _ => throw Unresolved(),
+        };
+        if (!applied) await RecordRejectedIntentAsync(intent, token);
+    }
+
+    private async Task RecordRejectedIntentAsync(RecoveryErasureIntent intent, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var state = await LockStateAsync(token);
+        if (state.ErasureGeneration != intent.ExpectedGeneration || await database.PrivacyErasureOperations.AnyAsync(x =>
+            x.CheckpointOperationId == intent.Id || intent.Kind == "begin" && x.Id == intent.Id, token)) throw Unresolved();
+        int changed = await database.Set<RecoveryErasureIntent>().Where(x => x.Id == intent.Id && x.State == "Prepared")
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.State, "NotApplied"), token);
+        if (changed != 1) throw Unresolved();
+        await transaction.CommitAsync(token);
     }
 
     private async Task<bool> ResumeImportAsync(RecoveryErasureIntent intent, PrivacyErasureSuppressionPersistence suppression, CancellationToken token)

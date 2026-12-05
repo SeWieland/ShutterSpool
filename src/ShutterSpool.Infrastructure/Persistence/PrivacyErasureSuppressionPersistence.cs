@@ -91,15 +91,13 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
     public async Task<PrivacyErasureImportStatus> BeginSuppressionReconciliationAsync(
         PrivacyErasureSuppressionManifest manifest, Guid expectedSnapshotId, CancellationToken cancellationToken)
     {
-        if (manifest.SnapshotId != expectedSnapshotId || manifest.RecordCount < 0 || manifest.PageSize != ExportPageSize
-            || manifest.PageCount != (manifest.RecordCount + ExportPageSize - 1) / ExportPageSize
-            || manifest.ManifestHash.Length != 64 || !manifest.ManifestHash.All(Uri.IsHexDigit))
+        if (!IsValidManifest(manifest, expectedSnapshotId))
             return new(expectedSnapshotId, manifest.PageCount, 0, false, "SUPPRESSION_MANIFEST_INVALID");
 
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         if (journal?.Enabled == true)
         {
-            await LockImportAsync(cancellationToken);
+            await ExecuteImportLockAsync(cancellationToken);
             if (await database.Set<RecoveryErasureIntent>().AnyAsync(x => x.Kind == "import" && !x.Confirmed, cancellationToken))
                 return new(expectedSnapshotId, manifest.PageCount, 0, false, "SUPPRESSION_IMPORT_PENDING");
         }
@@ -107,22 +105,7 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
             .FromSql($"SELECT * FROM privacy_erasure_imports WHERE \"SnapshotId\" = {expectedSnapshotId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is not null)
-        {
-            bool same = existing.RecordCount == manifest.RecordCount && existing.PageSize == manifest.PageSize
-                && existing.PageCount == manifest.PageCount && existing.ManifestHash == manifest.ManifestHash;
-            if (same && existing.CompletedAt is not null)
-            {
-                existing.CompletedAt = null;
-                existing.ReceivedPageCount = 0;
-                existing.CheckpointOperationId = journal?.Enabled == true ? Guid.NewGuid() : null;
-                await database.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                return new(expectedSnapshotId, existing.PageCount, 0, false, null);
-            }
-            await transaction.CommitAsync(cancellationToken);
-            return new(expectedSnapshotId, existing.PageCount, existing.ReceivedPageCount,
-                false, same ? null : "SUPPRESSION_SNAPSHOT_MISMATCH");
-        }
+            return await ResumeImportSnapshotAsync(existing, manifest, transaction, cancellationToken);
 
         Guid[] old = await database.PrivacyErasureImports.Select(item => item.SnapshotId).ToArrayAsync(cancellationToken);
         await database.PrivacyErasureImportAssets.Where(item => old.Contains(item.SnapshotId))
@@ -137,6 +120,28 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(expectedSnapshotId, manifest.PageCount, 0, false, null);
+    }
+
+    private static bool IsValidManifest(PrivacyErasureSuppressionManifest manifest, Guid expectedSnapshotId) =>
+        manifest.SnapshotId == expectedSnapshotId && manifest.RecordCount >= 0 && manifest.PageSize == ExportPageSize
+        && manifest.PageCount == (manifest.RecordCount + ExportPageSize - 1) / ExportPageSize
+        && manifest.ManifestHash.Length == 64 && manifest.ManifestHash.All(Uri.IsHexDigit);
+
+    private async Task<PrivacyErasureImportStatus> ResumeImportSnapshotAsync(PrivacyErasureImportEntity existing,
+        PrivacyErasureSuppressionManifest manifest, IDbContextTransaction transaction, CancellationToken token)
+    {
+        bool same = existing.RecordCount == manifest.RecordCount && existing.PageSize == manifest.PageSize
+            && existing.PageCount == manifest.PageCount && existing.ManifestHash == manifest.ManifestHash;
+        if (same && existing.CompletedAt is not null)
+        {
+            existing.CompletedAt = null;
+            existing.ReceivedPageCount = 0;
+            existing.CheckpointOperationId = journal?.Enabled == true ? Guid.NewGuid() : null;
+            await database.SaveChangesAsync(token);
+        }
+        await transaction.CommitAsync(token);
+        return new(manifest.SnapshotId, existing.PageCount, existing.ReceivedPageCount, false,
+            same ? null : "SUPPRESSION_SNAPSHOT_MISMATCH");
     }
 
     public async Task<PrivacyErasureImportStatus> StageSuppressionPageAsync(PrivacyErasureSuppressionPage page,
@@ -197,7 +202,7 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
         CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        if (journal?.Enabled == true) await LockImportAsync(cancellationToken);
+        if (journal?.Enabled == true) await ExecuteImportLockAsync(cancellationToken);
         PrivacyErasureImportEntity? import = await database.PrivacyErasureImports
             .FromSql($"SELECT * FROM privacy_erasure_imports WHERE \"SnapshotId\" = {snapshotId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
@@ -233,7 +238,7 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
         return new(snapshotId, import.PageCount, import.PageCount, true, null);
     }
 
-    private Task LockImportAsync(CancellationToken token) => database.Database.ExecuteSqlRawAsync(
+    private Task<int> ExecuteImportLockAsync(CancellationToken token) => database.Database.ExecuteSqlRawAsync(
         "SELECT pg_advisory_xact_lock(hashtextextended('shutterspool-erasure-import', 0))", token);
 
     private async Task<bool> IsImportCompleteAsync(PrivacyErasureImportEntity import, Guid snapshotId,
@@ -291,7 +296,7 @@ internal sealed class PrivacyErasureSuppressionPersistence(ShutterSpoolDbContext
     }
 
     private async Task ApplyImportRecordAsync(PrivacyErasureImportAssetEntity record,
-        IReadOnlyDictionary<Guid, PrivacyErasureAssetEntity> byId, Guid? checkpointId, CancellationToken cancellationToken)
+        Dictionary<Guid, PrivacyErasureAssetEntity> byId, Guid? checkpointId, CancellationToken cancellationToken)
     {
         PrivacyErasureOperationEntity? operation = database.PrivacyErasureOperations.Local.FirstOrDefault(item => item.Id == record.OperationId)
             ?? await database.PrivacyErasureOperations

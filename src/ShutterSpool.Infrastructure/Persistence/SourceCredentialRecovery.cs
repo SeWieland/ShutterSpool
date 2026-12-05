@@ -22,43 +22,54 @@ internal sealed partial class EfSourceConfigurationStore
 
     private async Task CommitSourceAsync(SourceChange? change, CancellationToken token, string? registerUsername = null)
     {
-        Func<CancellationToken, Task>? route = registry is not null && registerUsername is not null
-            ? ct => registry.RegisterIngressAsync(WorkspaceIngressHandle.Username(registerUsername), change!.Id, ct) : null;
         if (checkpoint?.Enabled == true && change is not null)
         {
-            var actor = access?.Membership;
-            if (actor is null || !await RecoveryCheckpoint.IsCurrentAdministratorAsync(database, actor.Id, actor.Revision, token))
-                throw new InvalidOperationException("The credential change requires current workspace administration authority.");
-            try
-            {
-                var request = new AuthorizedSourceChange(actor.Id, actor.Revision, change);
-                Guid operationId = CredentialOperationId(JsonSerializer.Serialize(request));
-                // Check tenant uniqueness while all changes are still invisible and the transaction can roll back.
-                await database.SaveChangesAsync(token);
-                await using var control = registerUsername is null ? null : await controlFactory!.CreateDbContextAsync(token);
-                await using var reservation = control is null ? null : await control.Database.BeginTransactionAsync(token);
-                if (control is not null)
-                {
-                    string handle = WorkspaceIngressHandle.Username(registerUsername!);
-                    bool inserted = await EfWorkspaceRegistry.StageIngressAsync(control, workspace!.Required.Id, handle, change.Id, token);
-                    string? prior = await database.Set<RecoveryAccessIntent>().Where(i => i.Id == operationId && !i.Confirmed)
-                        .Select(i => i.Request).SingleOrDefaultAsync(token);
-                    request = request with { NewRoute = prior is null ? (inserted ? handle : null)
-                        : JsonSerializer.Deserialize<AuthorizedSourceChange>(prior)!.NewRoute };
-                }
-                await revisions!.CommitAsync(operationId, CredentialKind, JsonSerializer.Serialize(request), token,
-                    reservation is null ? null : reservation.CommitAsync);
-            }
-            catch
-            {
-                database.ChangeTracker.Clear();
-                throw;
-            }
+            await CommitProtectedSourceAsync(change, registerUsername, token);
             return;
         }
-        if (route is not null) await route(token);
+        if (registry is not null && registerUsername is not null)
+            await registry.RegisterIngressAsync(WorkspaceIngressHandle.Username(registerUsername), change!.Id, token);
         await database.SaveChangesAsync(token);
         if (database.Database.CurrentTransaction is { } transaction) await transaction.CommitAsync(token);
+    }
+
+    private async Task CommitProtectedSourceAsync(SourceChange change, string? registerUsername, CancellationToken token)
+    {
+        var actor = access?.Membership;
+        if (actor is null || !await RecoveryCheckpoint.IsCurrentAdministratorAsync(database, actor.Id, actor.Revision, token))
+            throw new InvalidOperationException("The credential change requires current workspace administration authority.");
+        try
+        {
+            var request = new AuthorizedSourceChange(actor.Id, actor.Revision, change);
+            Guid operationId = CredentialOperationId(JsonSerializer.Serialize(request));
+            // Check tenant uniqueness while all changes are still invisible and the transaction can roll back.
+            await database.SaveChangesAsync(token);
+            await using var control = registerUsername is null ? null : await controlFactory!.CreateDbContextAsync(token);
+            await using var reservation = control is null ? null : await control.Database.BeginTransactionAsync(token);
+            if (control is not null)
+            {
+                string? newRoute = await StageCredentialRouteAsync(control, registerUsername!, change.Id, operationId, token);
+                request = request with { NewRoute = newRoute };
+            }
+            await revisions!.CommitAsync(operationId, CredentialKind, JsonSerializer.Serialize(request), token,
+                reservation is null ? null : reservation.CommitAsync);
+        }
+        catch
+        {
+            database.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    private async Task<string?> StageCredentialRouteAsync(WorkspaceControlDbContext control, string username, Guid sourceId,
+        Guid operationId, CancellationToken token)
+    {
+        string handle = WorkspaceIngressHandle.Username(username);
+        bool inserted = await EfWorkspaceRegistry.StageIngressAsync(control, workspace!.Required.Id, handle, sourceId, token);
+        string? recorded = await database.Set<RecoveryAccessIntent>().Where(i => i.Id == operationId && !i.Confirmed)
+            .Select(i => i.Request).SingleOrDefaultAsync(token);
+        if (recorded is not null) return JsonSerializer.Deserialize<AuthorizedSourceChange>(recorded)!.NewRoute;
+        return inserted ? handle : null;
     }
 
     private static Guid CredentialOperationId(string payload) =>

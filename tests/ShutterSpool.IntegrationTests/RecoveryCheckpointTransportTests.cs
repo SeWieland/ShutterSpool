@@ -16,6 +16,8 @@ public sealed class RecoveryCheckpointTransportTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var fixture = await WorkspaceTenancyPostgresTests.WorkspaceFixture.CreateAsync(1);
+        const string storageRoot = "ShutterSpool:Workspaces:Definitions:studio0:StorageRoot";
+        fixture.Configuration[storageRoot] = Directory.CreateDirectory(Path.Combine(fixture.Configuration[storageRoot]!, "Übergabe")).FullName;
         await fixture.ProvisionAsync();
         fixture.Configuration["ShutterSpool:RecoveryCheckpoint:Enabled"] = "true";
         var workspace = Assert.Single(await fixture.RegistryAsync());
