@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using ShutterSpool.Application.Security;
 using ShutterSpool.Domain.Security;
 using System.Text.Json;
@@ -45,7 +46,7 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
 
     public async Task<WorkspaceInvitationResult> ChangeInvitationAsync(WorkspaceInvitationChange change, CancellationToken cancellationToken)
     {
-        (string kind, Guid? id) = ValidateInvitationAction(change);
+        var action = ValidateInvitationAction(change);
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         // Join and membership removal must share the existing access-change transaction boundary.
         await LockAsync(cancellationToken);
@@ -64,23 +65,21 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
             .SingleOrDefaultAsync(item => item.Id == change.OperationId, cancellationToken);
         if (recorded is not null)
         {
-            if (recorded.Kind != "invitation-" + kind || recorded.Request != request) return new(change.OperationId, Conflict);
+            if (recorded.Kind != "invitation-" + action.Kind || recorded.Request != request) return new(change.OperationId, Conflict);
             await checkpoint.AcknowledgeCommittedAsync(change.OperationId, cancellationToken);
             var prior = await ReplayInvitationAsync(change, JsonSerializer.Deserialize<WorkspaceInvitationResult>(recorded.Result)!, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return prior;
         }
 
+        return await ApplyNewInvitationAsync(change, action, request, actor, now, transaction, cancellationToken);
+    }
+
+    private async Task<WorkspaceInvitationResult> ApplyNewInvitationAsync(WorkspaceInvitationChange change, (string Kind, Guid? Id) action,
+        string request, AuthorizationGrant? actor, DateTimeOffset now, IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
         WorkspaceInvitationTermsEntity? terms = change is WorkspaceInvitationAccept ? await CurrentTermsAsync(cancellationToken) : null;
-        AccountEnrollmentIdentity? recipient = (change as WorkspaceInvitationCreate)?.Recipient;
-        WorkspaceInvitationEntity? offer = recipient is not null
-            ? await database.Set<WorkspaceInvitationEntity>().SingleOrDefaultAsync(item => item.RecipientIssuer == recipient.Issuer
-                && item.RecipientSubject == recipient.Subject, cancellationToken)
-            : await database.Set<WorkspaceInvitationEntity>().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
-        string? issuer = recipient?.Issuer ?? offer?.RecipientIssuer;
-        string? subject = recipient?.Subject ?? offer?.RecipientSubject;
-        AuthorizationGrant? member = issuer is null ? null : await database.AuthorizationGrants.SingleOrDefaultAsync(item =>
-            item.Issuer == issuer && item.Subject == subject, cancellationToken);
+        var (offer, member) = await LoadInvitationTargetAsync(change, action.Id, cancellationToken);
         string before = JsonSerializer.Serialize(new { Offer = offer, Membership = member is null ? null : Membership(member) });
         long? beforeRevision = offer?.Revision;
         WorkspaceInvitationResult result = change switch
@@ -95,22 +94,13 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
             ? new { terms.WorkspaceId, terms.Version } : null;
         database.Set<WorkspaceAccessOperationEntity>().Add(new()
         {
-            Id = change.OperationId, Request = request, Result = JsonSerializer.Serialize(result), Kind = "invitation-" + kind,
-            ActorIssuer = change.ActorIssuer, ActorSubject = change.ActorSubject, TargetId = result.Offer?.Id ?? id ?? Guid.Empty,
+            Id = change.OperationId, Request = request, Result = JsonSerializer.Serialize(result), Kind = "invitation-" + action.Kind,
+            ActorIssuer = change.ActorIssuer, ActorSubject = change.ActorSubject, TargetId = result.Offer?.Id ?? action.Id ?? Guid.Empty,
             RecordedAt = now, BeforeState = before,
             AfterState = JsonSerializer.Serialize(new { result.Offer, result.Membership, TermsAcceptance = assent }),
         });
         if (result.Status == Applied || result.Status == ExistingMember && result.Offer?.Revision != beforeRevision)
-        {
-            // A protected-record exchange can outlast the remaining offer lifetime.
-            Func<CancellationToken, Task>? verifyExpiry = recovery?.Enabled == true && change is WorkspaceInvitationAccept && offer is not null
-                ? async ct =>
-                {
-                    if (await DatabaseNowAsync(ct) >= offer.ExpiresAt)
-                        throw new InvalidOperationException("The invitation expired while confirming access. Reconcile the pending operation.");
-                } : null;
-            await checkpoint.CommitAsync(change.OperationId, "invitation-" + kind, SerializeAccessIntent(request, actor), cancellationToken, verifyExpiry);
-        }
+            await CommitInvitationAccessAsync(change, action.Kind, request, actor, offer, cancellationToken);
         else
         {
             await database.SaveChangesAsync(cancellationToken);
@@ -118,6 +108,34 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
         }
         return result.Offer is not null && change is WorkspaceInvitationAccept
             ? result with { Offer = WithTerms(result.Offer, terms) } : result;
+    }
+
+    private async Task<(WorkspaceInvitationEntity? Offer, AuthorizationGrant? Member)> LoadInvitationTargetAsync(
+        WorkspaceInvitationChange change, Guid? id, CancellationToken cancellationToken)
+    {
+        AccountEnrollmentIdentity? recipient = (change as WorkspaceInvitationCreate)?.Recipient;
+        WorkspaceInvitationEntity? offer = recipient is not null
+            ? await database.Set<WorkspaceInvitationEntity>().SingleOrDefaultAsync(item => item.RecipientIssuer == recipient.Issuer
+                && item.RecipientSubject == recipient.Subject, cancellationToken)
+            : await database.Set<WorkspaceInvitationEntity>().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        string? issuer = recipient?.Issuer ?? offer?.RecipientIssuer;
+        string? subject = recipient?.Subject ?? offer?.RecipientSubject;
+        AuthorizationGrant? member = issuer is null ? null : await database.AuthorizationGrants.SingleOrDefaultAsync(item =>
+            item.Issuer == issuer && item.Subject == subject, cancellationToken);
+        return (offer, member);
+    }
+
+    private async Task CommitInvitationAccessAsync(WorkspaceInvitationChange change, string kind, string request, AuthorizationGrant? actor,
+        WorkspaceInvitationEntity? offer, CancellationToken cancellationToken)
+    {
+        // A protected-record exchange can outlast the remaining offer lifetime.
+        Func<CancellationToken, Task>? verifyExpiry = recovery?.Enabled == true && change is WorkspaceInvitationAccept && offer is not null
+            ? async ct =>
+            {
+                if (await DatabaseNowAsync(ct) >= offer.ExpiresAt)
+                    throw new InvalidOperationException("The invitation expired while confirming access. Reconcile the pending operation.");
+            } : null;
+        await checkpoint.CommitAsync(change.OperationId, "invitation-" + kind, SerializeAccessIntent(request, actor), cancellationToken, verifyExpiry);
     }
 
     private static string SerializeInvitationRequest(WorkspaceInvitationChange change)
@@ -252,18 +270,24 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
         if (terms is not null && (terms.Version is null || terms.Text is null || !change.AcceptTerms || change.TermsVersion != terms.Version))
             return InvitationResult(change, "termsRequired", offer, member, now);
         bool existing = member?.IsActive == true;
-        if (!existing)
-        {
-            if (member is null)
-            {
-                member = new() { Issuer = offer.RecipientIssuer, Subject = offer.RecipientSubject, Role = offer.Role, IsActive = true };
-                database.AuthorizationGrants.Add(member);
-            }
-            else { member.IsActive = true; member.Role = offer.Role; member.Revision++; }
-        }
+        if (!existing) member = GrantInvitedRole(offer, member);
         offer.Status = Accepted;
         offer.Revision++;
         return InvitationResult(change, existing ? ExistingMember : Applied, offer, member, now);
+    }
+
+    private AuthorizationGrant GrantInvitedRole(WorkspaceInvitationEntity offer, AuthorizationGrant? member)
+    {
+        if (member is null)
+        {
+            member = new() { Issuer = offer.RecipientIssuer, Subject = offer.RecipientSubject, Role = offer.Role, IsActive = true };
+            database.AuthorizationGrants.Add(member);
+            return member;
+        }
+        member.IsActive = true;
+        member.Role = offer.Role;
+        member.Revision++;
+        return member;
     }
 
     private static WorkspaceInvitationResult InvitationResult(WorkspaceInvitationChange change, string status,
