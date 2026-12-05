@@ -91,6 +91,7 @@ internal static class WorkspaceRuntime
         bool canRewriteIdentity = await database.Database.SqlQuery<bool>($"""
             SELECT has_table_privilege(current_user,'workspace_identity','INSERT,UPDATE,DELETE')
                 OR has_table_privilege(current_user,'"__EFMigrationsHistory"','INSERT,UPDATE,DELETE')
+                OR has_table_privilege(current_user,'workspace_invitation_terms','INSERT,UPDATE,DELETE')
                 OR has_table_privilege(current_user,'deployment_key_checks','INSERT,UPDATE,DELETE') AS "Value"
             """).SingleAsync(token);
         if (canRewriteIdentity) throw new WorkspaceOperator.RefusedException("Workspace runtime credentials cannot modify identity, migration history or key custody.");

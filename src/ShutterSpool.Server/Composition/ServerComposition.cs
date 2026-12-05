@@ -268,7 +268,7 @@ internal static class ServerComposition
         int status = error switch
         {
             BadHttpRequestException badRequest => badRequest.StatusCode,
-            Npgsql.NpgsqlException or System.Security.Cryptography.CryptographicException or TimeoutException
+            Npgsql.NpgsqlException or System.Security.Cryptography.CryptographicException or TimeoutException or RecoveryCheckpointUnavailableException
                 or { InnerException: Npgsql.NpgsqlException or System.Security.Cryptography.CryptographicException } => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status500InternalServerError,
         };

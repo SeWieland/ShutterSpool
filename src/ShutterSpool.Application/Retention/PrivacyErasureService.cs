@@ -16,12 +16,14 @@ public sealed class PrivacyErasureService(IPrivacyErasureStore store, PreviewAss
     {
         Validate(request);
         PrivacyErasureBeginResult begin = await store.BeginAsync(request, clock.GetUtcNow(), cancellationToken);
+        if (begin.Status == PrivacyErasureStatus.Completed) await store.FinishCheckpointAsync(request.OperationId, cancellationToken);
         if (begin.Status != PrivacyErasureStatus.Pending)
             return new(request.OperationId, begin.Status, begin.ErrorCode, []);
         if (begin.Work.Count == 0)
             return await store.GetResultAsync(request.OperationId, cancellationToken);
 
         await RemoveAuthorizedAsync(request.OperationId, begin.Work, cancellationToken);
+        await store.FinishCheckpointAsync(request.OperationId, cancellationToken);
         return await store.GetResultAsync(request.OperationId, cancellationToken);
     }
 
@@ -73,9 +75,8 @@ public sealed class PrivacyErasureService(IPrivacyErasureStore store, PreviewAss
 
         IReadOnlyList<PrivacyErasureAssetWork> pending = await store.GetPendingAsync(operationId,
             MaximumAssetCount, cancellationToken);
-        if (pending.Count == 0) return await store.GetResultAsync(operationId, cancellationToken);
-
         await RemoveAuthorizedAsync(operationId, pending, cancellationToken);
+        await store.FinishCheckpointAsync(operationId, cancellationToken);
         return await store.GetResultAsync(operationId, cancellationToken);
     }
 

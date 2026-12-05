@@ -45,6 +45,7 @@ public interface IPrivacyErasureEvidenceCodec
 
 public interface IPrivacyErasureStore
 {
+    Task FinishCheckpointAsync(Guid operationId, CancellationToken cancellationToken) => Task.CompletedTask;
     Task<PrivacyErasurePreview> PreviewAsync(IReadOnlyList<PrivacyErasureSelection> selections,
         CancellationToken cancellationToken);
     Task<PrivacyErasureBeginResult> BeginAsync(PrivacyErasureRequest request, DateTimeOffset now,

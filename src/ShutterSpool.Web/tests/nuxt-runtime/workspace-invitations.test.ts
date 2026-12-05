@@ -32,6 +32,10 @@ vi.mock('../../app/lib/workspace-access', async () => {
 });
 
 const offer = { id: 'offer', workspaceId: 'workspace', workspaceName: 'Synthetic studio', role: 'Viewer', status: 'pending', revision: 2 };
+const trialTerms = {
+    version: 'trial-1',
+    text: 'Synthetic trial. Keep your originals. A lost host disk can permanently lose server-only media. The maintainer can clear the workspace during the Trash window.',
+};
 const invitation = { id: 'offer', recipientLabel: 'Synthetic recipient', role: 'Viewer', status: 'pending', revision: 2 };
 const email = 'photographer@example.test';
 const offerRead = transport.workspaceOffers.get;
@@ -99,8 +103,8 @@ function controls(wrapper: VueWrapper) {
         counts: () => wrapper.emitted('count') ?? [],
     };
 }
-async function recipient() {
-    const wrapper = await mountSuspended(WorkspaceInvitations, { route: '' });
+async function recipient(attachTo?: HTMLElement) {
+    const wrapper = await mountSuspended(WorkspaceInvitations, { route: '', attachTo });
     const view = controls(wrapper);
     await flushPromises();
     return view;
@@ -140,6 +144,77 @@ test('recipient discovery never accepts an offer and Join uses its exact revisio
     assert.deepEqual(view.joined(), [['workspace']]);
 });
 
+test.each(['Administrator', 'Viewer'])('%s reads hosted terms and must explicitly accept the exact version before joining', async role => {
+    offerRead.mockResolvedValue({ items: [{ ...offer, role, termsRequired: true, terms: trialTerms }], incomplete: false });
+    const view = await recipient();
+    assert.match(view.wrapper.text(), /Trial terms.*trial-1.*lost host disk.*Trash window/);
+    await view.dispatchBlockedClick('Join workspace');
+    assert.equal(accept.mock.calls.length, 0);
+
+    await view.wrapper.get('input[type="checkbox"]').setValue(true);
+    await view.click('Join workspace');
+    assert.equal(accept.mock.calls[0]![0].termsVersion, trialTerms.version);
+    assert.equal(accept.mock.calls[0]![0].acceptTerms, true);
+    assert.deepEqual(view.joined(), [['workspace']]);
+});
+
+test('terms rejection shows the supplied current terms and requires fresh assent before another operation', async () => {
+    const first = { ...offer, termsRequired: true, terms: trialTerms };
+    const current = { ...first, terms: { version: 'trial-2', text: 'Revised synthetic trial terms.' } };
+    offerRead.mockResolvedValue({ items: [first], incomplete: false });
+    accept.mockRejectedValueOnce({ status: 409, errorCode: 'workspace-terms-required', offer: current });
+    const view = await recipient(document.body);
+    await view.wrapper.get('input[type="checkbox"]').setValue(true);
+    await view.click('Join workspace');
+    assert.match(view.wrapper.text(), /trial-2.*Revised synthetic trial terms/);
+    const updated = view.wrapper.get('.trial-terms-update');
+    assert.equal(updated.get('h3').text(), 'Trial terms changed');
+    assert.equal(updated.get('output').text(), 'Read the updated terms and accept them before joining.');
+    assert.equal(document.activeElement, updated.get('h3').element);
+    assert.deepEqual(view.joined(), []);
+    await view.dispatchBlockedClick('Join workspace');
+    assert.equal(accept.mock.calls.length, 1);
+    await view.wrapper.get('input[type="checkbox"]').setValue(true);
+    await view.click('Join workspace');
+    assert.equal(accept.mock.calls[1]![0].termsVersion, current.terms.version);
+    assert.notEqual(accept.mock.calls[1]![0].operationId, accept.mock.calls[0]![0].operationId);
+});
+
+test('terms rejection for another workspace rereads the exact invitation before showing updated terms', async () => {
+    const first = { ...offer, termsRequired: true, terms: trialTerms };
+    const current = { ...first, terms: { version: 'trial-2', text: 'Current synthetic terms.' } };
+    offerRead.mockResolvedValueOnce({ items: [first], incomplete: false })
+        .mockResolvedValueOnce({ items: [current], incomplete: false });
+    accept.mockRejectedValueOnce({
+        status: 409, errorCode: 'workspace-terms-required',
+        offer: { ...first, workspaceId: 'other-workspace', terms: { version: 'other-1', text: 'Other workspace terms.' } },
+    });
+    const view = await recipient();
+    const assent = view.wrapper.get<HTMLInputElement>('input[type="checkbox"]');
+    await assent.setValue(true);
+    await view.click('Join workspace');
+    assert.equal(offerRead.mock.calls.length, 2);
+    assert.match(view.wrapper.get('.trial-terms').text(), /trial-2.*Current synthetic terms/);
+    assert.doesNotMatch(view.wrapper.text(), /Other workspace terms/);
+    assert.equal(assent.element.checked, false);
+    await view.dispatchBlockedClick('Join workspace');
+    assert.equal(accept.mock.calls.length, 1);
+});
+
+test('missing trial terms prevent Join and a refresh can recover', async () => {
+    const first = { ...offer, termsRequired: true, terms: null };
+    offerRead.mockResolvedValueOnce({ items: [first], incomplete: false })
+        .mockResolvedValueOnce({ items: [{ ...first, terms: trialTerms }], incomplete: false });
+    const view = await recipient();
+    assert.match(view.wrapper.text(), /Trial terms are unavailable/);
+    assert.equal(view.wrapper.find('input[type="checkbox"]').exists(), false);
+    await view.dispatchBlockedClick('Join workspace');
+    await view.click('Refresh invitations');
+    assert.equal(view.wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked, false);
+    await view.dispatchBlockedClick('Join workspace');
+    assert.equal(accept.mock.calls.length, 0);
+});
+
 test('unverified email keeps sign-in usable, refreshes offer status and never announces membership', async () => {
     accept.mockRejectedValueOnce({ status: 403, errorCode: 'email-verification-required' });
     const view = await recipient();
@@ -151,9 +226,12 @@ test('unverified email keeps sign-in usable, refreshes offer status and never an
     assert.equal(view.button('Join workspace')?.element.disabled, false);
 });
 
-test('unknown Join is preserved and deliberate check rereads before retrying the identical operation', async () => {
+test.each(['ordinary', 'terms-enabled'])('unknown %s Join rereads before retrying the identical operation', async kind => {
+    if (kind === 'terms-enabled')
+        offerRead.mockResolvedValue({ items: [{ ...offer, termsRequired: true, terms: trialTerms }], incomplete: false });
     accept.mockRejectedValueOnce(new Error('Network interrupted'));
     const view = await recipient();
+    if (kind === 'terms-enabled') await view.wrapper.get('input[type="checkbox"]').setValue(true);
     await view.click('Join workspace');
     assert.match(view.feedback(), /could not confirm whether you joined.*Check membership/);
     assert.deepEqual(view.joined(), []);

@@ -3,6 +3,7 @@ namespace ShutterSpool.Infrastructure.Persistence;
 internal sealed class PrivacyErasureOperationEntity
 {
     public Guid Id { get; init; }
+    public Guid? CheckpointOperationId { get; set; }
     public DateTimeOffset RequestedAt { get; init; }
     public DateTimeOffset? CompletedAt { get; set; }
     public required string State { get; set; }
@@ -58,6 +59,7 @@ internal sealed class PrivacyErasureExportAssetEntity
 internal sealed class PrivacyErasureImportEntity
 {
     public Guid SnapshotId { get; init; }
+    public Guid? CheckpointOperationId { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
     public int RecordCount { get; init; }
     public int PageSize { get; init; }
@@ -65,6 +67,25 @@ internal sealed class PrivacyErasureImportEntity
     public required string ManifestHash { get; init; }
     public int ReceivedPageCount { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+}
+
+internal sealed class WorkspaceRecoveryStateEntity
+{
+    public int Id { get; init; } = 1;
+    public long AccessRevision { get; set; }
+    public long ErasureGeneration { get; set; }
+}
+
+internal sealed class RecoveryErasureIntent
+{
+    public Guid Id { get; init; }
+    public required string Kind { get; init; }
+    public required string Request { get; init; }
+    public Guid? ActorId { get; init; }
+    public long? ActorRevision { get; init; }
+    public long ExpectedGeneration { get; init; }
+    public string State { get; set; } = "Prepared";
+    public bool Confirmed { get; set; }
 }
 
 internal sealed class PrivacyErasureImportAssetEntity

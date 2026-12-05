@@ -1,10 +1,18 @@
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
 using System.Security.Cryptography;
 
 namespace ShutterSpool.Infrastructure.Security;
 
 internal sealed class SecretProtector(IOptions<CredentialProtectionOptions> options) : ShutterSpool.Application.Security.ICredentialProtector
 {
+    internal static SecretProtector ForWorkspace(IConfiguration configuration, string name) =>
+        new(Options.Create(new CredentialProtectionOptions
+        {
+            EncryptionKey = configuration[$"ShutterSpool:Workspaces:Definitions:{name}:EncryptionKey"]
+                ?? configuration["ShutterSpool:Security:EncryptionKey"],
+        }));
+
     public string CreateSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     public byte[] CreateVerifier(string secret) => HMACSHA256.HashData(GetKey(), System.Text.Encoding.UTF8.GetBytes(secret));

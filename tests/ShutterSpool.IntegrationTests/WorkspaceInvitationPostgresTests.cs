@@ -10,6 +10,81 @@ namespace ShutterSpool.IntegrationTests;
 public sealed partial class ConfigurationApiTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workspace_access_checkpoint_reconciles_interrupted_offer_without_another_request(bool revokeInviter)
+    {
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var checkpoint = new TestAccessCheckpoint();
+        var command = new WorkspaceInvitationCreate(Guid.NewGuid(), "https://issuer.test", "operator",
+            new("https://issuer.test", "checkpointed", "synthetic tester"));
+        await using (var interrupted = new ShutterSpoolDbContext(fixture.Database.Options))
+        {
+            checkpoint.FailReserve = true;
+            await Assert.ThrowsAsync<IOException>(() => new EfAccessGrantStore(interrupted, checkpoint).ChangeInvitationAsync(command, token));
+        }
+        await using var recovered = new ShutterSpoolDbContext(fixture.Database.Options);
+        var store = new EfAccessGrantStore(recovered, checkpoint);
+        Assert.Empty(await store.ListInvitationsAsync(token));
+        Assert.Equal(0L, checkpoint.Reserved[command.OperationId]);
+        Assert.False((await recovered.Set<RecoveryAccessIntent>().SingleAsync(token)).Confirmed);
+        if (revokeInviter)
+            await recovered.AuthorizationGrants.ExecuteUpdateAsync(update => update.SetProperty(x => x.IsActive, false), token);
+        checkpoint.FailReserve = false;
+        var journal = new WorkspaceAccessCheckpoint(recovered, checkpoint);
+        await journal.ReconcileAsync(store.ResumeAccessAsync, token);
+        recovered.ChangeTracker.Clear();
+        var recorded = await recovered.Set<RecoveryAccessIntent>().SingleAsync(token);
+        Assert.True(recorded.Confirmed);
+        Assert.Equal(!revokeInviter, recorded.Applied);
+        Assert.Equal(!revokeInviter, checkpoint.Completed[command.OperationId]);
+        Assert.Equal(revokeInviter ? 0L : 1L, (await recovered.Set<WorkspaceRecoveryStateEntity>().SingleAsync(token)).AccessRevision);
+        if (revokeInviter) { Assert.Empty(await store.ListInvitationsAsync(token)); return; }
+        var offer = Assert.Single(await store.ListInvitationsAsync(token));
+        var accept = new WorkspaceInvitationAccept(Guid.NewGuid(), offer.RecipientIssuer, offer.RecipientSubject,
+            offer.Id, offer.Revision, true);
+        checkpoint.FailComplete = true;
+        await Assert.ThrowsAsync<IOException>(() => store.ChangeInvitationAsync(accept, token));
+        Assert.True((await store.GetAsync(offer.RecipientIssuer, offer.RecipientSubject, token))!.IsActive);
+        checkpoint.FailComplete = false;
+        Assert.Equal("applied", (await store.ChangeInvitationAsync(accept, token)).Status);
+        Assert.True(checkpoint.Completed[accept.OperationId]);
+        var member = (await store.GetAsync(offer.RecipientIssuer, offer.RecipientSubject, token))!;
+        var remove = new AccessChange(Guid.NewGuid(), "https://issuer.test", "operator", member.Id, member.Revision, AccessChangeKind.Remove);
+        await store.ChangeAsync(remove, token);
+        Assert.True(checkpoint.Completed[remove.OperationId]);
+        Assert.Equal("membershipRemoved", (await store.ChangeInvitationAsync(accept, token)).Status);
+        Assert.Equal(3L, (await recovered.Set<WorkspaceRecoveryStateEntity>().AsNoTracking().SingleAsync(token)).AccessRevision);
+    }
+
+    private sealed class TestAccessCheckpoint() : RecoveryCheckpoint(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), new())
+    {
+        internal override bool Enabled => true;
+        internal bool FailReserve { get; set; }
+        internal bool FailComplete { get; set; }
+        internal Dictionary<Guid, long> Reserved { get; } = [];
+        internal Dictionary<Guid, bool> Completed { get; } = [];
+
+        internal override Task<long> ReserveAsync(Guid operationId, string kind, long expectedRevision, CancellationToken token)
+        {
+            Assert.Equal("access", kind);
+            if (!Reserved.TryAdd(operationId, expectedRevision)) Assert.Equal(expectedRevision, Reserved[operationId]);
+            if (FailReserve) throw new IOException("Synthetic lost reserve reply.");
+            return Task.FromResult(expectedRevision + 1);
+        }
+
+        internal override Task CompleteAsync(Guid operationId, string kind, long expectedRevision, bool applied, CancellationToken token)
+        {
+            Assert.Equal("access", kind);
+            Assert.Equal(expectedRevision, Reserved[operationId]);
+            if (!Completed.TryAdd(operationId, applied)) Assert.Equal(applied, Completed[operationId]);
+            if (FailComplete) throw new IOException("Synthetic lost completion reply.");
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
     [InlineData("cancel")]
     [InlineData("renew")]
     public async Task Workspace_invitation_accept_and_admin_transition_serialize_in_both_orders(string kind)
@@ -187,6 +262,10 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal("applied", applied.Status);
         Assert.Equal("conflict", (await resumed.ChangeInvitationAsync(accept with { ActorSubject = "wrong" }, token)).Status);
         WorkspaceAccessOperationEntity audit = await restarted.Set<WorkspaceAccessOperationEntity>().SingleAsync(item => item.Id == accept.OperationId, token);
+        string legacyRequest = JsonSerializer.Serialize(new { accept.InvitationId, accept.ExpectedRevision, accept.EmailVerified,
+            accept.OperationId, accept.ActorIssuer, accept.ActorSubject });
+        Assert.Equal(legacyRequest, audit.Request);
+        Assert.Equal("conflict", (await resumed.ChangeInvitationAsync(accept with { AcceptTerms = true }, token)).Status);
         Assert.Equal("invitation-accept", audit.Kind);
         using JsonDocument before = JsonDocument.Parse(audit.BeforeState!);
         using JsonDocument after = JsonDocument.Parse(audit.AfterState!);
@@ -221,10 +300,10 @@ public sealed partial class ConfigurationApiTests
         });
         var service = new WorkspaceInvitationService(store, enrollment);
         Guid operation = Guid.NewGuid();
-        WorkspaceInvitationResult first = await service.CreateAsync(operation, "https://issuer.test", "admitted-admin", "setup@example.test", WorkspaceRole.Viewer, token);
+        WorkspaceInvitationResult first = await service.CreateAsync(operation, "https://issuer.test", "operator", "setup@example.test", WorkspaceRole.Viewer, token);
         Assert.Equal("applied", first.Status);
         Assert.Equal("setup-email-failed", first.SetupEmailStatus);
-        WorkspaceInvitationResult retry = await service.CreateAsync(operation, "https://issuer.test", "admitted-admin", "setup@example.test", WorkspaceRole.Viewer, token);
+        WorkspaceInvitationResult retry = await service.CreateAsync(operation, "https://issuer.test", "operator", "setup@example.test", WorkspaceRole.Viewer, token);
         Assert.Equal(first.Offer, retry.Offer);
         Assert.Equal("setup-email-sent", retry.SetupEmailStatus);
         Assert.Equal(2, sends);
@@ -233,13 +312,13 @@ public sealed partial class ConfigurationApiTests
             await database.Database.ExecuteSqlAsync($"UPDATE workspace_invitations SET \"ExpiresAt\"=clock_timestamp()-interval '1 second' WHERE \"Id\"={offer.Id}", token);
         else
             Assert.Equal("applied", (await store.ChangeInvitationAsync(AdminChange(action, offer), token)).Status);
-        WorkspaceInvitationResult stale = await service.CreateAsync(operation, "https://issuer.test", "admitted-admin", "setup@example.test", WorkspaceRole.Viewer, token);
+        WorkspaceInvitationResult stale = await service.CreateAsync(operation, "https://issuer.test", "operator", "setup@example.test", WorkspaceRole.Viewer, token);
         Assert.Null(stale.SetupEmailStatus);
         Assert.Equal(action == "expire" ? "expired" : action == "cancel" ? "cancelled" : "pending", stale.Offer!.Status);
         Assert.Equal(2, sends);
         if (action == "renew")
         {
-            var renewal = new WorkspaceInvitationRenew(Guid.NewGuid(), "https://issuer.test", "admitted-admin", offer.Id, stale.Offer.Revision, WorkspaceRole.Curator);
+            var renewal = new WorkspaceInvitationRenew(Guid.NewGuid(), "https://issuer.test", "operator", offer.Id, stale.Offer.Revision, WorkspaceRole.Curator);
             WorkspaceInvitationResult renewed = await service.RenewAsync(renewal, token);
             Assert.Equal("setup-email-sent", renewed.SetupEmailStatus);
             Assert.Equal(WorkspaceRole.Curator, renewed.Offer!.Role);

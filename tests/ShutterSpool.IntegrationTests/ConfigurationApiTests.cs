@@ -1002,6 +1002,8 @@ public sealed partial class ConfigurationApiTests
             storage.Configuration["ShutterSpool:Destinations:EnabledKinds:0"] = "local";
             storage.Configuration["ShutterSpool:Destinations:EnabledKinds:1"] = "webdav";
             await storage.ProvisionAsync();
+            if (invalidEncryptionKey)
+                storage.Configuration["ShutterSpool:Security:EncryptionKey"] = "synthetic-invalid-base64";
             ArchitectureTestDatabase database = storage.Database(0);
             WorkspaceDefinition workspace = Assert.Single(await storage.RegistryAsync());
             CameraIngressSettings ingressSettings = profileSettings ?? new CameraIngressSettings
@@ -1070,8 +1072,6 @@ public sealed partial class ConfigurationApiTests
                 services.AddScoped<IProtectionAdmissionLock>(provider => new PostgresProtectionAdmissionLock(
                     provider.GetRequiredService<WorkspaceDataSources>().Get(testConnectionString),
                     provider.GetRequiredService<ShutterSpool.Application.Ingest.ISpool>()));
-                services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new CredentialProtectionOptions
-                { EncryptionKey = invalidEncryptionKey ? "synthetic-invalid-base64" : storage.Configuration["ShutterSpool:Security:EncryptionKey"]! }));
                 if (minimumPasswordLength is not null)
                 {
                     services.RemoveAll<CameraCredentialPolicy>();

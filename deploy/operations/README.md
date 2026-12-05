@@ -52,12 +52,12 @@ The package uses standard .NET configuration with three files:
 | --- | --- | --- |
 | `appsettings.json` | Shared defaults and workspace definitions: allocations, paths and initial identities. | Server and maintenance |
 | `appsettings.Production.json` | Runtime connection strings, application secrets and production-only settings. | Server only |
-| `appsettings.Maintenance.json` | Runtime connections needed for validation, migration connections and the retained encryption key. | Maintenance only |
+| `appsettings.Maintenance.json` | Runtime connections needed for validation, migration connections and retained deployment and workspace keys. | Maintenance only |
 
 Edit the supplied files for your installation. Server selects Production; the operator container selects Maintenance.
 .NET loads `appsettings.json` and the selected environment file automatically, with normal environment-variable/command-line overrides.
 There are no custom file readers or configuration-loading hooks.
-Workspace definitions exist once in the shared base. Keep runtime credentials and the encryption key consistent where both environment files need them.
+Keep allocation and identity definitions in the shared base. Use the private environment files for their credentials and encryption keys. Where both environments consume a key, supply the same value to both.
 
 The `studio` definition in `appsettings.json` contains its allocation, initial Owner and setup attribution:
 
@@ -135,6 +135,27 @@ Startup validates database identity, privileges, exact schema, keys and storage 
 Resolved mappings remain fixed until restart. Startup does not migrate schemas or replay the initial grant.
 Moving a validated database/root during recovery requires stopped writers and restart; persistent tenant/storage identities must still match.
 
+### Require terms for a new workspace
+
+Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix. Recipients review and accept the current text [when they join](../../docs/workspaces.md#join-an-invited-workspace).
+The exact UTF-8 text determines the version (lowercase SHA-256). An empty text leaves invitations waiting for terms.
+The runtime database role can read the published text. Only stopped-writer maintenance can replace it.
+To revise it, set the new text in the manifest and run the following command using the current workspace ID and published version. Use `unpublished` for the first publication after an empty text.
+
+```sh
+docker compose run --rm --no-deps maintenance --workspace-terms "$name" "$workspace_id" "$expected_version"
+```
+
+For a newly provisioned, empty workspace with published terms, the operator can apply initial automatic removal settings before assignment.
+Keep writers stopped and verify the allocation, pressure watermark, recovery target and Trash duration. Pass the watermark and target in bytes and the Trash duration in hours.
+
+```sh
+docker compose run --rm --no-deps maintenance --workspace-retention-defaults "$name" "$workspace_id" "$high_bytes" "$target_bytes" "$trash_hours"
+```
+
+This command checks the existing retention impact and requires known zero occupancy, zero reservations, an active quota matching the allocation, the initial Owner and no invitation history, Sources or destinations.
+An occupied workspace uses the ordinary retention settings and impact review.
+
 ### Upgrade databases
 
 An earlier pre-alpha invitation schema is incompatible with the current schema, despite sharing its migration identifier. The ordinary upgrade command cannot transform that already-applied schema.
@@ -173,6 +194,21 @@ The command records a budget; it does not resize storage or delete media.
 Workspace quotas cannot exceed their allocation or disable its cap. Receive, original, quarantine, temporary-copy and preview writes stay within that boundary.
 Unused allocation cannot be borrowed; physical free-space checks still apply.
 Application tests do not establish filesystem enforcement, power-loss recovery or hosted readiness; qualify those on the selected platform.
+
+### Retire a workspace registration
+
+Confirm the operator's authority to clear the exact assignment. Record the operation ID, assignment, workspace ID, storage identity, database and container root in the operator's durable maintenance record. Stop all writers and keep the installation sealed throughout retirement and any subsequent disposal. Resolve pending deliveries, ingest, preservation commitments and erasure work first.
+
+```sh
+# Check the current registration and commitments before recording destructive intent.
+docker compose run --rm --no-deps maintenance --workspace-retire-check "$name" "$workspace_id" "$storage_identity" "$database" "$storage_root"
+# After authorization and the recovery checkpoint, repeat the checks and withdraw the registration.
+docker compose run --rm --no-deps maintenance --workspace-retire "$name" "$workspace_id" "$storage_identity" "$database" "$storage_root"
+```
+
+The command takes the control maintenance lock and workspace writer leases. It verifies the manifest, registry, tenant database and storage marker before removing the registration and its camera routes together. Other tenants and shared identity-provider accounts retain their registrations and data. A lost response can be reconciled by repeating the original command while the old database, root and configuration are still intact.
+
+Record successful deregistration before disposing of any database, role, files or secrets. Physical disposal requires separate exact-target authorization and verification. Keep the installation sealed on an ambiguous result. Reprovision against empty storage and a fresh database with new credentials, then qualify the new workspace and recovery boundary before admission.
 
 ## Prepare invited accounts and recipients
 
@@ -243,6 +279,8 @@ Native recovery depends on the provider and configured account factors; email re
 
 If no existing Owner identity can be recovered, a trusted application/database operator may repair the workspace grant manually as exceptional maintenance. This requires privileged access and responsibility for the exact principal, workspace, remaining Owners and current authorization state. ShutterSpool supplies no custom recovery command, request, representative/contact registry or notification workflow.
 
+With the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint) enabled, direct database repair bypasses the access revision recorded by normal membership changes. Keep writers, outbound delivery and admission fenced while the independent authority verifies the intended grant change and reconciles the resulting access state. If the authority has no supported reconciliation path, keep the installation sealed until the operator can establish trusted state.
+
 Initial Owner provisioning remains explicit, locally audited and independent of SMTP. Ordinary restart cannot take over a workspace or replay its initial grant. Keep a current authorization checkpoint outside backups and reconcile current memberships and credentials before reopening restored state; an older database alone cannot establish current authority.
 
 ## Supported recovery boundary
@@ -250,12 +288,14 @@ Initial Owner provisioning remains explicit, locally audited and independent of 
 This package supports recovery of a complete consistent backup when no privacy erasure has occurred since its recovery point.
 Recovery from a backup predating erasure, or with uncertain erasure history, is unsupported.
 Existing suppression import/startup safeguards remain; never disable them to force a restore.
-The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package supplied from outside the backup, with the matching snapshot identity and deployment encryption key.
+The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package from outside the backup, with the matching snapshot identity and the key used to protect the workspace's credentials. A workspace without its own configured key inherits the deployment key.
 Ordinary startup cannot detect arbitrary database rollback or prove supplied suppression evidence is newest.
 
-Preserve the matching application database, entire spool/recovery storage, encryption key, configuration and required identity state together.
+Preserve the matching application databases, entire spool/recovery storage, configuration, deployment encryption key and required identity state together. Include the enrolled key for each workspace that has [its own encryption key](../../src/ShutterSpool.Server/README.md#local-security-configuration).
 Do not regenerate missing keys. A successful dump is not restore proof.
 Acknowledgements and edits after the recovery point are absent; restoring cannot undo remote deliveries.
+
+If you enable the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint), keep writer startup, restore selection and traffic admission under your independent authority's procedure. It must confirm the archive's eligibility and verify the restored data and access revisions against its current record. The ordinary startup commands below apply to installations without that profile.
 
 ## Stop writers before capture
 
@@ -318,7 +358,7 @@ The release manifest identifies artifacts, not backup completeness.
 The archive and roles dump contain secrets. Encrypt the completed set under operator custody and keep recovery keys separately accessible.
 Time and space grow with retained originals; a backup on the same failed disk provides no independent recovery.
 For an upgrade, leave the writers stopped after verifying the recovery set and continue with [Upgrade and rollback](#upgrade-and-rollback).
-At the end of a backup-only window, restart the selected graph and verify health and authenticated media access:
+At the end of a backup-only window on an ordinary installation, restart the selected graph and verify health and authenticated media access:
 
 ```sh
 docker compose up --detach --wait --wait-timeout 240
@@ -328,6 +368,8 @@ docker compose exec -T server dotnet ShutterSpool.Server.dll --health-check
 Label a failed capture incomplete. Inspect service states before deliberately resuming; preserve partial backup and original volumes.
 
 ## Restore into an isolated candidate
+
+For an installation with the independent checkpoint enabled, use your recovery authority's procedure to select and verify the archive. Keep the candidate isolated from the live checkpoint socket and keep Server, camera edges and delivery workers stopped during candidate verification. The database and storage staging steps below still apply. Follow your authority's procedure for writer startup and admission on the verified target.
 
 Use the same compatible package/image, a new directory/project name and empty volumes.
 Keep the original installation and backup intact. Restore configuration privately, preserving ownership, then change `COMPOSE_PROJECT_NAME` before any Compose command.
@@ -383,7 +425,7 @@ Restore every additional workspace database/root during the same interval. Reest
 Any failed restore leaves the candidate closed.
 Compare complete spool inventory and representative original hashes with the backup, including numeric ownership.
 
-Isolate delivery destinations or preserve their original storage identity and account for at-least-once retries before starting Server.
+On an ordinary installation, isolate delivery destinations or preserve their original storage identity and account for at-least-once retries before starting Server.
 Server resumes workers after recovery; unpublished HTTP ports do not suppress outbound delivery.
 Start only selected private dependencies and Server, without starting the proxy/edges:
 
@@ -398,6 +440,8 @@ Verify Source/Capture identities, curation, original hashes and delivery outcome
 Open traffic only after validation and deliberate operator cutover. Stop isolated validation candidates and preserve their volumes afterward.
 
 ## Upgrade and rollback
+
+If the independent checkpoint profile is enabled, perform the stopped-writer upgrade and restart through the operator's recovery authority. Keep its eligibility, startup and admission checks in force throughout rollback.
 
 1. Check that `upgradeBaseline.publishedRelease` in the new `release-manifest.json` names the installed release tag. That tag is the installed manifest's version prefixed with `v`. If the tag differs or the field is empty, stop before replacing the package.
 2. [Stop writers](#stop-writers-before-capture) and [capture a complete backup](#capture-a-complete-backup). Verify the recovery set and retain it with the predecessor package. Keep writers stopped through package replacement and migration. Keep public traffic blocked at the operator's proxy or firewall throughout validation.

@@ -13,7 +13,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261203211825_OfflinePreviewDeviceUnlock";
+        public override string LastMigrationId => "20261204231951_WorkspaceRecoveryAndInvitationTerms";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1301,6 +1301,9 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CheckpointOperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1335,6 +1338,9 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CheckpointOperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1355,6 +1361,77 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                     b.HasIndex("State", "RequestedAt");
 
                     b.ToTable("privacy_erasures", (string)null);
+                });
+
+            modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.RecoveryAccessIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("Applied")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Confirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ExpectedRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Confirmed")
+                        .IsUnique()
+                        .HasFilter("\"Confirmed\" = false");
+
+                    b.ToTable("recovery_access_intents", (string)null);
+                });
+
+            modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.RecoveryErasureIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("ActorRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Confirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ExpectedGeneration")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Confirmed")
+                        .IsUnique()
+                        .HasFilter("\"Confirmed\" = false");
+
+                    b.ToTable("recovery_erasure_intents", (string)null);
                 });
 
             modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.RetentionHistoryEntity", b =>
@@ -2069,6 +2146,48 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                     b.ToTable("workspace_invitations", (string)null);
                 });
 
+            modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationTermsEntity", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("WorkspaceId");
+
+                    b.ToTable("workspace_invitation_terms", (string)null);
+                });
+
+            modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.WorkspaceRecoveryStateEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("AccessRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ErasureGeneration")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("workspace_recovery_state", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            AccessRevision = 0L,
+                            ErasureGeneration = 0L
+                        });
+                });
+
             modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.WorkspaceViewerPolicyEntity", b =>
                 {
                     b.Property<int>("Id")
@@ -2360,6 +2479,15 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                     b.HasOne("ShutterSpool.Infrastructure.Persistence.DestinationEntity", null)
                         .WithOne()
                         .HasForeignKey("ShutterSpool.Infrastructure.Persistence.WebDavDestinationEntity", "DestinationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationTermsEntity", b =>
+                {
+                    b.HasOne("ShutterSpool.Infrastructure.Persistence.WorkspaceIdentityEntity", null)
+                        .WithOne()
+                        .HasForeignKey("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationTermsEntity", "WorkspaceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

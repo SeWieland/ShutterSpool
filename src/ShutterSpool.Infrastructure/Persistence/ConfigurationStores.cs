@@ -9,12 +9,15 @@ using ShutterSpool.Domain.Sources;
 using ShutterSpool.Domain.Collections;
 using ShutterSpool.Infrastructure.Destinations.WebDav;
 using ShutterSpool.Application.Workspaces;
+using ShutterSpool.Infrastructure.Workspaces;
 using System.Text.Json;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
-internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database, IWorkspaceRegistry? registry = null,
-    WorkspaceContext? workspace = null) : ISourceConfigurationStore
+internal sealed partial class EfSourceConfigurationStore(ShutterSpoolDbContext database, IWorkspaceRegistry? registry = null,
+    WorkspaceContext? workspace = null, WorkspaceAccessCheckpoint? revisions = null,
+    RecoveryCheckpoint? checkpoint = null, WorkspaceAccessContext? access = null,
+    IDbContextFactory<WorkspaceControlDbContext>? controlFactory = null) : ISourceConfigurationStore
 {
     public Task<SourceManagementConfiguration[]> ListAsync(int limit, string? afterName, Guid? afterId, CancellationToken cancellationToken)
     {
@@ -57,17 +60,17 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
         source.CollectionId = settings.CollectionId;
         source.CurationMode = settings.CurationMode;
         source.CurationDelaySeconds = settings.DelaySeconds;
-        if (source.SourceType != settings.SourceType || source.ConnectionProfile != settings.ConnectionProfile)
+        bool profileChanged = source.SourceType != settings.SourceType || source.ConnectionProfile != settings.ConnectionProfile;
+        if (profileChanged)
         {
             source.SourceType = settings.SourceType;
             source.ConnectionProfile = settings.ConnectionProfile;
             credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
         }
         source.ConfigurationRevision++;
-        try { await database.SaveChangesAsync(cancellationToken); }
+        try { await CommitSourceAsync(profileChanged ? new("profile", id, expectedRevision, Settings: settings) : null, cancellationToken); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { throw new ConfigurationConflictException(); }
-        await transaction.CommitAsync(cancellationToken);
         return new(true, await GetAsync(id, cancellationToken));
     }
 
@@ -87,15 +90,13 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
         if (credential.Username == username
             && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(verifier, credential.SecretVerifier))
             throw new UnchangedSourceCredentialException();
-        if (registry is not null) await registry.RegisterIngressAsync(WorkspaceIngressHandle.Username(username), id, cancellationToken);
         credential.Username = username;
         credential.SecretVerifier = verifier;
         credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
         source.ConfigurationRevision++;
-        try { await database.SaveChangesAsync(cancellationToken); }
+        try { await CommitSourceAsync(new("replace", id, expectedRevision, Username: username, Verifier: verifier), cancellationToken, username); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { throw new SourceUsernameConflictException(); }
-        await transaction.CommitAsync(cancellationToken);
         return new(true, await GetAsync(id, cancellationToken));
     }
 
@@ -114,13 +115,12 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
         }
         if (credential.IsIngressEnabled != enabled)
         {
-            if (enabled && registry is not null) await registry.RegisterIngressAsync(WorkspaceIngressHandle.Username(credential.Username), id, cancellationToken);
             credential.IsIngressEnabled = enabled;
             credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
             source.ConfigurationRevision++;
-            await database.SaveChangesAsync(cancellationToken);
+            await CommitSourceAsync(new("enable", id, expectedRevision, Enabled: enabled), cancellationToken, enabled ? credential.Username : null);
         }
-        await transaction.CommitAsync(cancellationToken);
+        else await transaction.CommitAsync(cancellationToken);
         return new(true, await GetAsync(id, cancellationToken));
     }
 
@@ -133,13 +133,12 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
         if (source.IsArchived) return null;
         if (credential.IsIngressEnabled != enabled)
         {
-            if (enabled && registry is not null) await registry.RegisterIngressAsync(WorkspaceIngressHandle.Username(credential.Username), id, cancellationToken);
             credential.IsIngressEnabled = enabled;
             credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
             source.ConfigurationRevision++;
-            await database.SaveChangesAsync(cancellationToken);
+            await CommitSourceAsync(new("enable", id, source.ConfigurationRevision - 1, Enabled: enabled), cancellationToken, enabled ? credential.Username : null);
         }
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        else if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return new(id, credential.CredentialGeneration, credential.IsIngressEnabled);
     }
 
@@ -169,16 +168,15 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
                 credential.IsIngressEnabled = false;
                 credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
                 source.ConfigurationRevision++;
-                await database.SaveChangesAsync(cancellationToken);
+                await CommitSourceAsync(new("remove", id, expectedRevision), cancellationToken);
             }
-            await transaction.CommitAsync(cancellationToken);
+            else await transaction.CommitAsync(cancellationToken);
             return new(true, false, await GetAsync(id, cancellationToken));
         }
 
         database.SourceCredentials.Remove(credential);
         database.Sources.Remove(source);
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await CommitSourceAsync(new("remove", id, expectedRevision), cancellationToken);
         return new(true, true, null);
     }
 
@@ -197,11 +195,12 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
             credentialEntity = new SourceCredentialEntity
             {
                 SourceId = source.Id, Username = source.Username, VirtualRoot = source.VirtualRoot, SecretVerifier = source.SecretVerifier,
-                IsIngressEnabled = workspace is null,
+                IsIngressEnabled = workspace is null || checkpoint?.Enabled == true,
             };
             database.Sources.Add(sourceEntity);
             database.SourceCredentials.Add(credentialEntity);
-            try { await database.SaveChangesAsync(cancellationToken); }
+            try { await CommitSourceAsync(new("create", source.Id, 0, Provisioning: source), cancellationToken,
+                checkpoint?.Enabled == true ? source.Username : null); }
             catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } postgres)
             {
                 database.Entry(sourceEntity).State = EntityState.Detached;
@@ -210,9 +209,8 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
                     throw new SourceUsernameConflictException();
                 throw new ConfigurationConflictException();
             }
-            await transaction.CommitAsync(cancellationToken);
         }
-        if (workspace is not null)
+        if (workspace is not null && checkpoint?.Enabled != true)
         {
             // A failed control write leaves a visible disabled Source whose credentials can be repaired.
             await registry!.RegisterIngressAsync(WorkspaceIngressHandle.Username(source.Username), source.Id, cancellationToken);
@@ -242,8 +240,7 @@ internal sealed class EfSourceConfigurationStore(ShutterSpoolDbContext database,
         credential.SecretVerifier = verifier;
         credential.CredentialGeneration = checked(credential.CredentialGeneration + 1);
         source.ConfigurationRevision++;
-        await database.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        await CommitSourceAsync(new("replace", id, source.ConfigurationRevision - 1, Username: credential.Username, Verifier: verifier), cancellationToken);
         return true;
     }
 

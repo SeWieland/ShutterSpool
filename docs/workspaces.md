@@ -20,7 +20,8 @@ If none are pending, ask the person managing your workspace to invite you using 
 Complete any account-setup steps from the sign-in service, then sign in to ShutterSpool through its ordinary application URL.
 Review **Workspace invitations** on the welcome page, or open **Profile → Invitations**.
 Opening Invitations preserves work in your current workspace; **Back to workspace** returns to it.
-Check the workspace name and offered role, then choose **Join workspace** only for a workspace you recognize.
+Check the workspace name and offered role. If you see **Trial terms**, read the current text and select the acceptance checkbox. Then choose **Join workspace** for the workspace you recognize.
+If the terms change before you join, review the new version and confirm again. If the terms are unavailable, choose **Refresh invitations** or contact the workspace owner. Existing members retain access when the terms change.
 After confirmed success, the joined workspace opens. If this leaves another workspace, resolve or explicitly abandon unsaved edits when prompted; cancelling keeps that workspace open.
 
 The invitation is tied to the intended account. Sharing an application URL cannot let a different signed-in account accept it.

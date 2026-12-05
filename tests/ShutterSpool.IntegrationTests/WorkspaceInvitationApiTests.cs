@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using ShutterSpool.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using ShutterSpool.Application.Workspaces;
 using Microsoft.IdentityModel.Tokens;
 using ShutterSpool.Application.Security;
 using ShutterSpool.Infrastructure.Persistence;
@@ -79,6 +81,73 @@ public sealed partial class WorkspaceTenancyHttpTests
         Assert.Empty((await recipientClient.GetFromJsonAsync<WorkspaceListResponse>("/workspaces", Token))!.Items);
     }
 
+    [Fact]
+    public async Task Required_terms_follow_the_current_workspace_and_only_the_assented_version_grants_membership()
+    {
+        await using var fixture = await TenantHttpFixture.CreateAsync();
+        var workspace = fixture.Workspaces[0];
+        await using var database = fixture.Storage.MigrationDatabase(0);
+        database.Add(new WorkspaceInvitationTermsEntity { WorkspaceId = workspace.Id });
+        await database.SaveChangesAsync(Token);
+        var store = new EfAccessGrantStore(database);
+        WorkspaceMembership owner = Assert.Single(await store.ListAsync(Token));
+        WorkspaceInvitation offer = (await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
+            new(Issuer, "trial-http", "synthetic tester"), WorkspaceRole.Administrator), Token)).Offer!;
+        using HttpClient client = fixture.Client("trial-http");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", InvitationBearer("trial-http", "true", ClaimValueTypes.Boolean));
+        string path = $"/workspace-offers/{workspace.Id:D}/{offer.Id:D}/accept";
+        var oldClient = new WorkspaceInvitationChangeRequest(Guid.NewGuid(), offer.Revision);
+        using var unpublished = await client.PostAsJsonAsync(path, oldClient, Token);
+        Assert.Equal(HttpStatusCode.Conflict, unpublished.StatusCode);
+        var problem = (await unpublished.Content.ReadFromJsonAsync<WorkspaceOfferProblemDetails>(Token))!;
+        Assert.Equal("workspace-terms-required", problem.ErrorCode);
+        Assert.True(problem.Offer!.TermsRequired);
+        Assert.Null(problem.Offer.Terms);
+
+        var terms = await database.Set<WorkspaceInvitationTermsEntity>().SingleAsync(Token);
+        terms.Publish("Keep your originals. Synthetic version one.");
+        await database.SaveChangesAsync(Token);
+        var published = Assert.Single((await client.GetFromJsonAsync<WorkspaceOffersResponse>("/workspace-offers", Token))!.Items);
+        Assert.Equal(terms.Text, published.Terms!.Text);
+        var accept = new WorkspaceOfferAcceptRequest(Guid.NewGuid(), offer.Revision, published.Terms.Version, true);
+        terms.Publish("Synthetic version two.");
+        await database.SaveChangesAsync(Token);
+        foreach (object request in new object[] { oldClient, accept, accept with { OperationId = Guid.NewGuid(), TermsVersion = terms.Version, AcceptTerms = false } })
+        {
+            using var refused = await client.PostAsJsonAsync(path, request, Token);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            var refusal = (await refused.Content.ReadFromJsonAsync<WorkspaceOfferProblemDetails>(Token))!;
+            Assert.Equal(terms.Version, refusal.Offer!.Terms!.Version);
+            Assert.Null(await store.GetAsync(Issuer, "trial-http", Token));
+        }
+        accept = accept with { OperationId = Guid.NewGuid(), TermsVersion = terms.Version };
+        using var accepted = await client.PostAsJsonAsync(path, accept, Token);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var audit = await database.Set<WorkspaceAccessOperationEntity>().AsNoTracking().SingleAsync(item => item.Id == accept.OperationId, Token);
+        using var evidence = JsonDocument.Parse(audit.AfterState!);
+        Assert.Equal(workspace.Id, evidence.RootElement.GetProperty("TermsAcceptance").GetProperty("WorkspaceId").GetGuid());
+        Assert.Equal(terms.Version, evidence.RootElement.GetProperty("TermsAcceptance").GetProperty("Version").GetString());
+        Assert.Equal(Issuer, audit.ActorIssuer);
+        Assert.Equal("trial-http", audit.ActorSubject);
+        terms.Publish("Synthetic version three.");
+        await database.SaveChangesAsync(Token);
+        using var replay = await client.PostAsJsonAsync(path, accept, Token);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        var original = await database.Set<WorkspaceAccessOperationEntity>().AsNoTracking().SingleAsync(item => item.Id == accept.OperationId, Token);
+        Assert.Equal(audit.RecordedAt, original.RecordedAt);
+        Assert.Equal(audit.AfterState, original.AfterState);
+        Assert.True((await store.GetAsync(Issuer, "trial-http", Token))!.IsActive);
+        var delegated = await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), Issuer, "trial-http",
+            new(Issuer, "collaborator", "Synthetic collaborator")), Token);
+        Assert.Equal("applied", delegated.Status);
+        using var collaborator = fixture.Client("collaborator");
+        collaborator.DefaultRequestHeaders.Authorization = new("Bearer", InvitationBearer("collaborator", "true", ClaimValueTypes.Boolean));
+        using var missingAssent = await collaborator.PostAsJsonAsync($"/workspace-offers/{workspace.Id}/{delegated.Offer!.Id}/accept",
+            new WorkspaceInvitationChangeRequest(Guid.NewGuid(), delegated.Offer.Revision), Token);
+        Assert.Equal(HttpStatusCode.Conflict, missingAssent.StatusCode);
+        Assert.Equal(terms.Version, (await missingAssent.Content.ReadFromJsonAsync<WorkspaceOfferProblemDetails>(Token))!.Offer!.Terms!.Version);
+    }
+
     [Theory]
     [InlineData("false", ClaimValueTypes.Boolean)]
     [InlineData("true", ClaimValueTypes.String)]
@@ -106,6 +175,32 @@ public sealed partial class WorkspaceTenancyHttpTests
         Assert.Equal("email-verification-required", (await result.Content.ReadFromJsonAsync<WorkspaceOfferProblemDetails>(Token))!.ErrorCode);
         await using var verify = WorkspaceFixture.Scope(fixture.Server.Services, workspace);
         Assert.False(await verify.ServiceProvider.GetRequiredService<IAccessGrantStore>().IsActiveAsync(Issuer, "unverified", Token));
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.Forbidden)]
+    public async Task Invitation_admitted_before_inviter_loses_access_observes_the_workspace_checkpoint_mode(bool protectedAccess, HttpStatusCode expected)
+    {
+        var enrollment = new InvitationEnrollment();
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        await using var fixture = await TenantHttpFixture.CreateAsync(services =>
+        {
+            services.AddSingleton<IAccountEnrollment>(enrollment);
+            services.AddScoped(provider => new RecoveryCheckpoint(config, provider.GetRequiredService<WorkspaceContext>()));
+        });
+        var workspace = fixture.Workspaces[0];
+        await fixture.SetGrantAsync(workspace, "departing-inviter", true);
+        enrollment.DuringResolution = () => fixture.SetGrantAsync(workspace, "departing-inviter", false);
+        config["ShutterSpool:RecoveryCheckpoint:Enabled"] = protectedAccess.ToString();
+        using var inviter = fixture.Client("departing-inviter");
+        var request = new WorkspaceInvitationCreateRequest(Guid.NewGuid(), "selected@example.test");
+        using var admitted = await SendAsync(inviter, HttpMethod.Post, "/management/invitations", workspace.Id, request);
+        Assert.Equal(expected, admitted.StatusCode);
+        Assert.Equal(protectedAccess ? 0 : 1, enrollment.SetupCalls);
+        using var later = await SendAsync(inviter, HttpMethod.Post, "/management/invitations", workspace.Id, request with { OperationId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Forbidden, later.StatusCode);
+        Assert.Equal(1, enrollment.ResolveCalls);
     }
 
     [Fact]
@@ -187,12 +282,13 @@ public sealed partial class WorkspaceTenancyHttpTests
         public string ResolveStatus { get; set; } = "resolved";
         public string SetupStatus { get; set; } = "not-required";
 
-        public Task<AccountEnrollmentResult> ResolveAsync(string email, CancellationToken cancellationToken)
+        public Func<Task>? DuringResolution { get; set; }
+        public async Task<AccountEnrollmentResult> ResolveAsync(string email, CancellationToken cancellationToken)
         {
             ResolveCalls++;
+            if (DuringResolution is not null) await DuringResolution();
             Assert.Equal("selected@example.test", email);
-            return Task.FromResult(new AccountEnrollmentResult(ResolveStatus,
-                ResolveStatus == "resolved" ? new(Issuer, "selected-reference", email) : null));
+            return new(ResolveStatus, ResolveStatus == "resolved" ? new(Issuer, "selected-reference", email) : null);
         }
 
         public Task<string> SendSetupEmailAsync(AccountEnrollmentIdentity account, CancellationToken cancellationToken)
