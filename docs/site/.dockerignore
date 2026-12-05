@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!nginx.conf
+!.output/
+!.output/public/
+!.output/public/**

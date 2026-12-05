@@ -1,0 +1,65 @@
+name: Documentation preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/site/**
+      - src/ShutterSpool.Web/public/Manrope.ttf
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - docs/site/**
+      - src/ShutterSpool.Web/public/Manrope.ttf
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Build and verify static manual
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: docs/site
+    env:
+      SHUTTERSPOOL_DOCS_SAMPLE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: docs/site/package.json
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
+          npm ci --engine-strict --ignore-scripts
+      - run: npm test
+      - name: Generate the sample edition
+        id: generate
+        run: |
+          npm run build
+          printf 'revision=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Start the static image
+        run: |
+          docker build --tag shutterspool-manual-preview .
+          docker run --detach --rm --publish 127.0.0.1:8080:8080 shutterspool-manual-preview
+          curl --retry 8 --retry-all-errors --retry-delay 1 --fail --silent --output /dev/null http://127.0.0.1:8080/edition.json
+      - name: Verify the generated site
+        run: |
+          npx --no playwright install --with-deps chromium
+          node tests/static-smoke.mjs
+      - name: Upload the tested preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site-${{ steps.generate.outputs.revision }}
+          path: docs/site/.output/public/
+          if-no-files-found: error
