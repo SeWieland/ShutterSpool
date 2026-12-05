@@ -31,26 +31,29 @@ internal sealed partial class WorkspaceMaintenance(IConfiguration configuration)
         using var writers = new WorkspaceWriterLease();
         WorkspaceDefinition[] ready = await ListReadyAsync(token);
         foreach (WorkspaceDefinition workspace in ready) writers.Acquire(workspace);
-        if (args is ["--workspace-provision", var name]) await ProvisionAsync(control, name, upgradeExisting: false, token);
-        else if (args is ["--workspace-provision", var developmentName, "--upgrade-existing"])
-            await ProvisionAsync(control, developmentName, upgradeExisting: true, token);
-        else if (args is ["--workspace-upgrade"]) await UpgradeAsync(ready, token);
-        else if (args is ["--workspace-reconcile-checkpoints"])
-            await WorkspaceCheckpointReconciliation.RunAsync(configuration, control, ready, token);
-        else if (args is [var retirementAction, var retiring, var expectedId, var storage, var database, var root]
-            && retirementAction is "--workspace-retire" or "--workspace-retire-check"
-            && Guid.TryParseExact(expectedId, "D", out Guid retiredId) && retiredId != Guid.Empty)
-            await WorkspaceRetirement.RunAsync(configuration, control, writers, retiring, retiredId, storage, database, root,
-                checkOnly: retirementAction == "--workspace-retire-check", token);
-        else if (args is ["--workspace-terms", var termsName, var termsId, var version] && Guid.TryParse(termsId, out Guid workspaceId))
-            await PublishTermsAsync(SelectWorkspace(ready, termsName, workspaceId), version, token);
-        else if (args is ["--workspace-retention-defaults", var slot, var id, var high, var target, var hours] && Guid.TryParse(id, out Guid slotId)
-            && long.TryParse(high, out long highBytes) && long.TryParse(target, out long targetBytes) && int.TryParse(hours, out int trashHours))
-            await ConfigureEmptyRetentionAsync(SelectWorkspace(ready, slot, slotId), highBytes, targetBytes, trashHours, token);
-        else if (args is ["--workspace-allocation", var selected, var expectedText, var nextText]
-            && long.TryParse(expectedText, out long expected) && long.TryParse(nextText, out long next) && next >= 10)
-            await ChangeAllocationAsync(control, selected, expected, next, token);
-        else throw new ArgumentException("Invalid workspace maintenance command or targets. See the operator maintenance guide.");
+        Task commandTask = args switch
+        {
+            ["--workspace-provision", var name] => ProvisionAsync(control, name, upgradeExisting: false, token),
+            ["--workspace-provision", var name, "--upgrade-existing"] => ProvisionAsync(control, name, upgradeExisting: true, token),
+            ["--workspace-upgrade"] => UpgradeAsync(ready, token),
+            ["--workspace-reconcile-checkpoints"] => WorkspaceCheckpointReconciliation.RunAsync(configuration, control, ready, token),
+            [var action, var name, var id, var storage, var database, var root]
+                when action is "--workspace-retire" or "--workspace-retire-check"
+                    && Guid.TryParseExact(id, "D", out Guid workspaceId) && workspaceId != Guid.Empty =>
+                new WorkspaceRetirement(name, workspaceId, storage, database, root, CheckOnly: action == "--workspace-retire-check")
+                    .RunAsync(configuration, control, writers, token),
+            ["--workspace-terms", var name, var id, var version] when Guid.TryParse(id, out Guid workspaceId) =>
+                PublishTermsAsync(SelectWorkspace(ready, name, workspaceId), version, token),
+            ["--workspace-retention-defaults", var name, var id, var high, var target, var hours]
+                when Guid.TryParse(id, out Guid workspaceId) && long.TryParse(high, out long highBytes)
+                    && long.TryParse(target, out long targetBytes) && int.TryParse(hours, out int trashHours) =>
+                ConfigureEmptyRetentionAsync(SelectWorkspace(ready, name, workspaceId), highBytes, targetBytes, trashHours, token),
+            ["--workspace-allocation", var name, var expectedText, var nextText]
+                when long.TryParse(expectedText, out long expected) && long.TryParse(nextText, out long next) && next >= 10 =>
+                ChangeAllocationAsync(control, name, expected, next, token),
+            _ => throw new ArgumentException("Invalid workspace maintenance command or targets. See the operator maintenance guide."),
+        };
+        await commandTask;
     }
 
     private async Task<WorkspaceDefinition[]> ListReadyAsync(CancellationToken token)

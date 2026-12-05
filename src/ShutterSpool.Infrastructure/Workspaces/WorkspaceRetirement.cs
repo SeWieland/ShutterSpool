@@ -10,22 +10,22 @@ using ShutterSpool.Infrastructure.Persistence;
 
 namespace ShutterSpool.Infrastructure.Workspaces;
 
-internal static class WorkspaceRetirement
+internal sealed record WorkspaceRetirement(string Name, Guid WorkspaceId, string StorageIdentity, string DatabaseName,
+    string StorageRoot, bool CheckOnly)
 {
-    internal static async Task RunAsync(IConfiguration configuration, WorkspaceControlDbContext control,
-        WorkspaceWriterLease writers, string name, Guid workspaceId, string storageIdentity, string databaseName,
-        string storageRoot, bool checkOnly, CancellationToken token)
+    internal async Task RunAsync(IConfiguration configuration, WorkspaceControlDbContext control,
+        WorkspaceWriterLease writers, CancellationToken token)
     {
-        name = WorkspaceManifest.CanonicalName(configuration, name);
+        string name = WorkspaceManifest.CanonicalName(configuration, Name);
         WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, name);
         string runtimeTarget = WorkspaceManifest.Target(manifest.ConnectionString);
-        if (databaseName != new NpgsqlConnectionStringBuilder(manifest.ConnectionString).Database || storageRoot != manifest.StorageRoot)
+        if (DatabaseName != new NpgsqlConnectionStringBuilder(manifest.ConnectionString).Database || StorageRoot != manifest.StorageRoot)
             throw new WorkspaceOperator.RefusedException("The selected database or root differs from the intended retirement target.");
 
-        WorkspaceRecord[] candidates = await control.Workspaces.Where(item => item.Id == workspaceId || item.Name == name
-            || item.StorageIdentity == storageIdentity || item.StorageRoot == storageRoot || item.RuntimeTarget == runtimeTarget).ToArrayAsync(token);
-        var expected = new WorkspaceDefinition(workspaceId, name, storageIdentity, storageRoot, manifest.AllocatedBytes);
-        if (checkOnly && candidates.Length == 0)
+        WorkspaceRecord[] candidates = await control.Workspaces.Where(item => item.Id == WorkspaceId || item.Name == name
+            || item.StorageIdentity == StorageIdentity || item.StorageRoot == StorageRoot || item.RuntimeTarget == runtimeTarget).ToArrayAsync(token);
+        var expected = new WorkspaceDefinition(WorkspaceId, name, StorageIdentity, StorageRoot, manifest.AllocatedBytes);
+        if (CheckOnly && candidates.Length == 0)
             throw new WorkspaceOperator.RefusedException("The selected registration is absent.");
         if (candidates.Length > 0 && !(candidates is [var match] && match.Ready && match.Definition == expected
             && match.RuntimeTarget == runtimeTarget && manifest.MatchesProof(match.Provisioning)))
@@ -39,7 +39,7 @@ internal static class WorkspaceRetirement
         if (candidates is [var registered] && WorkspaceRuntime.ValidateRoot(expected).ProvisionOperation != registered.OperationId)
             throw new WorkspaceOperator.RefusedException("The storage marker belongs to a different provisioning operation.");
         await RequireNoCommitmentsAsync(tenant, token);
-        if (!checkOnly && candidates is [var target])
+        if (!CheckOnly && candidates is [var target])
         {
             // The control foreign key removes only this registration's ingress routes in the same commit.
             control.Workspaces.Remove(target);

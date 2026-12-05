@@ -45,7 +45,7 @@ public sealed partial class WorkspaceTenancyPostgresTests
         Assert.Equal(1073741824L, quota.RecoveryTargetBytes);
         var stored = await database.RetentionPolicies.AsNoTracking().SingleAsync(token);
         var policy = System.Text.Json.JsonSerializer.Deserialize<ShutterSpool.Domain.Retention.RetentionSettings>(stored.PolicyJson,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+            System.Text.Json.JsonSerializerOptions.Web)!;
         Assert.True(policy.AutomaticRemovalEnabled);
         Assert.Equal(TimeSpan.FromHours(24), policy.TrashRecoveryWindow);
         var initialTerms = await database.Set<WorkspaceInvitationTermsEntity>().AsNoTracking().SingleAsync(token);

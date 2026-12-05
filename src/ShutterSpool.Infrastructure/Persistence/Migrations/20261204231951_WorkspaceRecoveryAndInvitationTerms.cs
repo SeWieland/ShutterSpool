@@ -8,6 +8,8 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations;
 /// <inheritdoc />
 public partial class WorkspaceRecoveryAndInvitationTerms : Migration
 {
+    private static readonly string[] RecoveryStateColumns = ["Id", "AccessRevision", "ErasureGeneration"];
+
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
@@ -91,7 +93,7 @@ public partial class WorkspaceRecoveryAndInvitationTerms : Migration
 
         migrationBuilder.InsertData(
             table: "workspace_recovery_state",
-            columns: new[] { "Id", "AccessRevision", "ErasureGeneration" },
+            columns: RecoveryStateColumns,
             values: new object[] { 1, 0L, 0L });
 
         migrationBuilder.CreateIndex(
