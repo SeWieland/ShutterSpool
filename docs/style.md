@@ -42,7 +42,7 @@ The [test guide](../tests/README.md) distinguishes policy, persistence, architec
 | Installation, maintenance and recovery | [Operate manual](site/content/operate/index.md) and shared [offline package procedures](../deploy/README.md) |
 | First development check and cross-component guidance | [Develop manual](site/content/develop/index.md) |
 | Component behavior and runnable commands | Short component README and source |
-| Architecture views and text alternatives | [Develop architecture](site/content/develop/architecture.md) and its [LikeC4 model](site/model) |
+| Architecture views | [Development architecture topics](site/content/develop/architecture.md) and the [LikeC4 model](site/model) |
 | Contribution and agent conventions | CONTRIBUTING.md, AGENTS.md and focused style/UI guides |
 | Version and artifact conventions | [Release policy](release-policy.md) |
 | Published release notes | The GitHub Release body for the exact tag |
@@ -50,6 +50,8 @@ The [test guide](../tests/README.md) distinguishes policy, persistence, architec
 Write for humans first, with bounded pages, short paragraphs and descriptive links.
 Use steps for tasks and tables for real comparisons. Put stop conditions immediately before the action they govern.
 Keep a detail when it helps a reader act, understand a boundary or recover safely.
+Let the picture carry its explanation. Give informative pictures a useful accessible name. Add a visible caption or paragraph only when it supplies a decision, exception or next step the picture leaves open. Keep offline procedures self-contained.
+Design manual diagrams for native LikeC4 exploration in the article’s theme. Give Development examples and diagrams room on a laptop or desktop. Read photographer tasks and relevant operating procedures on a phone.
 Follow the [manual authoring and verification guide](site/README.md) for Markdown and LikeC4 changes.
 Link canonical instructions instead of duplicating them and update the fact's owner when behavior changes.
 Distinguish implemented capabilities from unavailable features, synthetic evidence from real hardware, and generated candidates from published releases.

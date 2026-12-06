@@ -46,7 +46,7 @@ Deletion and privacy erasure retain their distinct server previews, authority an
 ## Verify visible changes
 
 Use synthetic or explicitly authorized media, without private location metadata or credentials.
-Inspect the running surface at representative desktop and phone widths, including keyboard paths and relevant loading/failure states.
+Inspect the app at representative desktop and phone widths, including keyboard paths and relevant loading/failure states. For the manual, use the [reading context for each audience](style.md#documentation-ownership).
 Check console failures and retain concise state/viewport evidence.
 Build first, inspect relevant states together, fix concrete findings in one batch and confirm the affected states.
 Screenshots alone do not prove behavior, and component checks alone do not prove usability.
