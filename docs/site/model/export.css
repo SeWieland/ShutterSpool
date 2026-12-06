@@ -1,4 +1,0 @@
-/* Keep the light theme legible when the PNG opens on a dark canvas. */
-[data-testid="export-page"] {
-  background-color: white !important;
-}

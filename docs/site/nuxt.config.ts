@@ -11,6 +11,7 @@ const coverageBuild = Boolean(process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE)
 
 export default defineNuxtConfig({
   extends: ['docus'],
+  vue: { compilerOptions: { isCustomElement: tag => tag === 'likec4-view' } },
   devtools: { enabled: false },
   telemetry: false,
   sourcemap: { client: coverageBuild ? 'hidden' : false },
