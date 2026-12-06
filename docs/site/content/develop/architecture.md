@@ -23,7 +23,7 @@ A browser sends its workspace selection and bearer token over management HTTP. B
 
 ## Acceptance and recovery
 
-A successful upload reply means ShutterSpool can recover the received bytes and their Asset record together. It requires a byte receipt that matches the completed transfer. After an interruption, recovery checks the stored evidence and keeps unconfirmed bytes private or in quarantine.
+A successful upload reply means ShutterSpool can recover the received bytes and their Asset record together. Before replying, ShutterSpool matches the stored byte receipt to a recorded successful protocol event for that transfer. After an interruption, recovery checks the stored evidence and keeps unconfirmed bytes private or in quarantine.
 
 Repeating a completion callback returns the recorded outcome. Sending the file again creates another Asset. A camera can end the stream cleanly before it sends the entire file. In that case even a successful reply can refer to a truncated original. [Camera transfer limits](../../../camera-compatibility.md#sony-α7c-ftp-settings-and-retransfers)
 

@@ -16,4 +16,4 @@ If a destination has not confirmed delivery, ask a workspace Owner or Administra
 
 In **Trash**, find the Capture and choose **Restore photograph** before its recovery deadline. Restore requires the Capture to be in Trash. Once a purge has claimed any of its originals, Restore is unavailable, even if the files are still on disk.
 
-Restoring brings back the Capture and its history. Release and unfinished deliveries stay paused. Ask a workspace Owner or Administrator to resume the work or retry a delivery when you are ready. [Trash and recovery details](../../../retention.md#trash-restore-and-resume)
+Restoring brings back the Capture and its history. Release and unfinished deliveries stay paused. When you are ready, ask a workspace Owner or Administrator to resume the Capture. To retry an individual delivery, a Curator, Administrator or Owner can choose **Retry**. [Trash and recovery details](../../../retention.md#trash-restore-and-resume)
