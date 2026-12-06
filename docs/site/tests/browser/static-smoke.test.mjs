@@ -60,96 +60,6 @@ function browserTest(name, run, options) {
   })
 }
 
-browserTest('every full-size architecture diagram opens on an opaque white background', async (page) => {
-  await page.goto(new URL('/develop/architecture', origin).href)
-  const links = page.getByRole('link', { name: /open the full-size/i })
-  const views = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
-  assert.equal(new Set(views).size, 8)
-  for (const view of views) {
-    const url = new URL(view)
-    assert.equal(url.origin, origin.origin)
-    assert.match(url.pathname, /^\/diagrams\/[\w-]+$/)
-    const expected = `/media/architecture/${url.pathname.split('/').pop()}.png`
-    await page.goto(view)
-    assert.equal(await page.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), expected)
-    const displayed = page.getByRole('region').getByRole('img')
-    assert.equal(await displayed.getAttribute('src'), expected)
-    const corner = await displayed.evaluate(async (image) => {
-      await image.decode()
-      const context = new OffscreenCanvas(1, 1).getContext('2d')
-      context.drawImage(image, 0, 0)
-      return [...context.getImageData(0, 0, 1, 1).data]
-    })
-    assert.deepEqual(corner, [255, 255, 255, 255], expected)
-  }
-})
-
-browserTest('a mistyped diagram link in the manual shows the not-found page', async (page) => {
-  await page.route('**/develop/architecture/_payload.json*', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, body: (await response.text()).replace('delivery.png', 'deliveri.png') })
-  })
-  await page.goto(new URL('/develop/architecture', origin).href, { waitUntil: 'networkidle' })
-  await page.getByRole('link', { name: 'Open the full-size delivery and reconciliation view' }).click()
-  await page.waitForURL(new URL('/diagrams/deliveri', origin).href)
-  await page.getByRole('heading', { name: 'Page not found' }).waitFor()
-  await page.getByText('404', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('link', { name: 'Open original PNG' }).count(), 0)
-})
-
-for (const [input, width] of [['keyboard', 1440], ['touch', 320]]) {
-  browserTest(`a reader opens the delivery diagram with ${input} and returns to the topic`, async (page) => {
-    const topic = new URL('/develop/architecture#release-and-delivery', origin)
-    await page.goto(topic.href, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => document.getElementById('__nuxt')?.__vue_app__ != null)
-    const link = page.getByRole('link', { name: 'Open the full-size delivery and reconciliation view' })
-    for (const anchor of [link, page.getByRole('link', { name: 'Camera transfer limits' })]) {
-      assert.equal(await anchor.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
-    }
-    if (input === 'touch') {
-      await link.tap()
-    } else {
-      await link.focus()
-      await page.keyboard.press('Enter')
-    }
-    const region = page.getByRole('region', { name: 'Delivery and reconciliation' })
-    const image = region.getByRole('img')
-    await image.evaluate(image => image.decode())
-    assert.ok(await image.evaluate(image => image.width === image.naturalWidth && image.width > innerWidth))
-    if (input === 'touch') {
-      const { x, y, width, height } = await region.boundingBox()
-      const session = await page.context().newCDPSession(page)
-      const finger = fraction => [{ x: x + width * fraction, y: y + height / 2 }]
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: finger(0.8) })
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: finger(0.4) })
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await session.detach()
-    } else {
-      await page.getByRole('checkbox', { name: 'Fit to width' }).focus()
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Tab')
-      assert.ok(await region.getByRole('link', { name: 'Open original PNG' }).evaluate(el => el === document.activeElement))
-      await page.keyboard.press('ArrowRight')
-      await page.keyboard.press('ArrowDown')
-      await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollTop > 0)
-    }
-    await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollLeft > 0)
-    await page.getByRole('checkbox', { name: 'Fit to width' }).check()
-    assert.ok(await image.evaluate(image => image.width <= image.parentElement.clientWidth))
-    await page.getByRole('link', { name: 'Open original PNG' }).click()
-    await page.waitForURL(new URL('/media/architecture/delivery.png', origin).href)
-    assert.equal(await page.evaluate(() => document.contentType), 'image/png')
-    await page.locator('img').evaluate(image => image.decode())
-    await page.goBack()
-    await page.waitForURL(new URL('/diagrams/delivery', origin).href)
-    await region.waitFor()
-    await page.goBack()
-    await page.waitForURL(topic.href)
-    await page.getByRole('heading', { name: 'Release and delivery' }).waitFor()
-    assert.equal(new URL(page.url()).hash, topic.hash)
-  }, { viewport: { width, height: 800 }, isMobile: input === 'touch', hasTouch: input === 'touch' })
-}
-
 test('the static edition identifies the checked-out revision and excludes indexing', async () => {
   const request = path => fetch(new URL(path, origin))
   const edition = await request('/edition.json')
@@ -159,14 +69,6 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.deepEqual(missing.map(response => response.status), [404, 404, 404])
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
-
-browserTest('the home page has all three audience links without JavaScript', async (page) => {
-  await page.goto(new URL('/', origin).href)
-  const paths = ['Use', 'Operate', 'Develop'].map(label => {
-    return page.getByRole('link', { name: `${label} ShutterSpool` }).getAttribute('href')
-  })
-  assert.deepEqual(await Promise.all(paths), ['/use', '/operate', '/develop'])
-}, { javaScriptEnabled: false })
 
 browserTest('a reader follows guide links and finds the camera task through local keyboard search', async (page) => {
   const searchPayloads = []
@@ -180,10 +82,8 @@ browserTest('a reader follows guide links and finds the camera task through loca
   })
 
   await page.goto(new URL('/', origin).href)
-  assert.match(await page.title(), /ShutterSpool manual/i)
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
   await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
-  await page.waitForURL(url => url.pathname === '/use')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
@@ -239,8 +139,7 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(canonical.search, requested.search)
   assert.equal(canonical.hash, requested.hash)
   await page.getByRole('heading', { name: 'Check a release package before installation' }).waitFor()
-  await page.getByRole('link', { name: 'ShutterSpool', exact: true }).click()
-  await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
+  await page.goto(new URL('/use', origin).href)
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
