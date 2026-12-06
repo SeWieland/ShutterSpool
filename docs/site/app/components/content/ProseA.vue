@@ -6,7 +6,7 @@ const destination = computed(() => {
   if (path?.startsWith('/__source__/')) {
     return path.replace('/__source__', `https://github.com/SeWieland/ShutterSpool/blob/${edition.sourceCommit}`)
   }
-  return path?.replace(/^\/media\/architecture\/([\w-]+)\.png$/, '/diagrams/$1')
+  return path
 })
 </script>
 

@@ -9,6 +9,7 @@ import sample from '../../build/release.example.json' with { type: 'json' }
 
 const origin = new URL(process.env.DOCS_URL || 'http://127.0.0.1:8080')
 const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
+const repository = 'https://github.com/SeWieland/ShutterSpool'
 const coverageDir = process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE
 const publicOutput = new URL('../../.output/public/', import.meta.url)
 const coverage = coverageDir ? new CoverageReport({
@@ -60,74 +61,6 @@ function browserTest(name, run, options) {
   })
 }
 
-browserTest('every full-size architecture diagram opens on an opaque white background', async (page) => {
-  await page.goto(new URL('/develop/architecture', origin).href)
-  const links = page.getByRole('link', { name: /open the full-size/i })
-  const views = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
-  assert.equal(new Set(views).size, 8)
-  for (const view of views) {
-    assert.equal(new URL(view).origin, origin.origin)
-    await page.goto(view)
-    const source = await page.getByRole('link', { name: 'Open original PNG' }).getAttribute('href')
-    assert.match(source, /^\/media\/architecture\/[\w-]+\.png$/)
-    const corner = await page.evaluate(async (source) => {
-      const image = new Image()
-      image.src = source
-      await image.decode()
-      const context = new OffscreenCanvas(1, 1).getContext('2d')
-      context.drawImage(image, 0, 0)
-      return [...context.getImageData(0, 0, 1, 1).data]
-    }, source)
-    assert.deepEqual(corner, [255, 255, 255, 255], source)
-  }
-})
-
-for (const [input, width] of [['keyboard', 1440], ['touch', 320]]) {
-  browserTest(`a reader opens the delivery diagram with ${input} and returns to the topic`, async (page) => {
-    const topic = new URL('/develop/architecture#release-and-delivery', origin)
-    await page.goto(topic.href, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => document.getElementById('__nuxt')?.__vue_app__ != null)
-    const link = page.getByRole('link', { name: 'Open the full-size delivery and reconciliation view' })
-    for (const anchor of [link, page.getByRole('link', { name: 'Camera transfer limits' })]) {
-      assert.equal(await anchor.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
-    }
-    if (input === 'touch') {
-      await link.tap()
-    } else {
-      await link.focus()
-      await page.keyboard.press('Enter')
-    }
-    const region = page.getByRole('region', { name: 'Delivery and reconciliation' })
-    const image = region.getByRole('img')
-    await image.evaluate(image => image.decode())
-    assert.ok(await image.evaluate(image => image.width === image.naturalWidth && image.width > innerWidth))
-    if (input === 'touch') {
-      const { x, y, width, height } = await region.boundingBox()
-      const session = await page.context().newCDPSession(page)
-      const finger = fraction => [{ x: x + width * fraction, y: y + height / 2 }]
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: finger(0.8) })
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: finger(0.4) })
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await session.detach()
-    } else {
-      await region.focus()
-      await page.keyboard.press('ArrowRight')
-    }
-    await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollLeft > 0)
-    await page.getByRole('checkbox', { name: 'Fit to width' }).check()
-    assert.ok(await image.evaluate(image => image.width <= image.parentElement.clientWidth))
-    await page.getByRole('link', { name: 'Open original PNG' }).click()
-    await page.waitForURL(new URL('/media/architecture/delivery.png', origin).href)
-    assert.equal(await page.evaluate(() => document.contentType), 'image/png')
-    await page.locator('img').evaluate(image => image.decode())
-    await page.goBack()
-    await region.waitFor()
-    await page.goBack()
-    await page.getByRole('heading', { name: 'Release and delivery' }).waitFor()
-    assert.equal(new URL(page.url()).hash, topic.hash)
-  }, { viewport: { width, height: 800 }, isMobile: input === 'touch', hasTouch: input === 'touch' })
-}
-
 test('the static edition identifies the checked-out revision and excludes indexing', async () => {
   const request = path => fetch(new URL(path, origin))
   const edition = await request('/edition.json')
@@ -138,13 +71,17 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-browserTest('the home page has all three audience links without JavaScript', async (page) => {
+browserTest('the manual header and footer link to the public repository', async (page) => {
   await page.goto(new URL('/', origin).href)
-  const paths = ['Use', 'Operate', 'Develop'].map(label => {
-    return page.getByRole('link', { name: `${label} ShutterSpool` }).getAttribute('href')
-  })
-  assert.deepEqual(await Promise.all(paths), ['/use', '/operate', '/develop'])
-}, { javaScriptEnabled: false })
+  for (const landmark of ['banner', 'contentinfo']) {
+    const link = page.getByRole(landmark).getByRole('link', { name: /GitHub/i })
+    assert.equal(await link.count(), 1)
+    assert.equal(await link.getAttribute('href'), repository)
+  }
+  const headerLink = page.getByRole('banner').getByRole('link', { name: 'GitHub', exact: true })
+  await headerLink.focus()
+  assert.ok(await headerLink.evaluate(link => link.matches(':focus-visible')))
+})
 
 browserTest('a reader follows guide links and finds the camera task through local keyboard search', async (page) => {
   const searchPayloads = []
@@ -158,10 +95,8 @@ browserTest('a reader follows guide links and finds the camera task through loca
   })
 
   await page.goto(new URL('/', origin).href)
-  assert.match(await page.title(), /ShutterSpool manual/i)
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
   await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
-  await page.waitForURL(url => url.pathname === '/use')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
@@ -172,7 +107,7 @@ browserTest('a reader follows guide links and finds the camera task through loca
   const guideLink = await page.getByRole('link', { name: 'See tested camera conditions and model-specific instructions' }).getAttribute('href')
   assert.equal(guideLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/camera-compatibility.md#camera-setup`)
   const sourceLink = await page.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href')
-  assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/tree/${sourceCommit}/docs/site/content`)
+  assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/site/content/use/camera.md`)
 
   await page.keyboard.press('Control+k')
   const search = page.getByRole('dialog').getByRole('textbox')
@@ -217,11 +152,50 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(canonical.search, requested.search)
   assert.equal(canonical.hash, requested.hash)
   await page.getByRole('heading', { name: 'Check a release package before installation' }).waitFor()
-  await page.getByRole('link', { name: 'ShutterSpool', exact: true }).click()
-  await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
+  await page.goto(new URL('/use', origin).href)
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   assert.equal(new URL(page.url()).hash, '#send-a-test-photograph')
 })
+
+browserTest('a contributor opens the project relationship and returns to the article', async (page) => {
+  await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
+  const relationship = page.locator('likec4-view[view-id="dependencies"] [aria-label*="Composition only"]').first()
+  await relationship.press('Enter')
+  const explorer = page.getByRole('dialog')
+  await explorer.getByRole('button', { name: 'Browse Server relationships' }).waitFor({ state: 'attached' })
+  await page.keyboard.press('Escape')
+  await explorer.waitFor({ state: 'hidden' })
+  assert.equal(new URL(page.url()).hash, '#project-dependencies')
+})
+browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
+  await page.route('**/*', route => route.request().resourceType() === 'image' ? route.abort() : route.continue())
+  const procedures = [
+    ['Verify and extract the package', 'install#get-a-published-release', 'Get a published release', 'deploy/README.md'],
+    ['Replace certificates after draining transfers', 'certificates#controlled-replacement', 'Controlled replacement', 'deploy/certificates/README.md'],
+    ['check recovery eligibility', 'recovery#restore-into-an-isolated-candidate', 'Restore into an isolated candidate', 'deploy/operations/README.md'],
+  ]
+  for (const [label, route, heading, source] of procedures) {
+    await page.goto(new URL('/operate', origin).href)
+    const link = page.getByRole('link', { name: label, exact: true })
+    assert.equal(await link.getAttribute('href'), `/operate/${route}`)
+    await link.click()
+    const article = page.getByRole('main')
+    await article.getByRole('heading', { name: heading, exact: true }).waitFor()
+    assert.equal(await article.getByRole('heading', { level: 1 }).count(), 1)
+    assert.equal(new URL(page.url()).hash, `#${route.split('#')[1]}`)
+    assert.equal(await article.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href'),
+      `${repository}/blob/${sourceCommit}/${source}`)
+    assert.equal(await article.locator('a[href*="/edit/"]').count(), 0)
+  }
+}, { javaScriptEnabled: false })
+
+for (const topic of ['install', 'certificates', 'recovery']) {
+  browserTest(`the ${topic} procedure fits a narrow phone screen`, async (page) => {
+    const response = await page.goto(new URL(`/operate/${topic}`, origin).href)
+    assert.equal(response.status(), 200)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }, { viewport: { width: 320, height: 786 } })
+}

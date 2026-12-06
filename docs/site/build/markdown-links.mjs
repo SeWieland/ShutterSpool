@@ -1,7 +1,54 @@
-import { posix } from 'node:path'
+import { posix, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { operatorPages } from '../shared/operator-pages.mjs'
 
 const contentRoot = '/docs/site/content/'
 const publicRoot = '/docs/site/public/'
+const repositoryDir = fileURLToPath(new URL('../../../', import.meta.url))
+const sourceUrl = '/__source__'
+
+function repositoryPath(path) {
+  return '/' + relative(repositoryDir, path).replaceAll('\\', '/')
+}
+
+export default function manualMarkdown() {
+  return (tree, file) => {
+    if (!file.path) {
+      return
+    }
+    const source = repositoryPath(file.path)
+    if (!source.startsWith(contentRoot) && !Object.hasOwn(operatorPages, source)) {
+      return
+    }
+    const sourcePath = posix.relative(contentRoot, source)
+    rewriteMarkdownLinks(sourcePath, sourceUrl)(tree)
+    if (source !== `${contentRoot}index.md`) {
+      tree.children.push({
+        type: 'paragraph',
+        children: [{
+          type: 'link',
+          url: sourceUrl + source,
+          children: [{ type: 'text', value: 'Read the Markdown source' }],
+        }],
+      })
+    }
+  }
+}
+
+export function prepareOperatorPage({ file, content }) {
+  const source = repositoryPath(file.path)
+  if (!Object.hasOwn(operatorPages, source)) {
+    return
+  }
+  content.path = operatorPages[source]
+  const leadingHeading = content.body?.value?.[0]
+  if (Array.isArray(leadingHeading) && leadingHeading[0] === 'h1') {
+    // Docus uses the inferred title. Preserve the Markdown anchor and formatted introduction.
+    content.body.value[0] = ['div', leadingHeading[1]]
+    content.description = undefined
+  }
+}
 
 export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
   function visit(node) {
@@ -10,7 +57,9 @@ export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
       const path = delimiter < 0 ? node.url : node.url.slice(0, delimiter)
       const suffix = delimiter < 0 ? '' : node.url.slice(delimiter)
       const destination = posix.resolve(contentRoot, posix.dirname(sourcePath), path)
-      if (destination.startsWith(publicRoot)) {
+      if (node.type !== 'image' && Object.hasOwn(operatorPages, destination)) {
+        node.url = operatorPages[destination] + suffix
+      } else if (destination.startsWith(publicRoot)) {
         node.url = destination.slice(publicRoot.length - 1) + suffix
       } else if (node.type !== 'image' && destination.startsWith(contentRoot) && destination.endsWith('.md')) {
         const route = destination.slice(contentRoot.length - 1).replace(/(?:\/index)?\.md$/, '')
@@ -20,6 +69,13 @@ export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
       }
     }
     node.children?.forEach(visit)
+    if (node.type === 'paragraph' && node.children.length === 1) {
+      const [link] = node.children
+      if (link.type === 'link' && link.url.split('#')[0] === sourceUrl + '/docs/site/model/architecture.c4' && /^likec4:[\w-]+$/.test(link.title)) {
+        node.data = { hName: 'architecture-view', hProperties: { view: link.title.slice(7) } }
+        delete link.title
+      }
+    }
   }
 
   return visit
