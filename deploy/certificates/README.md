@@ -1,9 +1,10 @@
 # Supply and replace certificates
 
-The operator supplies certificates, either by hand or through an external certificate service.
-The package contains no ACME client, DNS credentials, renewal daemon or expiry watchdog.
+Supply certificates from your issuing service. Keep issuance credentials outside this installation and monitor certificate expiry.
 
 ## Required files
+
+For the default packaged profile, prepare three identities before starting any services. Use trusted HTTPS for browser sign-in, explicit FTPS for the client and a dedicated private CA for HTTPS callbacks.
 
 | File | Purpose |
 | --- | --- |
