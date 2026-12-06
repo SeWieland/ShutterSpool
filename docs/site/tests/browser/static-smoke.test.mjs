@@ -63,10 +63,13 @@ function browserTest(name, run, options) {
 browserTest('every full-size architecture diagram opens on an opaque white background', async (page) => {
   await page.goto(new URL('/develop/architecture', origin).href)
   const links = page.getByRole('link', { name: /open the full-size/i })
-  const sources = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
-  assert.equal(new Set(sources).size, 8)
-  for (const source of sources) {
-    assert.equal(new URL(source).origin, origin.origin)
+  const views = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
+  assert.equal(new Set(views).size, 8)
+  for (const view of views) {
+    assert.equal(new URL(view).origin, origin.origin)
+    await page.goto(view)
+    const source = await page.getByRole('link', { name: 'Open original PNG' }).getAttribute('href')
+    assert.match(source, /^\/media\/architecture\/[\w-]+\.png$/)
     const corner = await page.evaluate(async (source) => {
       const image = new Image()
       image.src = source
@@ -78,6 +81,52 @@ browserTest('every full-size architecture diagram opens on an opaque white backg
     assert.deepEqual(corner, [255, 255, 255, 255], source)
   }
 })
+
+for (const [input, width] of [['keyboard', 1440], ['touch', 320]]) {
+  browserTest(`a reader opens the delivery diagram with ${input} and returns to the topic`, async (page) => {
+    const topic = new URL('/develop/architecture#release-and-delivery', origin)
+    await page.goto(topic.href, { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => document.getElementById('__nuxt')?.__vue_app__ != null)
+    const link = page.getByRole('link', { name: 'Open the full-size delivery and reconciliation view' })
+    for (const anchor of [link, page.getByRole('link', { name: 'Camera transfer limits' })]) {
+      assert.equal(await anchor.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
+    }
+    if (input === 'touch') {
+      await link.tap()
+    } else {
+      await link.focus()
+      await page.keyboard.press('Enter')
+    }
+    const region = page.getByRole('region', { name: 'Delivery and reconciliation' })
+    const image = region.getByRole('img')
+    await image.evaluate(image => image.decode())
+    assert.ok(await image.evaluate(image => image.width === image.naturalWidth && image.width > innerWidth))
+    if (input === 'touch') {
+      const { x, y, width, height } = await region.boundingBox()
+      const session = await page.context().newCDPSession(page)
+      const finger = fraction => [{ x: x + width * fraction, y: y + height / 2 }]
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: finger(0.8) })
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: finger(0.4) })
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await session.detach()
+    } else {
+      await region.focus()
+      await page.keyboard.press('ArrowRight')
+    }
+    await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollLeft > 0)
+    await page.getByRole('checkbox', { name: 'Fit to width' }).check()
+    assert.ok(await image.evaluate(image => image.width <= image.parentElement.clientWidth))
+    await page.getByRole('link', { name: 'Open original PNG' }).click()
+    await page.waitForURL(new URL('/media/architecture/delivery.png', origin).href)
+    assert.equal(await page.evaluate(() => document.contentType), 'image/png')
+    await page.locator('img').evaluate(image => image.decode())
+    await page.goBack()
+    await region.waitFor()
+    await page.goBack()
+    await page.getByRole('heading', { name: 'Release and delivery' }).waitFor()
+    assert.equal(new URL(page.url()).hash, topic.hash)
+  }, { viewport: { width, height: 800 }, isMobile: input === 'touch', hasTouch: input === 'touch' })
+}
 
 test('the static edition identifies the checked-out revision and excludes indexing', async () => {
   const request = path => fetch(new URL(path, origin))
