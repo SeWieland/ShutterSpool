@@ -66,65 +66,38 @@ Operators need Docker Engine/Compose with Linux storage, OpenSSL, PostgreSQL/arc
 
 ## Choose components
 
-The common `compose.yaml` contains Server, Imaginary and enabled camera edges.
-Select additive files with `COMPOSE_FILE` in `.env`; Linux uses `:` as the separator.
-The supplied default selects PostgreSQL, Valkey, Keycloak and Traefik:
+`compose.yaml` runs Server, Imaginary and the enabled camera edges. The default `COMPOSE_FILE` in `.env` adds workspaces, PostgreSQL, Valkey, Keycloak and Traefik. To replace a dependency, edit that list (Linux uses `:` between files).
 
-```text
-COMPOSE_FILE=compose.yaml:components/workspaces.yaml:components/postgres.yaml:components/valkey.yaml:components/keycloak.yaml:proxies/traefik.yaml
-```
-
-| Choice | Files/configuration |
+| To use | Change |
 | --- | --- |
-| External PostgreSQL | Omit `components/postgres.yaml`; provide control/workspace database secrets and bundled Keycloak's separate database settings if it remains enabled. |
-| External Valkey | Omit `components/valkey.yaml`; set `ConnectionStrings:valkey` in `config/appsettings.Production.json`. |
-| External OIDC | Omit `components/keycloak.yaml`; configure the existing issuer/client and explicit application grant. |
+| External PostgreSQL | Omit `components/postgres.yaml` and supply the control and workspace database connections. If you keep bundled Keycloak, set `KC_DB_URL_HOST`, `KC_DB_URL_DATABASE` and `KC_DB_USERNAME` in `config/identity.env` and supply its database password secret. |
+| External Valkey | Omit `components/valkey.yaml` and set `ConnectionStrings:valkey` in `config/appsettings.Production.json`. |
+| External OIDC | Omit `components/keycloak.yaml`, remove its proxy routes and configure the issuer as described below. |
 | nginx | Replace `proxies/traefik.yaml` with `proxies/nginx.yaml`. |
-| Existing Docker proxy | Select `proxies/existing.yaml`; set `PROXY_NETWORK` to its dedicated external network. No bundled proxy or public Server port is added. |
+| Existing Docker proxy | Use `proxies/existing.yaml` and set `PROXY_NETWORK` to its dedicated network. Server has no published HTTP port. |
 
-Choose exactly one proxy option and either bundled or external Valkey. Dependency choices are independent.
-For example, external PostgreSQL/OIDC with bundled Valkey uses core + workspaces + Valkey + existing proxy.
-Append operator overrides to `COMPOSE_FILE`; use the same complete selection for every lifecycle/maintenance command.
-Do not start overlapping Server instances with different file selections against the same database/spool.
+Choose one proxy. Append any local overrides to the same `COMPOSE_FILE` for startup and maintenance. Never run two Servers against the same databases and spool.
 
 ## Identity and proxy integration
 
-The browser and API share the application HTTPS origin.
-Bundled Keycloak uses a fixed public `KC_HOSTNAME` and a separate `KC_HOSTNAME_ADMIN`; the package does not publish an admin route.
-Administrative endpoints and the master realm must stay private even on the public hostname: a separate admin URL alone is not access control.
-If administration access is needed, provide an explicitly restricted route separately.
+The browser and API share one HTTPS origin. Bundled Keycloak has separate public and administration hostname settings (`KC_HOSTNAME` and `KC_HOSTNAME_ADMIN`). Keep administration and the master realm private on **both** hosts. A hostname setting alone does not restrict access.
 
-Identity reconciliation creates the initial username/password account without an email address. Fresh bundled realms make email and name fields optional, so the initial Owner can sign in without SMTP or email verification. This does not assert that a mailbox is verified.
-The separate workspace provisioning command creates its local grant from the operator-verified issuer/subject; there is no first-login enrollment.
-Repeated identity reconciliation preserves existing passwords and subjects; it does not manage workspace grants. The package owns its application client redirect and audience settings.
-For [email invitations](operations/README.md#configure-the-enrollment-service), configure the dedicated backend service client and matching secret, then native SMTP. Initial Owner setup remains independent of SMTP. Automated enrollment is Keycloak-specific; choosing external OIDC does not add automatic provisioning for that provider.
-The optional-contact profile is installed only when creating the realm; existing realm profile rules and account security settings are preserved. If setup stops between realm creation and profile installation, inspect the current native user profile, then deliberately import `package/realms/shutterspool-user-profile.json` through private Keycloak administration before retrying. An existing account that requires email verification needs operator resolution; restart does not clear its required actions or mark its email verified.
-If initial account creation is interrupted before its password is set, reconciliation keeps Server closed on retry.
-A trusted Keycloak operator must verify the configured subject and complete that account's password through private administration, then rerun `docker compose run --rm --no-deps keycloak-reconciler` before starting the graph.
-Reconciliation never restores a password an operator removed; an existing passwordless bootstrap account needs explicit operator resolution.
-External OIDC requires no IdP administrator credential in ShutterSpool.
-Remove bundled identity routes from the proxy examples when using an external issuer; do not route to a nonexistent `keycloak` service.
+A new bundled realm lets the first Owner sign in without email or SMTP. [Provision the workspace grant](operations/README.md#workspace-provisioning) for the verified issuer and subject. Reconciliation preserves existing subjects, passwords and realm profile rules. The package owns its client redirects and audiences. For invitations, [configure the enrollment client and native email](operations/README.md#prepare-invited-accounts-and-recipients).
 
-The supported OIDC contract requires discovery/JWKS, public-client authorization code + PKCE S256, JWT access tokens for the configured audience, browser CORS, exact callback/logout URLs and stable issuer/subject identity.
-Use `/auth/callback` and `/auth/signout` on the application origin.
-Workspace access requires an active local grant keyed by the verified issuer and subject; provider roles do not grant it.
-Set each workspace definition's `OwnerIssuer` and `OwnerSubject` before provisioning.
-Changing an issuer or subject requires deliberate verified rebinding; matching email addresses do not transfer access.
-Do not infer another provider's compatibility from the Keycloak configuration; verify its claims, PKCE, refresh and sign-out behavior explicitly.
-Sign-out clears the local browser session and attempts the provider's end-session flow. A provider session may survive when that flow is unavailable or fails; logout does not revoke already issued access tokens by itself.
-When bundled Keycloak uses external PostgreSQL, configure `KC_DB_URL_HOST`, `KC_DB_URL_DATABASE` and `KC_DB_USERNAME` in `config/identity.env`, and supply its database password secret.
+If setup stopped partway, check which step succeeded before retrying:
+
+- **Realm exists but contact fields are required.** Inspect the native profile. Through private Keycloak administration, import `package/realms/shutterspool-user-profile.json` if the intended profile is missing. Resolve any pending email verification through the provider.
+- **Bootstrap account has no password.** Keep Server stopped. A trusted Keycloak operator must verify the configured subject, set its password privately, then rerun `docker compose run --rm --no-deps keycloak-reconciler`. Restarting cannot replace a removed password.
+
+For external OIDC, configure discovery/JWKS, a public client with authorization code + PKCE S256, the API audience, CORS and exact `/auth/callback` and `/auth/signout` URLs on the app origin. ShutterSpool needs no provider administration credential. Verify claims, refresh and sign-out with the chosen provider. Local grants follow the verified issuer and subject. Matching emails or provider roles cannot transfer them. Rebind deliberately if an identity changes.
+
+Sign-out clears the local session. An unavailable end-session endpoint can leave the provider session active, and already-issued access tokens last until expiry.
 
 ### Bundled Keycloak session policy
 
-The reconciler removes the `offline_access` scope from the bundled web, server and enrollment clients.
-Keycloak rejects refresh attempts that use an existing offline grant for these clients after the scope is removed.
-Ordinary browser single sign-on keeps its existing idle and maximum limits.
+Web, Server and enrollment clients lose `offline_access` during reconciliation. Existing offline grants for those clients can no longer refresh. Ordinary browser sessions keep their configured limits.
 
-When `SHUTTERSPOOL_APP_ORIGIN` is configured, the reconciler grants optional `offline_access` to the bundled mobile client.
-It sets both the shared realm and mobile client offline session limits to 90 days of inactivity and 365 days total.
-Mobile access tokens last five minutes. The app can obtain a new token while the offline session is valid.
-
-The reconciler preserves offline scope assignments on operator-managed clients in the same realm. The realm limits also apply to their offline sessions.
+With `SHUTTERSPOOL_APP_ORIGIN` set, the bundled mobile client can request offline access. Its five-minute access tokens can refresh for up to 90 days of inactivity or 365 days in total. The realm limits also apply to operator-managed offline clients. Their scope assignments are preserved.
 
 ### Android sign-in with bundled Keycloak
 
@@ -165,13 +138,9 @@ The HTTP opt-in is only for an explicitly isolated backend network; prefer HTTPS
 Token validation still requires the public issuer. Browser authentication continues to use public HTTPS.
 For private CAs, provide a complete trusted bundle to each relevant runtime; never disable TLS validation.
 
-Both proxy examples require correct forwarding headers, WebSocket support, private callbacks and externally supplied TLS.
-Traefik uses its file provider without Docker socket access. Existing proxies use Server port 8080; callback port 8081 stays private.
-When the proxy terminates TLS and forwards to Server over HTTP, send `X-Forwarded-Proto: https` for HTTPS requests and WebSocket upgrades so the live hub can validate the browser origin. The bundled Traefik and nginx examples set this header on the app's HTTPS route.
-When using bundled Keycloak with an existing proxy, also attach that proxy to the project's `<COMPOSE_PROJECT_NAME>-identity-proxy` network to reach Keycloak port 8080.
-Keycloak is deliberately absent from Server's trusted proxy network.
-Existing proxies attached to the identity network must overwrite forwarded host, port, protocol and client-address headers; do not attach unrelated clients to either proxy network.
-These restrictions follow [Keycloak's proxy trust guidance](https://www.keycloak.org/server/reverseproxy#_trusted_proxies).
+Use trusted TLS, WebSocket support and correct forwarding headers on the public proxy. Route the app to Server port 8080. Send `X-Forwarded-Proto: https` for HTTPS and WebSocket upgrades so the live hub can verify the browser origin. Leave the callback on private port 8081. The bundled Traefik and nginx examples do this; Traefik uses its file provider without Docker socket access.
+
+An existing proxy serving bundled Keycloak also needs the dedicated `<COMPOSE_PROJECT_NAME>-identity-proxy` network to reach Keycloak port 8080. Keep Keycloak off Server’s trusted proxy network. On both networks, exclude unrelated clients and have the proxy overwrite forwarded host, port, protocol and client-address headers. [Keycloak proxy trust guidance](https://www.keycloak.org/server/reverseproxy#_trusted_proxies)
 
 ## Camera profiles
 
@@ -187,22 +156,13 @@ Drain before profile withdrawal using the [maintenance procedure](operations/REA
 
 ## Backup, restore and upgrades
 
-Follow the [standard maintenance-window procedure](operations/README.md).
-Stop application/edge/identity writers, leave PostgreSQL available for logical dumps, capture the control and all workspace databases/roots, and preserve matching keys/configuration/identity.
-External-service owners retain their corresponding backup, availability and upgrade responsibilities.
-Supported versions/settings are the release's stated matrix, not all PostgreSQL/Redis-compatible/OIDC vendors.
-
-Ordinary restore uses fresh isolated storage with no intervening privacy erasure.
-Recovery predating erasure or with uncertain erasure history is unsupported; existing guards remain enforced.
-Upgrade only from the named compatible baseline. Rollback restores complete matching state, not a database schema downgrade.
+[Stop writers and take a complete backup](operations/README.md#stop-writers-before-capture). If you run external services, include their owners in the backup and upgrade. Check the release’s supported versions and settings.
 
 ### Fresh setup and key custody
 
-Use fresh workspace and control state if the package manifest declares `fresh-install-only`.
-For an existing installation, use only a predecessor named by the manifest. Older installation layouts have no automatic conversion.
-Provisioning enrolls a protected key check before activation. Normal startup validates the retained key before recovery.
-Keep each previous installation's databases, media, keys and configuration intact; never erase them to bypass an incompatible-schema error.
-The [maintenance guide](operations/README.md) explains complete recovery and compatible upgrades.
+Use new databases and storage when the manifest says `fresh-install-only`. Keep the older installation and its keys intact. If startup reports an incompatible schema or key, stop. Follow the [older installation procedure](operations/README.md#moving-from-an-older-pre-alpha-installation) or, for a named compatible predecessor, [upgrade and rollback](operations/README.md#upgrade-and-rollback).
+
+Before restoring anything, [check recovery eligibility](operations/README.md#supported-recovery-boundary). An earlier backup cannot be used after privacy erasure or when the erasure history is uncertain.
 
 ## Integrate Server into an existing Swarm stack
 
