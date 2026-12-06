@@ -84,6 +84,19 @@ browserTest('every full-size architecture diagram opens on an opaque white backg
   }
 })
 
+browserTest('a mistyped diagram link in the manual shows the not-found page', async (page) => {
+  await page.route('**/develop/architecture/_payload.json*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('delivery.png', 'deliveri.png') })
+  })
+  await page.goto(new URL('/develop/architecture', origin).href, { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'Open the full-size delivery and reconciliation view' }).click()
+  await page.waitForURL(new URL('/diagrams/deliveri', origin).href)
+  await page.getByRole('heading', { name: 'Page not found' }).waitFor()
+  await page.getByText('404', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Open original PNG' }).count(), 0)
+})
+
 for (const [input, width] of [['keyboard', 1440], ['touch', 320]]) {
   browserTest(`a reader opens the delivery diagram with ${input} and returns to the topic`, async (page) => {
     const topic = new URL('/develop/architecture#release-and-delivery', origin)
@@ -112,8 +125,13 @@ for (const [input, width] of [['keyboard', 1440], ['touch', 320]]) {
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await session.detach()
     } else {
-      await region.focus()
+      await page.getByRole('checkbox', { name: 'Fit to width' }).focus()
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      assert.ok(await region.getByRole('link', { name: 'Open original PNG' }).evaluate(el => el === document.activeElement))
       await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowDown')
+      await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollTop > 0)
     }
     await page.waitForFunction(() => document.querySelector('.diagram-scroll').scrollLeft > 0)
     await page.getByRole('checkbox', { name: 'Fit to width' }).check()

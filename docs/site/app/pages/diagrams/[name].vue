@@ -11,7 +11,7 @@ const diagrams = {
 } as const
 const name = useRoute().params.name as keyof typeof diagrams
 if (!Object.hasOwn(diagrams, name)) {
-  throw createError({ statusCode: 404, statusMessage: 'Diagram not found' })
+  throw createError({ statusCode: 404, statusMessage: 'Diagram not found', fatal: true })
 }
 const [title, section] = diagrams[name]
 const source = `/media/architecture/${name}.png`
@@ -20,15 +20,15 @@ useSeoMeta({ title })
 
 <template>
   <article class="mx-auto w-full max-w-screen-2xl p-4">
-    <h1 class="text-2xl font-bold">{{ title }}</h1>
+    <h1 id="diagram-title" class="text-2xl font-bold">{{ title }}</h1>
     <div class="my-3 flex flex-wrap items-center gap-x-6 gap-y-3">
       <label class="inline-flex items-center gap-2"><input type="checkbox"> Fit to width</label>
-      <a :href="source" class="text-primary underline underline-offset-2">Open original PNG</a>
       <NuxtLink :to="`/develop/architecture#${section}`" class="text-primary underline underline-offset-2">Read the explanation</NuxtLink>
     </div>
-    <div tabindex="0" role="region" :aria-label="title" class="diagram-scroll max-h-[70dvh] overflow-auto">
+    <section aria-labelledby="diagram-title" class="diagram-scroll max-h-[70dvh] overflow-auto">
+      <a :href="source" class="m-1.5 inline-block text-primary underline underline-offset-2">Open original PNG</a>
       <img :src="source" :alt="title" class="block max-w-none">
-    </div>
+    </section>
   </article>
 </template>
 
@@ -37,7 +37,7 @@ article:has(input:checked) img {
   max-width: 100%;
 }
 
-.diagram-scroll:focus-visible {
+.diagram-scroll:has(:focus-visible) {
   outline: 2px solid var(--ui-primary);
   outline-offset: 3px;
 }
