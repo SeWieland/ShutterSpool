@@ -81,14 +81,3 @@ button:focus-visible {
 main :not(pre) > code {
   overflow-wrap: anywhere;
 }
-
-@media (max-width: 24rem) {
-  /* Let Docus's source and issue links wrap in the page footer. */
-  main .whitespace-nowrap:has(a[href$="/issues/new/choose"]) {
-    white-space: normal;
-  }
-
-  main .flex:has(> a[href$="/issues/new/choose"]) {
-    flex-wrap: wrap;
-  }
-}

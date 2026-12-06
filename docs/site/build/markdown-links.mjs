@@ -1,9 +1,36 @@
-import { posix } from 'node:path'
+import { posix, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { operatorPages } from '../shared/operator-pages.mjs'
 
 const contentRoot = '/docs/site/content/'
 const publicRoot = '/docs/site/public/'
+const repositoryDir = fileURLToPath(new URL('../../../', import.meta.url))
+const sourceUrl = '/__source__'
+
+export default function manualMarkdown() {
+  return (tree, file) => {
+    if (!file.path) {
+      return
+    }
+    const repositoryPath = '/' + relative(repositoryDir, file.path).replaceAll('\\', '/')
+    if (!repositoryPath.startsWith(contentRoot) && !Object.hasOwn(operatorPages, repositoryPath)) {
+      return
+    }
+    const sourcePath = posix.relative(contentRoot, repositoryPath)
+    rewriteMarkdownLinks(sourcePath, sourceUrl)(tree)
+    if (repositoryPath !== `${contentRoot}index.md`) {
+      tree.children.push({
+        type: 'paragraph',
+        children: [{
+          type: 'link',
+          url: sourceUrl + repositoryPath,
+          children: [{ type: 'text', value: 'Read the Markdown source' }],
+        }],
+      })
+    }
+  }
+}
 
 export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
   function visit(node) {
