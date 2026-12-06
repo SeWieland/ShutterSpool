@@ -38,9 +38,9 @@ The Web build copies the browser app into Server's `wwwroot`.
 
 ## Start the development environment
 
-For a fresh local workspace, choose disposable usernames and strong random passwords. Generate a UUID for the ShutterSpool administrator subject and a separate base64-encoded random 32-byte encryption key. Substitute your own values before running these commands from `src/ShutterSpool.AppHost`.
+If you already run ShutterSpool on this machine, keep its database, workspace files, User Secrets and encryption key together. To start fresh alongside it, use a separate Docker environment, user profile and checkout. Docker volume names are fixed, checkouts under one profile share secrets, and each checkout stores workspace files in `.data/workspaces-dev` by default.
 
-Keep the PostgreSQL volume, workspace storage, AppHost User Secrets and deployment keys together. If this machine already has ShutterSpool development data, reuse its existing settings or use a separate Docker environment and user profile for a fresh run. The defaults use fixed Docker volume names and the AppHost's User Secrets are shared by checkouts under the same user profile.
+For the new workspace, choose local usernames and strong random passwords. Generate a UUID for the ShutterSpool administrator and a random 32-byte encryption key encoded in base64. From `src/ShutterSpool.AppHost`, substitute these values in the commands below. If you're restarting an existing workspace with its saved settings, skip the secret commands and go straight to `aspire start`.
 
 ```sh
 dotnet user-secrets set Parameters:postgres-password '<local database password>'
