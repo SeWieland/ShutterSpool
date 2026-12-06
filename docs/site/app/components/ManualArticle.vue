@@ -30,7 +30,6 @@ useSeoMeta({
     </details>
     <UPageBody>
       <ContentRenderer :value="page" class="manual-prose" />
-      <DocsPageHeaderLinks />
     </UPageBody>
   </article>
 </template>

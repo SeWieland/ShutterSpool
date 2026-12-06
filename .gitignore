@@ -4,6 +4,7 @@
 **/.nuxt/
 /src/ShutterSpool.Web/.nuxtrc
 **/.output/
+/docs/site/public/architecture.js
 **/dist/
 src/ShutterSpool.Server/wwwroot/
 .data/

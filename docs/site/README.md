@@ -14,6 +14,7 @@ Then run these commands from this folder.
 
 ```sh
 npm ci --engine-strict --ignore-scripts
+npm ci --prefix model --engine-strict --ignore-scripts
 aspire start --apphost apphost.cs --non-interactive
 aspire wait manual --apphost apphost.cs
 aspire describe --apphost apphost.cs
@@ -60,13 +61,12 @@ The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?ver
 
 ## Edit architecture views
 
-The [model](model/architecture.c4) defines the diagrams in [Architecture](content/develop/architecture.md). From `docs/site/model`, use the pinned Node and npm versions above.
+Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` validate the model and generate the local web component with the locked LikeC4 1.61.1. To run just that step from `docs/site`, use `npm run diagrams`. The [model build script](model/package.json) runs `likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js .`. Commit the model and its article together. The generated script belongs to the static artifact.
 
-```sh
-npm ci --engine-strict --ignore-scripts
-npm run validate
-npx --no playwright install chromium
-npm run render
+To embed a view, give its Markdown link a paragraph of its own. Use the model's view ID after `likec4:` in the link title. The optional GitHub line range lets a source reader jump to the same decision. For example, from [the architecture article](content/develop/architecture.md):
+
+```markdown
+[Read the project dependencies in the model](../../model/architecture.c4#L40-L44 "likec4:dependencies")
 ```
 
-On Linux hosts missing Chromium system libraries, use `npx --no playwright install --with-deps chromium`. In this revision `npm run render` reproduces the checked-in image exports. Edit the model to change a boundary or sequence. Each view’s title should tell the reader which question it answers.
+Open the view in the built manual with a click, or Tab to an element or relationship and press Enter. In a sequence, activate **Start** and use the arrow keys to follow the branches. Escape returns to the article.

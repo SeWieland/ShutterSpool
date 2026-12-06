@@ -7,10 +7,10 @@
   },
   "scripts": {
     "validate": "likec4 validate --json --no-layout --max-warnings 0 .",
-    "render": "likec4 export png --seq --flat --theme light --customization ./export-style.mjs -o ../public/media/architecture ."
+    "build": "likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js ."
   },
   "devDependencies": {
     "likec4": "1.61.1",
-    "playwright": "1.64.1"
+    "react": "19.3.1"
   }
 }

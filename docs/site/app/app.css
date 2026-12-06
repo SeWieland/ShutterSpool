@@ -163,13 +163,11 @@ button:focus-visible {
   }
 }
 
-@media (max-width: 24rem) {
-  /* Let Docus's source and issue links wrap in the page footer. */
-  main .whitespace-nowrap:has(a[href$="/issues/new/choose"]) {
-    white-space: normal;
-  }
+main :not(pre) > code {
+  overflow-wrap: anywhere;
+}
 
-  main .flex:has(> a[href$="/issues/new/choose"]) {
-    flex-wrap: wrap;
-  }
+/* Keep legacy topic links clear of the sticky manual header. */
+main a[id]:not([href]) {
+  scroll-margin-block-start: calc(var(--ui-header-height) + 1rem);
 }
