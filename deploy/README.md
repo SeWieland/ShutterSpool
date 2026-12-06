@@ -48,7 +48,7 @@ For a fresh workspace, [configure the bundled installation](#configure-and-start
 
 ## Confirm a transfer
 
-Open **Settings → Storage** for the selected workspace. Enable **Use a storage limit for new photographs** within its allocation and leave automatic cleanup off for this first transfer. Review and save any changes, then refresh capacity. Upload only when the confirmed remaining allowance covers your test file. If admission pauses, inspect usage and reservations. Moving originals to Trash frees no space.
+Open **Settings → Storage** for the selected workspace. A fixed allocation requires a storage limit. Check its value, adjust it within the allocation if needed and leave automatic cleanup off for this first transfer. Review and save any changes, then refresh capacity. Upload only when the confirmed remaining allowance covers your test file. If admission pauses, inspect usage and reservations. Moving originals to Trash frees no space.
 
 1. In **Delivery**, create a **Local** destination. In **Settings**, choose the workspace's writable `destinations` folder, then **Save and test folder**. Under **Rules**, save a rule with no conditions and filename `{suppliedName}` for this new test workspace. Ensure the destination is enabled. Keep its storage identity across restores for delivery reconciliation.
 2. In **Sources**, create an enabled camera Source with **Immediate** release and standard FTPS. Save the displayed credentials privately. In **Connection** use its hostname, port and credentials. Configure a passive explicit FTPS client with normal hostname/chain validation. If needed, obtain the public root under **Security → Download CA root**, verify its fingerprint independently, then import it.

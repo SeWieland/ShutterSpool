@@ -308,6 +308,9 @@ Start only PostgreSQL. Review the roles dump and recreate the required roles and
 Never replay cluster-wide role changes blindly into shared PostgreSQL. For the example layout:
 
 ```sh
+set -eu
+backup=/secure/backups/shutterspool-2026-10-21  # Set this to the verified matching backup directory.
+test -d "$backup/studio"
 docker compose up --detach --wait postgres
 docker compose exec -T postgres sh -c 'exec pg_restore -U "$POSTGRES_USER" --exit-on-error --dbname shutterspool_control' < "$backup/control.dump"
 docker compose exec -T postgres sh -c 'exec pg_restore -U "$POSTGRES_USER" --exit-on-error --dbname shutterspool_studio' < "$backup/studio.dump"

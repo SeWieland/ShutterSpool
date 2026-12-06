@@ -5,7 +5,7 @@ description: Install the release on one Docker host, confirm a transfer and reco
 
 ## Check a release package before installation
 
-[Verify and extract the package](../../../../deploy/README.md#get-a-published-release), then configure the bundled workspace. [Check available capacity and confirm your first FTPS delivery](../../../../deploy/README.md#confirm-a-transfer). Keep the ZIP with its matching manifest and cache the pinned container images for an outage.
+[Verify and extract the package](../../../../deploy/README.md#get-a-published-release), then [configure the bundled workspace](../../../../deploy/README.md#configure-and-start). [Check available capacity and confirm your first FTPS delivery](../../../../deploy/README.md#confirm-a-transfer). Keep the ZIP with its matching manifest and cache the pinned container images for an outage.
 
 ## Maintain an existing installation
 
