@@ -176,7 +176,7 @@ browserTest('packaged procedures and their exact sources are readable without Ja
   const procedures = [
     ['Verify and extract the package', 'install#get-a-published-release', 'Get a published release', 'deploy/README.md'],
     ['Replace certificates after draining transfers', 'certificates#controlled-replacement', 'Controlled replacement', 'deploy/certificates/README.md'],
-    ['Check recovery eligibility', 'recovery#supported-recovery-boundary', 'Supported recovery boundary', 'deploy/operations/README.md'],
+    ['check recovery eligibility', 'recovery#restore-into-an-isolated-candidate', 'Restore into an isolated candidate', 'deploy/operations/README.md'],
   ]
   for (const [label, route, heading, source] of procedures) {
     await page.goto(new URL('/operate', origin).href)
