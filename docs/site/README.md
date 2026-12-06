@@ -70,3 +70,5 @@ npm run render
 ```
 
 On Linux hosts missing Chromium system libraries, use `npx --no playwright install --with-deps chromium`. Review the affected labelled PNGs in [public/media/architecture](public/media/architecture), update the decision beside each view, then commit the model and its exports together. The normal manual build serves those checked-in images.
+
+For a new diagram, add its filename, title and explanation heading to the [full-size viewer](app/pages/diagrams/%5Bname%5D.vue). Keep the Markdown link pointed at the PNG so it also opens in the source checkout.

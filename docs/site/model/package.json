@@ -7,7 +7,7 @@
   },
   "scripts": {
     "validate": "likec4 validate --json --no-layout --max-warnings 0 .",
-    "render": "likec4 export png --seq --flat --theme light -o ../public/media/architecture ."
+    "render": "likec4 export png --seq --flat --theme light --customization ./export-style.mjs -o ../public/media/architecture ."
   },
   "devDependencies": {
     "likec4": "1.61.1",

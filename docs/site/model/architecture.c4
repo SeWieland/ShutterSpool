@@ -46,15 +46,15 @@ views {
   dynamic view access {
     title 'When may a protected read return media?'
     variant sequence
-    web -> server 'Present bearer token and workspace selection'
+    web -> server 'Send token and workspace'
     alt {
       when 'Invalid token or workspace' {
         web <- server 'Deny access'
       }
-      else 'Token valid and workspace bound' {
+      else 'Valid token and workspace' {
         server -> db 'Check current grant, role and visibility'
         alt {
-          when 'Grant unavailable, denied or outside scope' {
+          when 'Permission missing or unconfirmed' {
             web <- server 'Withhold private data'
           }
           else 'Authorized and visible' {
@@ -78,19 +78,19 @@ views {
   }
 
   dynamic view ingest {
-    title 'When may the camera discard its sending copy?'
+    title 'What does a successful camera upload reply acknowledge?'
     variant sequence
-    edge -> app 'Start an admitted original'
+    edge -> app 'Start admitted upload'
     app -> spool 'Stream and flush bytes'
     app -> db 'Record byte receipt'
-    edge -> app 'Report successful protocol completion'
+    edge -> app 'Report protocol success'
     alt {
-      when 'Receipt, correlation and completion agree' {
+      when 'Receipt matches completed upload' {
         app -> db 'Commit Asset and ingest operation'
         edge <- app 'Acknowledge acceptance'
       }
       else 'Evidence incomplete' {
-        app -> db 'Keep pending or record quarantine'
+        app -> db 'Keep pending or quarantine'
       }
     }
   }
@@ -99,15 +99,23 @@ views {
     title 'What survives an uncertain destination write?'
     variant sequence
     app -> db 'Freeze release and routing inputs'
-    worker -> db 'Record routing decisions and claim due work'
-    worker -> provider 'Publish to the recorded target'
+    worker -> db 'Record route and claim work'
+    worker -> spool 'Check byte count and SHA-256'
     alt {
-      when 'Provider confirms' {
-        worker -> db 'Record the evidence level'
+      when 'Original missing or check fails' {
+        worker -> db 'Record ORIGINAL_UNAVAILABLE'
       }
-      else 'Outcome uncertain' {
-        worker -> provider 'Reconcile the same target'
-        worker -> db 'Record proof, conflict or ambiguity'
+      else 'Original verified' {
+        worker -> provider 'Write to recorded target'
+        alt {
+          when 'Provider confirms' {
+            worker -> db 'Record delivery evidence'
+          }
+          else 'Outcome uncertain' {
+            worker -> provider 'Check the same target'
+            worker -> db 'Record proof, conflict or ambiguity'
+          }
+        }
       }
     }
   }
@@ -118,12 +126,12 @@ views {
     alt {
       when 'Source ingress' {
         server -> db 'Store a keyed verifier'
-        edge -> server 'Present Source credentials privately'
-        server -> db 'Read verifier for fixed-time comparison'
+        edge -> server 'Submit Source credentials'
+        server -> db 'Read verifier for comparison'
       }
       else 'Destination delivery' {
         server -> db 'Store authenticated ciphertext'
-        worker -> db 'Read encrypted provider credential'
+        worker -> db 'Read encrypted credential'
         worker -> provider 'Authenticate for this operation'
       }
     }
@@ -132,14 +140,14 @@ views {
   dynamic view removal {
     title 'When may a worker remove an original?'
     variant sequence
-    worker -> db 'Check exact scope, authority, protections and active use'
+    worker -> db 'Check authority, protections and active use'
     alt {
-      when 'Protection or uncertain I/O remains' {
-        worker -> db 'Keep pending and record the reason'
+      when 'Authority missing, protected or still in use' {
+        worker -> db 'Keep original and record reason'
       }
-      else 'Exact removal authorized and use fenced' {
-        worker -> spool 'Remove the authorized object'
-        worker -> db 'Record reconciled progress for this object'
+      else 'Removal authorized and use fenced' {
+        worker -> spool 'Remove exact object'
+        worker -> db 'Record removal progress'
       }
     }
   }
