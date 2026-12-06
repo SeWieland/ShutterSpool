@@ -75,7 +75,7 @@ const manualSections = ['Use Cases', 'Operating ShutterSpool', 'Development']
 
 browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
-  await page.getByRole('heading', { level: 1, name: 'Check your first camera transfer' }).waitFor()
+  await page.getByRole('heading', { level: 1, name: 'Save a camera photo to your phone' }).waitFor()
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://docs.shutterspool.com/use')
   const topics = page.getByRole('navigation', { name: 'Manual topics' })
   assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
@@ -118,7 +118,7 @@ browserTest('a reader follows guide links and finds the camera task through loca
   })
 
   await page.goto(new URL('/', origin).href)
-  assert.match(await page.title(), /Check your first camera transfer/i)
+  assert.match(await page.title(), /Save a camera photo to your phone/i)
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()

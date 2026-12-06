@@ -1,16 +1,20 @@
 ---
-title: Check your first camera transfer
-description: Send one photograph, release it from Curation and check which originals reached the destination.
+title: Save a camera photo to your phone
+description: Send one shot from your camera, then download the JPEG from Gallery. You can do this before release, even if your workspace has no delivery destinations.
 ---
 
 <a id="check-a-new-transfer"></a>
 
-1. Ask your workspace Owner or Administrator for a camera profile connected to a **Manual** Source and for Curator access to that workspace.
-2. [Send one picture from the camera](./camera.md#send-a-test-photograph).
-3. Open **Curation** in that workspace and select the photograph. If you change its rating, wait for the change to save before choosing **Release now**.
-4. In **Gallery**, select the delivery-status icon on the photograph. Look for **Delivered** beside each original. If you shot RAW and JPEG, check both.
+1. Get your workspace’s web address and camera settings from its Owner or Administrator. You can download in the browser as a Curator, Administrator or Owner. To try folder delivery with the same shot later, ask for a camera Source with **Manual** release.
+2. Take a JPEG or RAW+JPEG shot. [Send one picture from the camera](./camera.md#send-a-test-photograph), including its JPEG.
+3. On your phone, open the workspace’s web address and sign in. In **Gallery → Photos**, tap the photograph, then tap **Download photograph** (the down arrow).
+4. Choose **Original JPEG** for the full-resolution camera file, including its embedded metadata. If prompted, tap **Save file** or **Send to browser**. Open the saved file in your phone browser’s **Downloads** or the folder you chose.
 
-If a destination has yet to confirm an original, ask your Owner or Administrator to check the destination and delivery rule.
+For a smaller copy, choose **HQ JPEG** (up to 4,096 pixels on the long side) or **Default JPEG** (up to 2,048). Browsers without a streaming file picker accept files of known size up to 64 MiB. Owners and Administrators can also download a retained RAW file by choosing its filename. [More download options](../../../gallery.md#download-photographs)
+
+## Send the originals to a folder, too
+
+Before choosing **Release now**, [set up delivery to a folder](./delivery.md) with your Owner or Administrator. With no matching rule, release schedules no copy to that folder. You can still download the photograph from Gallery.
 
 <a id="restore-a-capture-from-trash"></a>
 
