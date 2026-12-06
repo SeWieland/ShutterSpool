@@ -8,27 +8,45 @@ const publicRoot = '/docs/site/public/'
 const repositoryDir = fileURLToPath(new URL('../../../', import.meta.url))
 const sourceUrl = '/__source__'
 
+function repositoryPath(path) {
+  return '/' + relative(repositoryDir, path).replaceAll('\\', '/')
+}
+
 export default function manualMarkdown() {
   return (tree, file) => {
     if (!file.path) {
       return
     }
-    const repositoryPath = '/' + relative(repositoryDir, file.path).replaceAll('\\', '/')
-    if (!repositoryPath.startsWith(contentRoot) && !Object.hasOwn(operatorPages, repositoryPath)) {
+    const source = repositoryPath(file.path)
+    if (!source.startsWith(contentRoot) && !Object.hasOwn(operatorPages, source)) {
       return
     }
-    const sourcePath = posix.relative(contentRoot, repositoryPath)
+    const sourcePath = posix.relative(contentRoot, source)
     rewriteMarkdownLinks(sourcePath, sourceUrl)(tree)
-    if (repositoryPath !== `${contentRoot}index.md`) {
+    if (source !== `${contentRoot}index.md`) {
       tree.children.push({
         type: 'paragraph',
         children: [{
           type: 'link',
-          url: sourceUrl + repositoryPath,
+          url: sourceUrl + source,
           children: [{ type: 'text', value: 'Read the Markdown source' }],
         }],
       })
     }
+  }
+}
+
+export function prepareOperatorPage({ file, content }) {
+  const source = repositoryPath(file.path)
+  if (!Object.hasOwn(operatorPages, source)) {
+    return
+  }
+  content.path = operatorPages[source]
+  const leadingHeading = content.body?.value?.[0]
+  if (Array.isArray(leadingHeading) && leadingHeading[0] === 'h1') {
+    // Docus uses the inferred title. Preserve the Markdown anchor and formatted introduction.
+    content.body.value[0] = ['div', leadingHeading[1]]
+    content.description = undefined
   }
 }
 

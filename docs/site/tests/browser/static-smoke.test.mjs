@@ -185,6 +185,7 @@ browserTest('packaged procedures and their exact sources are readable without Ja
     await link.click()
     const article = page.getByRole('main')
     await article.getByRole('heading', { name: heading, exact: true }).waitFor()
+    assert.equal(await article.getByRole('heading', { level: 1 }).count(), 1)
     assert.equal(new URL(page.url()).hash, `#${route.split('#')[1]}`)
     assert.equal(await article.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href'),
       `${repository}/blob/${sourceCommit}/${source}`)

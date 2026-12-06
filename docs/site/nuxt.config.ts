@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import manualMarkdown from './build/markdown-links.mjs'
+import manualMarkdown, { prepareOperatorPage } from './build/markdown-links.mjs'
 import { requireSourceCommit } from './build/source-commit.mjs'
 import { operatorPages } from './shared/operator-pages.mjs'
 import sample from './build/release.example.json'
 
-const repositoryDir = fileURLToPath(new URL('../../', import.meta.url))
 const markdownPlugin = new URL('./build/markdown-links.mjs', import.meta.url)
 const markdownRevision = createHash('sha256')
   .update(readFileSync(markdownPlugin))
@@ -79,11 +77,6 @@ export default defineNuxtConfig({
     },
   },
   hooks: {
-    'content:file:afterParse'({ file, content }) {
-      const source = '/' + relative(repositoryDir, file.path).replaceAll('\\', '/')
-      if (Object.hasOwn(operatorPages, source)) {
-        content.path = operatorPages[source]
-      }
-    },
+    'content:file:afterParse': prepareOperatorPage,
   },
 })
