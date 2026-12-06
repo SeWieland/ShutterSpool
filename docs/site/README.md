@@ -54,4 +54,19 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 Put public Markdown under [content](content), with `use/index.md`, `operate/index.md` and `develop/index.md` as the entry files. Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `./camera.md#send-a-test-photograph`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
 
+Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Give every diagram a descriptive full-size link and a visible sentence that answers the question with images unavailable.
+
 The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The exact current edition opens the relevant hosted page. The archive list uses verified topic paths for published releases. Unsupported, missing and development versions offer an explicit preview and the published release list.
+
+## Edit architecture views
+
+The [model](model/architecture.c4) defines the diagrams in [Architecture](content/develop/architecture.md). From `docs/site/model`, use the pinned Node and npm versions above.
+
+```sh
+npm ci --engine-strict --ignore-scripts
+npm run validate
+npx --no playwright install chromium
+npm run render
+```
+
+On Linux hosts missing Chromium system libraries, use `npx --no playwright install --with-deps chromium`. Review the affected labelled PNGs in [public/media/architecture](public/media/architecture), update the decision beside each view, then commit the model and its exports together. The normal manual build serves those checked-in images.

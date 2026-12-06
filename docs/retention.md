@@ -1,12 +1,6 @@
 # Retention policies and storage recovery
 
-ShutterSpool keeps camera originals temporarily, delivers them, and reclaims spool space under an explicit retention policy.
-For everyday use, start with lifetimes, Favorites and Trash/Restore below. Operators also need the storage-pressure, policy and erasure guidance before changing Settings.
-This guide explains implemented retention and Storage settings.
-The policy and Settings interactions below describe the current implementation; eligibility is separate from physical deletion.
-The design balances two needs: originals should not fill the spool forever, and an accepted photograph must not disappear through an implicit decision.
-Eligibility, protection, recovery and physical removal are therefore separate facts.
-Read the [core workflow](core-workflow.md) for how originals reach this point.
+Use the [retention and erasure decision table](site/content/develop/architecture.md#retention-and-erasure) for implementation boundaries. This reference gives the policy clocks and the actions available in the workspace.
 
 Settings → Storage contains shared policy and capacity controls for Owners and Administrators.
 Curation and Gallery show Favorites and retention information, while Trash contains recoverable Captures.
@@ -18,14 +12,6 @@ A Capture groups original Assets, such as a RAW and JPEG pair.
 Policy clocks and delivery evidence belong to each Asset, but automatic cleanup moves the **whole Capture** to Trash only when every available original qualifies and no protection blocks it.
 A younger or protected JPEG can therefore keep its older RAW sibling longer.
 An eligibility deadline is the earliest possible transition, not a scheduled deletion time.
-
-```mermaid
-flowchart TD
-    A[Read original policy facts] --> B{All variants eligible?}
-    B -->|No or protected| C[Keep Capture Active]
-    B -->|Yes and unprotected| D[Whole Capture enters Trash]
-    D --> E[Keep recovery window]
-```
 
 Unknown or quarantined bytes are excluded from automatic selection and still occupy space.
 Unexpectedly missing originals are recovery incidents.
@@ -94,16 +80,6 @@ Trash is a logical state: originals remain in place and continue counting toward
 Captures in Trash disappear from normal Curation and Gallery, and cannot receive new grouping/replay attachments, routing work, delivery claims or preview prewarming.
 Owners can still preview recoverable photographs. Restore the photograph before downloading its original from [Gallery](gallery.md#download-photographs).
 
-```mermaid
-stateDiagram-v2
-    Active --> Trash: Manual action or automatic eligibility
-    Trash --> Active: Restore before purge ownership
-    Trash --> Purging: Recovery expired and removal admitted
-    Purging --> Purged: Exact physical removal completed
-    Purging --> Purging: Pending or failed removal retries
-```
-
-This diagram shows the ordinary recovery path; separately confirmed permanent deletion is described below.
 Trash entry freezes scope, reason, policy revision, delivery evidence and the recovery deadline.
 The default window is **72 hours from durable entry**; retries, policy edits and storage pressure cannot restart or shorten it.
 At expiry, purge becomes eligible rather than already completed.
@@ -138,17 +114,6 @@ Point to, focus or tap a category to highlight its segment and explanation; ever
 Remaining allowance accounts for usage and ongoing reservations under the saved limit; it is not guaranteed free disk space.
 Above the limit, remaining allowance is zero and the excess is shown separately; without an active limit, the ring shows usage and reservations only.
 Unknown or inconsistent accounting is unavailable rather than zero, and stale observations are labeled **Last known** with their observation time.
-
-```mermaid
-flowchart TD
-    A[High watermark reached] --> B[Evict cache; purge due Trash]
-    B --> C{Target met?}
-    C -->|Yes| D[Record measured recovery]
-    C -->|No| E[Select Active by tier and deficit]
-    E --> F[Trash: bytes still counted]
-    F --> G[Wait, safely purge, reconcile]
-    G --> C
-```
 
 The controller starts at a high watermark and reclaims toward a lower target, with `0 < recovery target < high watermark <= quota`.
 Eligible Active Captures are selected in this order:
@@ -210,16 +175,6 @@ Recovery and protection durations apply to subsequent actions; existing commitme
 Ordinary Delete permanently/Empty Trash needs explicit scope and confirmation.
 It may bypass the Trash recovery window, but cannot bypass gallery or preservation protection.
 Administrator privacy erasure is a separate confirmed operation: it can revoke gallery promises and stop future work, while unresolved preservation keeps erasure visibly pending.
-
-```mermaid
-flowchart TD
-    A[Confirmed request] --> B{Protections allow?}
-    B -->|No| C[Keep blocked with reason]
-    B -->|Yes| D[Drain or reconcile active use]
-    D --> E[Authorize exact removal]
-    E --> F[Remove bytes and derivatives]
-    F --> G[Record progress; retry failures]
-```
 
 Cleanup fences original readers, exports, previews, delivery/resync and writes before incompatible removal.
 An expired worker lease is not proof that I/O stopped, and uncertain remote delivery is not relabeled successful.
