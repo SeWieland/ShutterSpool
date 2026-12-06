@@ -111,15 +111,16 @@ class ReleasePackageTests(unittest.TestCase):
                 manifest = json.loads(bundle.read("release-manifest.json"))
                 self.assertEqual(files, set(manifest["files"]))
                 identity_entrypoint_path = "package/identity-entrypoint.sh"
+                certificate_guide = "certificates/README.md"
                 required = {".env", ".env.example", COMPOSE_FILENAME, "profiles/all-camera-edges.yaml",
                             "README.md", "package/edge-entrypoint.sh", identity_entrypoint_path,
                             "package/postgres-init.sh", "package/workspace-databases.sql",
                             "package/realms/shutterspool-enrollment-client.json",
                             "config/appsettings.json", "config/appsettings.Production.json",
                             "config/appsettings.Maintenance.json",
-                            "certificates/README.md", "operations/README.md"}
+                            certificate_guide, "operations/README.md"}
                 self.assertEqual(set(), required - files)
-                for entry in ("README.md", "certificates/README.md", "operations/README.md"):
+                for entry in ("README.md", certificate_guide, "operations/README.md"):
                     packaged = bundle.read(entry)
                     self.assertEqual((build_release.ROOT / "deploy" / entry).read_bytes(), packaged, entry)
                     markdown = packaged.decode()
@@ -153,7 +154,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertEqual(NOTICES, bundle.read("THIRD-PARTY-NOTICES.md").decode())
                 self.assertEqual(ATTRIBUTION, json.loads(bundle.read("sftpgo.json")))
                 self.assertEqual(ATTRIBUTION, manifest["sftpgo"])
-                self.assertIn("callback-certificates/server.pem", bundle.read("certificates/README.md").decode())
+                self.assertIn("callback-certificates/server.pem", bundle.read(certificate_guide).decode())
                 self.assertIn("/etc/sftpgo/callback-trust/root.pem", bundle.read("package/edge-entrypoint.sh").decode())
                 enrollment = json.loads(bundle.read("package/realms/shutterspool-enrollment-client.json"))
                 self.assertTrue(enrollment["serviceAccountsEnabled"])
