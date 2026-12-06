@@ -43,6 +43,7 @@ jobs:
       SHUTTERSPOOL_INGEST_TEST_CONNECTION: "Host=localhost;Port=5432;Username=postgres;Database=postgres;Password=controlled-ci-password"
     steps:
       - name: Check out source
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -85,6 +86,11 @@ jobs:
       - name: Build frontend
         run: npm run build
         working-directory: src/ShutterSpool.Web
+      - name: Verify the standalone documentation preview
+        uses: ./.github/actions/verify-docs
+        with:
+          source-commit: ${{ steps.checkout.outputs.commit }}
+          coverage-dir: ${{ runner.temp }}/ci-coverage
       - name: Test camera FTP client security
         run: python tests/verify-camera-ftp-client.py
       - name: Test NuGet notice collection
@@ -140,7 +146,7 @@ jobs:
         id: coverage-reports
         continue-on-error: true
         run: |
-          for report in dotnet.xml lcov.info python.xml; do
+          for report in dotnet.xml lcov.info docs-node.info docs-browser.info python.xml; do
             if [[ ! -s "$RUNNER_TEMP/ci-coverage/$report" ]]; then
               echo "::warning::Missing or empty coverage report $report."
               exit 1
@@ -154,6 +160,8 @@ jobs:
           path: |
             ${{ runner.temp }}/ci-coverage/dotnet.xml
             ${{ runner.temp }}/ci-coverage/lcov.info
+            ${{ runner.temp }}/ci-coverage/docs-node.info
+            ${{ runner.temp }}/ci-coverage/docs-browser.info
             ${{ runner.temp }}/ci-coverage/python.xml
           if-no-files-found: error
           retention-days: 7
@@ -255,7 +263,7 @@ jobs:
             /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py,tests/verify-keycloak-bootstrap.ps1" \
             /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql" \
             /d:sonar.cs.vscoveragexml.reportsPaths="$RUNNER_TEMP/ci-coverage/dotnet.xml" \
-            /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info" \
+            /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info,$RUNNER_TEMP/ci-coverage/docs-node.info,$RUNNER_TEMP/ci-coverage/docs-browser.info" \
             /d:sonar.python.coverage.reportPaths="$RUNNER_TEMP/ci-coverage/python.xml"
       - name: Build for analysis
         run: dotnet build ShutterSpool.slnx --no-restore --no-incremental --disable-build-servers

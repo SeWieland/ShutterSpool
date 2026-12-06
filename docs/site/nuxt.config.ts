@@ -1,18 +1,20 @@
-import { execFileSync } from 'node:child_process'
 import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rewriteMarkdownLinks } from './build/markdown-links.mjs'
+import { requireSourceCommit } from './build/source-commit.mjs'
 import sample from './build/release.example.json'
 
-const siteDir = fileURLToPath(new URL('.', import.meta.url))
 const contentDir = fileURLToPath(new URL('./content/', import.meta.url))
-const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: siteDir, encoding: 'utf8' }).trim()
+const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
 const sampleBuild = process.env.SHUTTERSPOOL_DOCS_SAMPLE === '1'
+const coverageBuild = Boolean(process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE)
 
 export default defineNuxtConfig({
   extends: ['docus'],
   devtools: { enabled: false },
   telemetry: false,
+  sourcemap: { client: coverageBuild },
+  vite: coverageBuild ? { build: { minify: false } } : {},
   fonts: { families: [{ name: 'Manrope', provider: 'none' }] },
   docus: { assistant: { enabled: false } },
   mcp: { enabled: false },

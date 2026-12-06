@@ -1,6 +1,16 @@
 # ShutterSpool manual workspace
 
-Use Aspire CLI 17.0.0 and the Node version in [package.json](package.json). Check `npm --version`. If needed, install the pinned npm with `npm install --global --ignore-scripts npm@12.2.3` before restoring dependencies. Run these commands from this folder.
+Use Aspire CLI 17.0.0 and the Node version in [package.json](package.json). Check `npm --version`. If needed, install the pinned npm with `npm install --global --ignore-scripts npm@12.2.3` before restoring dependencies. The build and tests use the exact checkout revision. Set it in the shell that will run Aspire, Nuxt, or the smoke test. Refresh it after switching commits.
+
+```sh
+export SHUTTERSPOOL_DOCS_SOURCE_COMMIT="$(git rev-parse --verify HEAD)"
+```
+
+```powershell
+$env:SHUTTERSPOOL_DOCS_SOURCE_COMMIT = (git rev-parse --verify HEAD)
+```
+
+Then run these commands from this folder.
 
 ```sh
 npm ci --engine-strict --ignore-scripts
@@ -20,9 +30,9 @@ docker build --tag shutterspool-manual-preview .
 docker run --rm --publish 127.0.0.1:8080:8080 shutterspool-manual-preview
 ```
 
-Open `http://localhost:8080`. The image serves the same static tree as `.output/public`, with real 404 responses. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. Set `SHUTTERSPOOL_DOCS_SAMPLE=1` during the build to exercise exact-version Help against the [sample](build/release.example.json). The sample uses a fictional tag. Preview and sample artifacts are for local or CI use. A hosted edition requires a completed release and its matching source, package and release notes.
+Open `http://localhost:8080`. Nginx runs without root privileges. The image serves the same static tree as `.output/public`, with real 404 responses. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. Set `SHUTTERSPOOL_DOCS_SAMPLE=1` during the build to exercise exact-version Help against the [sample](build/release.example.json). The sample uses a fictional tag. Preview and sample artifacts are for local or CI use. A hosted edition requires a completed release and its matching source, package and release notes.
 
-To run the browser smoke check, install Chromium with `npx --no playwright install chromium` and run `node tests/static-smoke.mjs` against the sample image on port 8080.
+To run the browser smoke check, install Chromium with `npx --no playwright install chromium` and run `npm run test:static` against the sample image on port 8080.
 
 The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>` after the checked-out revision. An archive includes HTML, search data, and assets together.
 

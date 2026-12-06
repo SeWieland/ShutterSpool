@@ -1,0 +1,66 @@
+name: Verify the documentation preview
+description: Build the standalone Docus preview and check it in an unprivileged static image.
+inputs:
+  source-commit:
+    description: Full commit checked out by the caller.
+    required: true
+  coverage-dir:
+    description: Empty for the normal preview or a directory for repository-relative LCOV reports.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: docs/site/package.json
+        cache: npm
+        cache-dependency-path: docs/site/package-lock.json
+    - name: Install locked documentation dependencies
+      shell: bash
+      working-directory: docs/site
+      run: |
+        npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
+        npm ci --engine-strict --ignore-scripts
+    - name: Test documentation build and version helpers
+      shell: bash
+      working-directory: docs/site
+      env:
+        REPORT_DIR: ${{ inputs.coverage-dir }}
+      run: |
+        if [[ -z "$REPORT_DIR" ]]; then
+          npm test
+          exit
+        fi
+        mkdir -p "$REPORT_DIR"
+        node --test --experimental-test-coverage \
+          --test-coverage-include 'build/**' --test-coverage-include 'shared/**' \
+          --test-reporter spec --test-reporter-destination stdout \
+          --test-reporter lcov --test-reporter-destination "$RUNNER_TEMP/docs-node.info" tests/*.test.mjs
+        sed 's@^SF:@SF:docs/site/@' "$RUNNER_TEMP/docs-node.info" > "$REPORT_DIR/docs-node.info"
+    - name: Build and verify the static documentation image
+      shell: bash
+      working-directory: docs/site
+      env:
+        SHUTTERSPOOL_DOCS_SOURCE_COMMIT: ${{ inputs.source-commit }}
+        SHUTTERSPOOL_DOCS_SAMPLE: "1"
+        REPORT_DIR: ${{ inputs.coverage-dir }}
+      run: |
+        if [[ -n "$REPORT_DIR" ]]; then
+          export SHUTTERSPOOL_DOCS_BROWSER_COVERAGE="$RUNNER_TEMP/docs-browser-coverage"
+        fi
+        npm run build
+        docker build --tag shutterspool-manual-preview .
+        container=$(docker run --detach --rm --publish 127.0.0.1:8080:8080 \
+          --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+          --cap-drop ALL --security-opt no-new-privileges shutterspool-manual-preview)
+        trap 'docker stop "$container" > /dev/null' EXIT
+        curl --retry 8 --retry-all-errors --retry-delay 1 --fail --silent --output /dev/null http://127.0.0.1:8080/edition.json
+        docker top "$container" -o pid,uid,comm | awk '$3 == "nginx" { if ($2 == 0) root = 1; count++ } END { exit root || count < 2 }'
+        npx --no playwright install --with-deps chromium
+        npm run test:static
+        if [[ -n "$REPORT_DIR" ]]; then
+          report="$SHUTTERSPOOL_DOCS_BROWSER_COVERAGE/lcov.info"
+          awk '/^SF:/ { help = $0 == "SF:docs/site/app/pages/help/[[topic]].vue" } help && /^DA:[0-9]+,[1-9][0-9]*/ { covered = 1 } END { exit !covered }' "$report"
+          cp "$report" "$REPORT_DIR/docs-browser.info"
+        fi

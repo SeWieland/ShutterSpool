@@ -5,7 +5,7 @@ description: Verify the manual from a public source checkout.
 
 ## Build the manual
 
-From the repository root, enter `docs/site` and set up the pinned toolchain using the [manual workspace guide](../../README.md).
+From the repository root, enter `docs/site` and set the source revision and install the pinned toolchain using the [manual workspace guide](../../README.md).
 
 Run `npm ci --engine-strict --ignore-scripts`, then `npm test` and `npm run build`.
 

@@ -1,3 +1,4 @@
-FROM nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+FROM nginx/nginx-unprivileged:1.30.8-alpine@sha256:00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY .output/public/ /srv/manual/
+USER 101:101
