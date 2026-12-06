@@ -5,21 +5,26 @@ const colorMode = useColorMode()
 const frame = useTemplateRef<HTMLElement>('frame')
 const visible = ref(false)
 let observer: IntersectionObserver | undefined
-let opener: HTMLElement | SVGElement | undefined
+let explorerObserver: MutationObserver | undefined
 
-function rememberFocus(event: FocusEvent) {
+function rememberOpener(event: Event) {
   const path = event.composedPath()
-  const target = path[0]
-  if (!path.some(node => node instanceof HTMLDialogElement) && (target instanceof HTMLElement || target instanceof SVGElement)) {
-    opener = target
-  }
-}
+  const root = path.find(node => node instanceof ShadowRoot)
+  if (!root || path.some(node => node instanceof HTMLDialogElement)) return
 
-function returnFromExplorer(event: Event) {
-  const dialog = event.composedPath().find(node => node instanceof HTMLDialogElement)
-  if (dialog) requestAnimationFrame(() => {
-    // The native explorer unmounts its dialog before the browser can restore focus.
-    if (!dialog.isConnected && document.activeElement === document.body) opener?.focus({ preventScroll: true })
+  const opener = path.find(node => (node instanceof HTMLElement || node instanceof SVGElement) && node.tabIndex === 0)
+  requestAnimationFrame(() => {
+    const dialog = root.querySelector('dialog[open]')
+    if (!dialog?.parentNode) return
+    // LikeC4 removes the dialog before the browser can restore focus to the article.
+    explorerObserver?.disconnect()
+    explorerObserver = new MutationObserver(() => {
+      if (dialog.isConnected) return
+      explorerObserver?.disconnect()
+      if (opener instanceof HTMLElement || opener instanceof SVGElement) opener.focus({ preventScroll: true })
+      else frame.value?.focus({ preventScroll: true })
+    })
+    explorerObserver.observe(dialog.parentNode, { childList: true })
   })
 }
 
@@ -32,7 +37,10 @@ onMounted(() => {
   })
   observer.observe(frame.value!)
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  explorerObserver?.disconnect()
+})
 
 useHead(() => ({
   script: visible.value && !customElements.get('likec4-view')
@@ -45,9 +53,10 @@ useHead(() => ({
   <div
     ref="frame"
     class="architecture-view"
-    @focusin.capture="rememberFocus"
-    @keydown.esc.capture="returnFromExplorer"
-    @click.capture="returnFromExplorer"
+    tabindex="-1"
+    @keydown.enter.capture="rememberOpener"
+    @keydown.space.capture="rememberOpener"
+    @click.capture="rememberOpener"
   >
     <likec4-view v-if="visible" :view-id="view" :color-scheme="colorMode.value" dynamic-variant="sequence" browser />
     <slot />
