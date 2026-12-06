@@ -9,6 +9,7 @@ const { edition } = useRuntimeConfig().public
       <span>ShutterSpool</span>
     </NuxtLink>
     <NuxtLink to="/changelog" class="manual-edition">
+      <span class="sr-only">Changelog for </span>
       {{ edition.version ? `Sample ${edition.version}` : 'Unreleased preview' }}
     </NuxtLink>
   </div>

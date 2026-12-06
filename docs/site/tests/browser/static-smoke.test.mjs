@@ -138,13 +138,27 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-browserTest('the home page has all three audience links without JavaScript', async (page) => {
+const manualSections = ['Use Cases', 'Operating ShutterSpool', 'Development']
+
+browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
-  const paths = ['Use', 'Operate', 'Develop'].map(label => {
-    return page.getByRole('link', { name: `${label} ShutterSpool` }).getAttribute('href')
-  })
-  assert.deepEqual(await Promise.all(paths), ['/use', '/operate', '/develop'])
+  await page.getByRole('heading', { level: 1, name: 'Check your first camera transfer' }).waitFor()
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://docs.shutterspool.com/use')
+  const topics = page.getByRole('navigation', { name: 'Manual topics' })
+  assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
+  await topics.locator('a[href="/operate"]').click()
+  assert.equal(new URL(page.url()).pathname.replace(/\/$/, ''), '/operate')
 }, { javaScriptEnabled: false })
+
+browserTest('the phone menu opens the Trash task', async (page) => {
+  await page.goto(new URL('/', origin).href)
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const topics = page.getByRole('dialog').getByRole('navigation', { name: 'Manual topics' })
+  assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
+  await topics.getByRole('link', { name: 'Restore a Capture from Trash' }).click()
+  await page.getByRole('heading', { level: 1, name: 'Restore a Capture from Trash' }).waitFor()
+  await page.getByText('Restore photograph', { exact: true }).waitFor()
+}, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
 browserTest('a reader follows guide links and finds the camera task through local keyboard search', async (page) => {
   const searchPayloads = []
@@ -158,14 +172,12 @@ browserTest('a reader follows guide links and finds the camera task through loca
   })
 
   await page.goto(new URL('/', origin).href)
-  assert.match(await page.title(), /ShutterSpool manual/i)
+  assert.match(await page.title(), /Check your first camera transfer/i)
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
-  await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
-  await page.waitForURL(url => url.pathname === '/use')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
-  await page.getByRole('heading', { name: 'Camera setup', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Connect your camera over FTPS', exact: true }).waitFor()
   await page.setViewportSize({ width: 320, height: 786 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.equal(await page.locator('link[rel=alternate][type="text/markdown"]').count(), 0)
@@ -218,7 +230,6 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(canonical.hash, requested.hash)
   await page.getByRole('heading', { name: 'Check a release package before installation' }).waitFor()
   await page.getByRole('link', { name: 'ShutterSpool', exact: true }).click()
-  await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })

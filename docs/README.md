@@ -6,7 +6,7 @@
 
 - [Prepare a Collection for a shoot](collections.md).
 - [Inspect, download or save photographs in Gallery](gallery.md).
-- [Recover a photograph from Trash](retention.md).
+- [Recover a photograph from Trash](site/content/use/trash.md).
 
 ### Choose a workspace
 

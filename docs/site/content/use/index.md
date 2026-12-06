@@ -1,19 +1,17 @@
 ---
-title: Use
-description: Find incoming photographs and check delivery from the browser.
+title: Check your first camera transfer
+description: Send one photograph, release it from Curation and check which originals reached the destination.
 ---
 
-## Check a new transfer
+<a id="check-a-new-transfer"></a>
 
-1. Ask your workspace Owner or Administrator for a camera profile and a Source.
+1. Ask your workspace Owner or Administrator for a camera profile connected to a **Manual** Source and for Curator access to that workspace.
 2. [Send one picture from the camera](./camera.md#send-a-test-photograph).
-3. In the intended workspace, open **Curation** for a Manual Source. Inspect the Capture and wait for saved edits before choosing **Release now**.
-4. In **Gallery**, open the Capture's delivery details. Check the outcome for each original. A Capture can show both RAW and JPEG, each with its own outcome.
+3. Open **Curation** in that workspace and select the photograph. If you change its rating, wait for the change to save before choosing **Release now**.
+4. In **Gallery**, open the photograph’s delivery details. Check the destination result for each original. If you shot RAW and JPEG, look for both files.
 
-If a destination has not confirmed delivery, ask a workspace Owner or Administrator to check the destination and delivery rule.
+If a destination has yet to confirm an original, ask your Owner or Administrator to check the destination and delivery rule.
 
-## Restore a Capture from Trash
+<a id="restore-a-capture-from-trash"></a>
 
-In **Trash**, find the Capture and choose **Restore photograph** before its recovery deadline. Restore requires the Capture to be in Trash. Once a purge has claimed any of its originals, Restore is unavailable, even if the files are still on disk.
-
-Restoring brings back the Capture and its history. Release and unfinished deliveries stay paused. When you are ready, ask a workspace Owner or Administrator to resume the Capture. To retry an individual delivery, a Curator, Administrator or Owner can choose **Retry**. [Trash and recovery details](../../../retention.md#trash-restore-and-resume)
+[Restore a Capture from Trash](./trash.md)

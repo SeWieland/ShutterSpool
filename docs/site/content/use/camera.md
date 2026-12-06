@@ -1,5 +1,5 @@
 ---
-title: Camera setup
+title: Connect your camera over FTPS
 description: Verify an FTPS connection with one photograph before enabling batch transfer.
 ---
 
