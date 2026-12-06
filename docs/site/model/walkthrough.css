@@ -1,0 +1,4 @@
+/* LikeC4 1.61.1 counts the steps method's parameters. The outline already numbers each interaction. */
+div:has(> .tabler-icon-direction-sign-filled) + div > :nth-child(n + 2) {
+  display: none;
+}

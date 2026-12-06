@@ -69,4 +69,4 @@ To embed a view, give its Markdown link a paragraph of its own. Use the model's 
 [Read the project dependencies in the model](../../model/architecture.c4#L40-L44 "likec4:dependencies")
 ```
 
-Open **Explore diagram**, or Tab to a relationship and press Enter. In a sequence, activate **Start** and use the arrow keys to follow the branches. Escape returns to the article.
+Open **Explore diagram**, or Tab to a relationship and press Enter. In a sequence, activate **Start** and use the arrow keys to follow the branches. Press Escape to leave the walkthrough, then Escape again to close the explorer and return to the article.

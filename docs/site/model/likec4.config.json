@@ -1,6 +1,7 @@
 {
   "name": "shutterspool",
   "styles": {
+    "customCss": "./walkthrough.css",
     "defaults": {
       "size": "xs"
     },

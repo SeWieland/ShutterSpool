@@ -186,11 +186,13 @@ browserTest('a deep link and camera reload stay readable when the search data fa
 browserTest('a contributor explores project dependencies and returns to the article', async (page) => {
   await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
   const view = page.locator('likec4-view[view-id="dependencies"]')
-  await view.getByRole('button', { name: 'Explore diagram' }).press('Enter')
+  const opener = view.getByRole('button', { name: 'Explore diagram' })
+  await opener.press('Enter')
   const explorer = page.getByRole('dialog')
   await explorer.getByLabel(/Relationship from Server to Infrastructure.*Composition only/).waitFor({ state: 'attached' })
   await page.keyboard.press('Escape')
   await explorer.waitFor({ state: 'hidden' })
+  assert.ok(await opener.evaluate(button => button.matches(':focus')))
   assert.equal(new URL(page.url()).hash, '#project-dependencies')
 })
 browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
