@@ -14,7 +14,7 @@ For a smaller copy, choose **HQ JPEG** (up to 4,096 pixels on the long side) or 
 
 ## Send the originals to a folder, too
 
-Before choosing **Release now**, [set up delivery to a folder](./delivery.md) with your Owner or Administrator. With no matching rule, release schedules no copy to that folder. You can still download the photograph from Gallery.
+Before choosing **Release now**, [set up delivery to a folder](./delivery.md) with your Owner or Administrator. If you release a shot without a destination, its Gallery status becomes **No matching delivery rule**. No folder copy was scheduled. The photograph is still available to download from Gallery.
 
 <a id="restore-a-capture-from-trash"></a>
 
