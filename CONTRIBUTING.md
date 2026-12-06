@@ -1,22 +1,12 @@
 # Contributing to ShutterSpool
 
-Start with the [source map](src/README.md), [architecture](docs/architecture/system-boundaries.md), and [a photograph's journey](docs/core-workflow.md).
+Start with the [source map](src/README.md) and [architecture views](docs/site/content/develop/architecture.md).
 The [documentation index](docs/README.md) separates photographer, operator and developer tasks.
 
 ## Set up a checkout
 
-Install Git LFS and hydrate the repository assets with `git lfs pull`.
-Use the .NET SDK selected by [global.json](global.json), Node selected by [the Web package](src/ShutterSpool.Web/package.json), and Docker with Linux-container support.
-Install Aspire CLI **13.6.0** for the documented development and package build commands.
+Follow the [Develop manual](docs/site/content/develop/index.md#prepare-the-checkout) for the pinned tools, locked restore and first check.
 Keep generated artifacts, deployment keys, tokens and media outside Git.
-
-From the repository root:
-
-```sh
-dotnet tool restore
-dotnet restore ShutterSpool.slnx --locked-mode
-dotnet build ShutterSpool.slnx --no-restore
-```
 
 Update direct NuGet package versions in [Directory.Packages.props](Directory.Packages.props).
 If a version update leaves a stale `packages.lock.json` (`NU1004`), run these commands from the repository root.
@@ -42,7 +32,18 @@ Add meaningful regression checks for changed behavior and choose the relevant re
 The [test guide](tests/README.md) explains required dependencies, explicit skips and the limits of synthetic evidence.
 
 If an HTTP contract changes, build Server's OpenAPI output and regenerate the client using the Web guide; verify repeated generation is deterministic.
-Update instructions where behavior or commands change, and check Markdown links and anchors.
+
+## Update the documentation
+
+Update the reader's task in the same change as the behavior. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
+
+| Change | Update and check |
+| --- | --- |
+| Camera transfer behavior | Update the [Use camera task](docs/site/content/use/camera.md) and any affected [camera compatibility facts](docs/camera-compatibility.md). Verify the transfer and resulting state. Label synthetic and physical-camera evidence distinctly. |
+| Recovery procedure | Edit the shared [package procedure](deploy/operations/README.md) and check the affected path from [Operate](docs/site/content/operate/index.md). Follow it from the extracted archive with hosted docs unavailable. |
+| Renamed project boundary | Update the [project dependencies view](docs/site/content/develop/architecture.md#project-dependencies) and relevant component README. Run the [architecture checks](docs/site/README.md#edit-architecture-views) and verify the diagram and text alternative against the source. |
+
+Use the [manual workspace](docs/site/README.md#author-content) for relative Markdown links and assets. Follow its [test and static build commands](docs/site/README.md#build-and-verify) and check that changed links and anchors work in Git.
 
 ## Submit a reviewable change
 

@@ -2,6 +2,7 @@
 
 ShutterSpool receives camera media, keeps accepted originals recoverable, supports optional curation, and delivers originals to configured destinations.
 Read [CONTRIBUTING.md](CONTRIBUTING.md), [code style](docs/style.md), and the relevant component guide before changing code.
+Use the [Develop manual](docs/site/content/develop/index.md) for checkout setup and the first check.
 For interface work, also read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [UI guidance](docs/ui.md).
 
 ## Preserve the product boundaries
@@ -30,7 +31,8 @@ Inspect the workspace first and preserve unrelated edits. Keep a coherent change
 Resolve ordinary implementation details locally; ask about material product, contract, security or data-loss decisions.
 Verify changed behavior against the request and relevant safety constraints, with independent review for substantive changes.
 Tests provide evidence rather than defining the requirement; retain meaningful failure and recovery cases.
-Review documentation for accuracy and check local links before completion.
+Use the [documentation routes](CONTRIBUTING.md#update-the-documentation) to update the owning manual task, package procedure or architecture view in the same revision.
+Check the revision-local links and run the applicable public verification commands.
 
 Use the [AppHost lifecycle commands](src/ShutterSpool.AppHost/README.md#start-the-development-environment): `aspire start --non-interactive`, then `aspire wait` for required resources.
 Use Aspire to stop/restart resources; do not terminate unrelated processes or reinstall tooling to work around a restriction.

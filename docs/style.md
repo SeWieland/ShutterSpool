@@ -37,16 +37,20 @@ The [test guide](../tests/README.md) distinguishes policy, persistence, architec
 | Information | Home |
 | --- | --- |
 | Purpose and durable design constraints | PRODUCT.md |
-| Implemented visual system | DESIGN.md and .impeccable/design.json |
-| User tasks | Using guides in the documentation index |
-| Installation, maintenance and recovery | deploy guides and operator setup |
-| Component behavior and runnable commands | Component README and source |
-| Cross-component boundaries | Architecture and core-workflow guides |
+| Implemented app visual system | DESIGN.md and .impeccable/design.json. The manual uses the app's visual vocabulary. |
+| Camera, curation and delivery tasks | [Use manual](site/content/use/index.md) |
+| Installation, maintenance and recovery | [Operate manual](site/content/operate/index.md) and shared [offline package procedures](../deploy/README.md) |
+| First development check and cross-component guidance | [Develop manual](site/content/develop/index.md) |
+| Component behavior and runnable commands | Short component README and source |
+| Architecture views and text alternatives | [Develop architecture](site/content/develop/architecture.md) and its [LikeC4 model](site/model) |
 | Contribution and agent conventions | CONTRIBUTING.md, AGENTS.md and focused style/UI guides |
-| Published version/artifact/notes conventions | Release conventions |
+| Version and artifact conventions | [Release policy](release-policy.md) |
+| Published release notes | The GitHub Release body for the exact tag |
 
 Write for humans first, with bounded pages, short paragraphs and descriptive links.
-Use steps for tasks and tables for real comparisons; keep Mermaid understandable in source.
+Use steps for tasks and tables for real comparisons. Put stop conditions immediately before the action they govern.
+Keep a detail when it helps a reader act, understand a boundary or recover safely.
+Follow the [manual authoring and verification guide](site/README.md) for Markdown and LikeC4 changes.
 Link canonical instructions instead of duplicating them and update the fact's owner when behavior changes.
 Distinguish implemented capabilities from unavailable features, synthetic evidence from real hardware, and generated candidates from published releases.
 Check local paths and anchors when changing navigation.
