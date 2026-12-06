@@ -1,5 +1,5 @@
 specification {
-  element client { style { shape person } }
+  element client
   element component
   element store { style { shape storage } }
 }
@@ -40,7 +40,7 @@ views {
   view dependencies {
     title 'Where may Server reference Infrastructure?'
     include web, server, app, domain, infra
-    autoLayout TopBottom
+    autoLayout TopBottom 36 32
   }
 
   dynamic view access {
@@ -68,13 +68,13 @@ views {
   view index {
     title 'Where do camera and management requests enter?'
     include camera, web, edge, server, registry
-    autoLayout LeftRight
+    autoLayout TopBottom 36 32
   }
 
   view storage {
     title 'Which state survives a restart?'
     include infra, db, spool, cache, preview
-    autoLayout TopBottom
+    autoLayout TopBottom 36 32
   }
 
   dynamic view ingest {
