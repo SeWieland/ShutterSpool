@@ -40,16 +40,27 @@ The Web build copies the browser app into Server's `wwwroot`.
 
 If you already run ShutterSpool on this machine, keep its database, workspace files, User Secrets and encryption key together. To start fresh alongside it, use a separate Docker environment, user profile and checkout. Docker volume names are fixed, checkouts under one profile share secrets, and each checkout stores workspace files in `.data/workspaces-dev` by default.
 
-For the new workspace, choose local usernames and strong random passwords. Generate a UUID for the ShutterSpool administrator and a random 32-byte encryption key encoded in base64. From `src/ShutterSpool.AppHost`, substitute these values in the commands below. If you're restarting an existing workspace with its saved settings, skip the secret commands and go straight to `aspire start`.
+If you're restarting with saved settings, go straight to `aspire start`. For a new workspace, create a JSON file outside the checkout that only your account can read. Fill it in using a text editor. This keeps passwords and the encryption key out of your shell history.
+
+```json
+{
+  "Parameters": {
+    "postgres-password": "<random database password>",
+    "keycloak-administrator": "<local Keycloak administrator username>",
+    "keycloak-administrator-password": "<random Keycloak password>",
+    "shutterspool-administrator": "<local ShutterSpool username>",
+    "shutterspool-administrator-password": "<random ShutterSpool password>",
+    "shutterspool-administrator-subject": "<new UUID>",
+    "security-encryption-key": "<32 random bytes encoded in base64>"
+  }
+}
+```
+
+From `src/ShutterSpool.AppHost`, import the file with `dotnet user-secrets set < /path/to/private/settings.json` in a POSIX shell. In PowerShell, use `Get-Content -Raw -LiteralPath 'C:\private\settings.json' | dotnet user-secrets set`. Keep the saved settings private for as long as you use the workspace.
+
+Start the app and wait for Server.
 
 ```sh
-dotnet user-secrets set Parameters:postgres-password '<local database password>'
-dotnet user-secrets set Parameters:keycloak-administrator '<local Keycloak administrator username>'
-dotnet user-secrets set Parameters:keycloak-administrator-password '<local Keycloak administrator password>'
-dotnet user-secrets set Parameters:shutterspool-administrator '<local ShutterSpool username>'
-dotnet user-secrets set Parameters:shutterspool-administrator-password '<local ShutterSpool password>'
-dotnet user-secrets set Parameters:shutterspool-administrator-subject '<UUID>'
-dotnet user-secrets set Parameters:security-encryption-key '<base64-encoded 32-byte key>'
 aspire start --non-interactive
 aspire wait server --timeout 180 --non-interactive
 ```
