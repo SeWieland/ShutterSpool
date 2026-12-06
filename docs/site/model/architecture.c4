@@ -1,0 +1,154 @@
+specification {
+  element client { style { shape person } }
+  element component
+  element store { style { shape storage } }
+}
+
+model {
+  web = client 'Web client'
+  camera = client 'Camera'
+  server = component 'Server'
+  app = component 'Application'
+  domain = component 'Domain'
+  infra = component 'Infrastructure'
+  db = store 'Workspace PostgreSQL'
+  spool = store 'Original spool'
+  registry = store 'Control PostgreSQL'
+  edge = component 'Camera edge'
+  worker = component 'Workflow worker'
+  provider = component 'Destination'
+  cache = store 'Valkey'
+  preview = component 'Preview service'
+
+  web -> server 'Generated HTTP client'
+  server -> app 'Calls use cases'
+  server -> infra 'Composition only'
+  infra -> app 'Implements ports'
+  infra -> domain 'Applies policies'
+  app -> domain 'Uses policies'
+
+  camera -> edge 'FTP or FTPS'
+  edge -> server 'Private keyed callbacks'
+  server -> registry 'Resolves workspace'
+  infra -> db 'Workflow authority'
+  infra -> spool 'Immutable originals'
+  infra -> cache 'Disposable hints'
+  infra -> preview 'Disposable derivatives'
+}
+
+views {
+  view dependencies {
+    title 'Where may Server reference Infrastructure?'
+    include web, server, app, domain, infra
+    autoLayout TopBottom
+  }
+
+  dynamic view access {
+    title 'When may a protected read return media?'
+    variant sequence
+    web -> server 'Send token and workspace'
+    alt {
+      when 'Invalid token or workspace' {
+        web <- server 'Deny access'
+      }
+      else 'Valid token and workspace' {
+        server -> db 'Check current grant, role and visibility'
+        alt {
+          when 'Permission missing or unconfirmed' {
+            web <- server 'Withhold private data'
+          }
+          else 'Authorized and visible' {
+            web <- server 'Return permitted media'
+          }
+        }
+      }
+    }
+  }
+
+  view index {
+    title 'Where do camera and management requests enter?'
+    include camera, web, edge, server, registry
+    autoLayout LeftRight
+  }
+
+  view storage {
+    title 'Which state survives a restart?'
+    include infra, db, spool, cache, preview
+    autoLayout TopBottom
+  }
+
+  dynamic view ingest {
+    title 'What does a successful camera upload reply acknowledge?'
+    variant sequence
+    edge -> app 'Start admitted upload'
+    app -> spool 'Stream and flush bytes'
+    app -> db 'Record byte receipt'
+    edge -> app 'Report protocol success'
+    alt {
+      when 'Receipt matches completed upload' {
+        app -> db 'Commit Asset and ingest operation'
+        edge <- app 'Acknowledge acceptance'
+      }
+      else 'Evidence incomplete' {
+        app -> db 'Keep pending or quarantine'
+      }
+    }
+  }
+
+  dynamic view delivery {
+    title 'What survives an uncertain destination write?'
+    variant sequence
+    app -> db 'Freeze release and routing inputs'
+    worker -> db 'Record route and claim work'
+    worker -> spool 'Check byte count and SHA-256'
+    alt {
+      when 'Original missing or check fails' {
+        worker -> db 'Record ORIGINAL_UNAVAILABLE'
+      }
+      else 'Original verified' {
+        worker -> provider 'Write to recorded target'
+        alt {
+          when 'Provider confirms' {
+            worker -> db 'Record delivery evidence'
+          }
+          else 'Outcome uncertain' {
+            worker -> provider 'Check the same target'
+            worker -> db 'Record proof, conflict or ambiguity'
+          }
+        }
+      }
+    }
+  }
+
+  dynamic view credentials {
+    title 'Which secret can be recovered?'
+    variant sequence
+    alt {
+      when 'Source ingress' {
+        server -> db 'Store a keyed verifier'
+        edge -> server 'Submit Source credentials'
+        server -> db 'Read verifier for comparison'
+      }
+      else 'Destination delivery' {
+        server -> db 'Store authenticated ciphertext'
+        worker -> db 'Read encrypted credential'
+        worker -> provider 'Authenticate for this operation'
+      }
+    }
+  }
+
+  dynamic view removal {
+    title 'When may a worker remove an original?'
+    variant sequence
+    worker -> db 'Check authority, protections and active use'
+    alt {
+      when 'Authority missing, protected or still in use' {
+        worker -> db 'Keep original and record reason'
+      }
+      else 'Removal authorized and use fenced' {
+        worker -> spool 'Remove exact object'
+        worker -> db 'Record removal progress'
+      }
+    }
+  }
+}
