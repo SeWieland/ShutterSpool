@@ -154,6 +154,7 @@ browserTest('the phone menu opens the Trash task', async (page) => {
   await page.goto(new URL('/', origin).href)
   await page.getByRole('button', { name: 'Open menu' }).click()
   const topics = page.getByRole('dialog').getByRole('navigation', { name: 'Manual topics' })
+  await topics.waitFor()
   assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
   await topics.getByRole('link', { name: 'Restore a Capture from Trash' }).click()
   await page.getByRole('heading', { level: 1, name: 'Restore a Capture from Trash' }).waitFor()
