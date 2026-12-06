@@ -120,7 +120,9 @@ class ReleasePackageTests(unittest.TestCase):
                             "certificates/README.md", "operations/README.md"}
                 self.assertEqual(set(), required - files)
                 for entry in ("README.md", "certificates/README.md", "operations/README.md"):
-                    markdown = bundle.read(entry).decode()
+                    packaged = bundle.read(entry)
+                    self.assertEqual((build_release.ROOT / "deploy" / entry).read_bytes(), packaged, entry)
+                    markdown = packaged.decode()
                     for link in re.findall(r"\]\(([^)]+)\)", markdown):
                         target = urlsplit(link)
                         if target.scheme:

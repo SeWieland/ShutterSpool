@@ -94,8 +94,9 @@ An occupied workspace uses the ordinary retention settings and impact review.
 
 ### Upgrade databases
 
-An earlier pre-alpha invitation schema is incompatible with the current schema, despite sharing its migration identifier. The ordinary upgrade command cannot transform that already-applied schema.
-Use a fresh disposable fixture or deliberate manual schema reconciliation before proceeding. Preserve existing databases, media and keys; do not reset retained data or rewrite migration history to force an upgrade.
+Before stopping writers, check `upgradeBaseline` in the candidate's `release-manifest.json`. Its `publishedRelease` must match the installed manifest's version prefixed with `v`. A fresh-install-only package, a different predecessor or an incompatible pre-alpha schema requires a [fresh installation](#moving-from-an-older-pre-alpha-installation). Preserve the existing databases, media and keys.
+
+For a matching predecessor, follow [Upgrade and rollback](#upgrade-and-rollback). Run the command below only when `tenantMigrations` is `true`. When it is `false`, continue with package validation there.
 
 After [stopping writers](#stop-writers-before-capture) and capturing an eligible complete backup:
 
@@ -191,6 +192,18 @@ Do not regenerate missing keys. A successful dump is not restore proof.
 Acknowledgements and edits after the recovery point are absent; restoring cannot undo remote deliveries.
 
 If you enable the independent recovery checkpoint, keep writer startup, restore selection and traffic admission under your independent authority's procedure. It must confirm the archive's eligibility and verify the restored data and access revisions against its current record. The ordinary startup commands below apply to installations without that profile.
+
+### Independent recovery checkpoint
+
+With writers stopped, verify each workspace and storage identity and register its initial revisions with your independent authority. In `ShutterSpool:RecoveryCheckpoint`, enable `Enabled`, set a stable installation UUID in `InstallationId` and set `UnixSocketPath` to the absolute path of the authority's Unix socket. Mount it for Server and maintenance with access limited to those consumers and the operator. At first enrollment only, initialize `.shutterspool-erasure-generation` in each verified storage root to ASCII `0`.
+
+After an interruption, a missing marker or uncertain receipt, keep writers, admission and deliveries fenced. Keep that fence when enrolling a workspace with existing erasure work. Run the maintenance reconciliation with the verified configuration and roots:
+
+```sh
+docker compose run --rm --no-deps maintenance --workspace-reconcile-checkpoints
+```
+
+Keep the installation closed until the authority confirms tenant and storage generations, access revisions and recovery eligibility. Never recreate a lost marker as a fresh enrollment.
 
 ## Stop writers before capture
 
