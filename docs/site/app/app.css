@@ -1,0 +1,90 @@
+@font-face {
+  font-family: Manrope;
+  src: url("../../../src/ShutterSpool.Web/public/Manrope.ttf") format("truetype");
+  font-display: swap;
+  font-weight: 200 800;
+}
+
+@theme {
+  --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
+}
+
+.dark {
+  --ui-bg: #111315;
+  --ui-bg-muted: #1b1e22;
+  --ui-bg-elevated: #1b1e22;
+  --ui-border: #3c424a;
+  --ui-text: #f0f3f7;
+  --ui-text-muted: #b4beca;
+  --ui-primary: #6d92ff;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #6d92ff;
+  outline-offset: 3px;
+}
+
+.manual-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  padding-block: 0.3rem;
+}
+
+.manual-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 750;
+}
+
+.manual-edition {
+  color: var(--ui-text-muted);
+  font-size: 0.75rem;
+  margin-inline-start: 2.6rem;
+}
+
+.manual-edition:hover,
+.help a {
+  text-decoration: underline;
+}
+
+.help {
+  width: min(calc(100% - 2rem), 42rem);
+  margin: clamp(2.5rem, 8vw, 6rem) auto;
+}
+
+.help h1 {
+  font-size: 2rem;
+  font-weight: 750;
+  margin-block-end: 1rem;
+}
+
+.help p + p,
+.help-choices {
+  margin-block-start: 1rem;
+}
+
+.help-choices {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+}
+
+.help a {
+  color: var(--ui-primary);
+  display: inline-block;
+  padding-block: 0.65rem;
+}
+
+@media (max-width: 24rem) {
+  /* Let Docus's source and issue links wrap in the page footer. */
+  main .whitespace-nowrap:has(a[href$="/issues/new/choose"]) {
+    white-space: normal;
+  }
+
+  main .flex:has(> a[href$="/issues/new/choose"]) {
+    flex-wrap: wrap;
+  }
+}

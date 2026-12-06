@@ -29,6 +29,8 @@ A locally built package is not a published release. Inspect its manifest and ver
 
 ## Developing ShutterSpool
 
+The [manual workspace guide](site/README.md) lists the pinned toolchain and commands for building the standalone Docus preview.
+
 Start with [contributing](../CONTRIBUTING.md), then choose a reference:
 
 | Guide | What you will learn |

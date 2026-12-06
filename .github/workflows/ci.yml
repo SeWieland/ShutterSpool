@@ -34,7 +34,76 @@ jobs:
           allow-ghsas: GHSA-vm9r-h74p-hg97
           comment-summary-in-pr: never
 
+  docs:
+    name: Verify static manual
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: docs/site
+    outputs:
+      coverage-id: ${{ steps.coverage.outputs.artifact-id }}
+    steps:
+      - name: Check out source
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: docs/site/package.json
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - name: Install locked documentation dependencies
+        run: |
+          npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
+          npm ci --engine-strict --ignore-scripts
+      - name: Test documentation build and version helpers
+        run: |
+          mkdir -p "$RUNNER_TEMP/docs-coverage"
+          node --test --experimental-test-coverage \
+            --test-coverage-include 'build/**' --test-coverage-include 'shared/**' \
+            --test-reporter spec --test-reporter-destination stdout \
+            --test-reporter lcov --test-reporter-destination "$RUNNER_TEMP/docs-node.info" tests/*.test.mjs
+          sed 's@^SF:@SF:docs/site/@' "$RUNNER_TEMP/docs-node.info" > "$RUNNER_TEMP/docs-coverage/docs-node.info"
+      - name: Install Chromium
+        run: npx --no playwright install --with-deps chromium
+      - name: Build and verify the static manual
+        env:
+          SHUTTERSPOOL_DOCS_SOURCE_COMMIT: ${{ steps.checkout.outputs.commit }}
+          SHUTTERSPOOL_DOCS_SAMPLE: "1"
+          SHUTTERSPOOL_DOCS_BROWSER_COVERAGE: ${{ runner.temp }}/docs-browser-coverage
+        run: |
+          npm run build
+          python -m http.server 8080 --bind 127.0.0.1 --directory .output/public &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --retry 8 --retry-all-errors --retry-delay 1 --fail --silent --output /dev/null http://127.0.0.1:8080/edition.json
+          npm run test:static
+          report="$SHUTTERSPOOL_DOCS_BROWSER_COVERAGE/lcov.info"
+          awk '/^SF:/ { help = $0 == "SF:docs/site/app/pages/help/[[topic]].vue" } help && /^DA:[0-9]+,[1-9][0-9]*/ { covered = 1 } END { exit !covered }' "$report"
+          cp "$report" "$RUNNER_TEMP/docs-coverage/docs-browser.info"
+          # The verified static files are the artifact. Hidden maps are only used by the coverage reader.
+          find .output/public -type f -name '*.map' -delete
+      - name: Upload manual coverage
+        id: coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-docs-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/docs-coverage/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the tested manual
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site-${{ steps.checkout.outputs.commit }}-attempt-${{ github.run_attempt }}
+          path: docs/site/.output/public/
+          if-no-files-found: error
+
   verify:
+    needs: docs
+    if: ${{ !cancelled() || needs.docs.result != 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -42,6 +111,9 @@ jobs:
       SHUTTERSPOOL_REQUIRE_POSTGRES_TESTS: "true"
       SHUTTERSPOOL_INGEST_TEST_CONNECTION: "Host=localhost;Port=5432;Username=postgres;Database=postgres;Password=controlled-ci-password"
     steps:
+      - name: Require static manual verification
+        if: ${{ needs.docs.result != 'success' }}
+        run: exit 1
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,6 +253,7 @@ jobs:
           path: ${{ runner.temp }}/ci/dotnet-tests.log
           retention-days: 7
   analyze:
+    needs: docs
     name: SonarQube analysis
     # Fork and Dependabot pull requests do not receive the analysis credential.
     if: >-
@@ -255,7 +328,7 @@ jobs:
             /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py,tests/verify-keycloak-bootstrap.ps1" \
             /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql" \
             /d:sonar.cs.vscoveragexml.reportsPaths="$RUNNER_TEMP/ci-coverage/dotnet.xml" \
-            /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info" \
+            /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info,$RUNNER_TEMP/docs-coverage/docs-node.info,$RUNNER_TEMP/docs-coverage/docs-browser.info" \
             /d:sonar.python.coverage.reportPaths="$RUNNER_TEMP/ci-coverage/python.xml"
       - name: Build for analysis
         run: dotnet build ShutterSpool.slnx --no-restore --no-incremental --disable-build-servers
@@ -304,6 +377,11 @@ jobs:
         with:
           artifact-ids: ${{ steps.coverage.outputs.artifact-id }}
           path: ${{ runner.temp }}/ci-coverage
+      - name: Download manual coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.docs.outputs.coverage-id }}
+          path: ${{ runner.temp }}/docs-coverage
       - name: Upload analysis
         id: upload
         env:

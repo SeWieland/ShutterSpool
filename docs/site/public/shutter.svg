@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="64" height="64" viewBox="-445 -445 890 890" color="#527dff"
+     fill="currentColor" role="img" aria-labelledby="name description">
+  <title id="name">ShutterSpool</title>
+  <desc id="description">Three ribbon folds encircle six shutter blades. The hexagonal aperture is open.</desc>
+  <rect x="-445" y="-445" width="890" height="890" fill="#03165c"/>
+  <defs>
+    <path id="ribbon" d="M-272.283 -146.949 C-243.047 -281.208 -131.514 -402 0 -402 C130 -402 232 -309 247.985 -175.523 C256.985 -100.523 252 -36 236 24 C228 -105 132 -246 6 -278 C-102 -309 -225 -260 -272.283 -146.949 Z"/>
+    <path id="blade" d="M-4.225 -85.318 L159.63 -85.318 A181 181 0 0 0 47.374 -174.69 Z"
+          stroke="currentColor" stroke-width="8" stroke-linejoin="round"/>
+  </defs>
+  <use xlink:href="#ribbon"/>
+  <use xlink:href="#ribbon" transform="rotate(120)"/>
+  <use xlink:href="#ribbon" transform="rotate(240)"/>
+  <use xlink:href="#blade"/>
+  <use xlink:href="#blade" transform="rotate(60)"/>
+  <use xlink:href="#blade" transform="rotate(120)"/>
+  <use xlink:href="#blade" transform="rotate(180)"/>
+  <use xlink:href="#blade" transform="rotate(240)"/>
+  <use xlink:href="#blade" transform="rotate(300)"/>
+</svg>
