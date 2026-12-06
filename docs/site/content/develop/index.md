@@ -1,28 +1,28 @@
 ---
-title: Developing ShutterSpool
-description: Start the app from a public checkout, verify the local workspace, and find the code behind a photograph’s path.
+title: Run ShutterSpool from source
+description: Start the local app, sign in and open Gallery to verify that your checkout works.
 ---
 
 ## Prepare the checkout
 
 Install Git with Git LFS, [.NET SDK 11.0.100](../../../../global.json), [Node.js 26 and npm 12.2.3](../../../../src/ShutterSpool.Web/package.json), Aspire CLI **17.0.0**, and Docker with Linux containers. Start Docker. Restore and build fetch public dependencies, including pinned camera-edge image metadata from Docker Hub.
 
-To start with a new checkout, open a terminal in the folder where you want the repository.
+Clone the repository into your development folder.
 
 ```sh
 git clone https://github.com/SeWieland/ShutterSpool.git
 cd ShutterSpool
 ```
 
-For a released edition, switch to the full product tag shown on the manual, including any prerelease suffix. Replace `EDITION_TAG` with that tag before running the command.
+For a released edition, replace `EDITION_TAG` with the full tag shown on the manual, including its prerelease suffix.
 
 ```sh
 git switch --detach EDITION_TAG
 ```
 
-For an unreleased preview, **Read the Markdown source** opens the Git revision used by the manual. You can pass that commit to `git switch --detach` to follow the preview. If you're working on a topic branch, use that checkout's `docs/site/content/develop/index.md` and continue from its repository root.
+For a preview, **Read the Markdown source** gives you the commit to use in place of the tag. On a topic branch, follow this page in your own checkout.
 
-Run the following at the repository root.
+At the repository root, restore dependencies and build the browser app.
 
 ```sh
 git lfs pull
@@ -82,7 +82,9 @@ Run `aspire stop` in `src/ShutterSpool.AppHost` when you finish. It leaves local
 
 ## Find the code to change
 
-Trace an upload in [Acceptance and recovery](./architecture.md#acceptance-and-recovery), then follow [release and delivery](./architecture.md#release-and-delivery). Use the [source map](../../../../src/README.md) to choose the owning component and its local check. For Android, start with the [Mobile guide](../../../../src/ShutterSpool.Mobile/README.md#build-and-check).
+Before changing a project reference, check [where Server may reference Infrastructure](./architecture.md#project-dependencies). Before changing a media endpoint, follow [the protected read and its denied branch](./architecture.md#workspace-access).
+
+For changes to an upload, trace [acceptance and recovery](./architecture.md#acceptance-and-recovery), then [release and delivery](./architecture.md#release-and-delivery). Use the [source map](../../../../src/README.md) to find the owning component and its local check. For Android, start with the [Mobile guide](../../../../src/ShutterSpool.Mobile/README.md#build-and-check).
 
 ## Edit the manual
 
