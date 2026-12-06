@@ -157,3 +157,11 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   assert.equal(new URL(page.url()).hash, '#send-a-test-photograph')
 })
+
+for (const topic of ['install', 'recovery']) {
+  browserTest(`the ${topic} procedure fits a narrow phone screen`, async (page) => {
+    const response = await page.goto(new URL(`/operate/${topic}`, origin).href)
+    assert.equal(response.status(), 200)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }, { viewport: { width: 320, height: 786 } })
+}

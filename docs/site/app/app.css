@@ -78,6 +78,10 @@ button:focus-visible {
   padding-block: 0.65rem;
 }
 
+main :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 24rem) {
   /* Let Docus's source and issue links wrap in the page footer. */
   main .whitespace-nowrap:has(a[href$="/issues/new/choose"]) {
