@@ -1,3 +1,16 @@
 {
-  "name": "shutterspool"
+  "name": "shutterspool",
+  "styles": {
+    "defaults": {
+      "size": "xs"
+    },
+    "theme": {
+      "sizes": {
+        "xs": {
+          "width": 142,
+          "height": 54
+        }
+      }
+    }
+  }
 }
