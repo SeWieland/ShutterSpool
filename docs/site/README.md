@@ -26,15 +26,29 @@ Open the `manual` endpoint from the Aspire resource list. When finished, stop th
 ```sh
 npm test
 npm run build
-docker build --tag shutterspool-manual-preview .
-docker run --rm --publish 127.0.0.1:8080:8080 shutterspool-manual-preview
+python -m http.server 8080 --bind 127.0.0.1 --directory .output/public
 ```
 
-Open `http://localhost:8080`. Nginx runs without root privileges. The image serves the same static tree as `.output/public`, with real 404 responses. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. Set `SHUTTERSPOOL_DOCS_SAMPLE=1` during the build to exercise exact-version Help against the [sample](build/release.example.json). The sample uses a fictional tag. Preview and sample artifacts are for local or CI use. A hosted edition requires a completed release and its matching source, package and release notes.
+Open `http://127.0.0.1:8080`. The Python 3 standard library server serves `.output/public` on loopback and returns HTTP 404 for missing pages. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. A hosted edition requires a completed release and its matching source, package and release notes.
 
-To run the browser smoke check, install Chromium with `npx --no playwright install chromium` and run `npm run test:static` against the sample image on port 8080.
+For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The sample uses a fictional tag.
 
-The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>` after the checked-out revision. An archive includes HTML, search data, and assets together.
+```sh
+export SHUTTERSPOOL_DOCS_SAMPLE=1
+```
+
+```powershell
+$env:SHUTTERSPOOL_DOCS_SAMPLE = '1'
+```
+
+Keep the Python server running. In a second terminal in `docs/site`, set `SHUTTERSPOOL_DOCS_SOURCE_COMMIT` to the same checkout revision, then run these commands.
+
+```sh
+npx --no playwright install chromium
+npm run test:static
+```
+
+The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>-attempt-<n>` after the checked-out revision and workflow attempt. The archive includes the tested HTML, search data, and assets. Source maps used for coverage stay out of the archive.
 
 ## Author content
 
