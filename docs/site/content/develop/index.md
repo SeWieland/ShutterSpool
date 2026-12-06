@@ -5,9 +5,24 @@ description: Start the app from a public checkout, verify the local workspace, a
 
 ## Prepare the checkout
 
-Install Git with Git LFS, the [.NET SDK](../../../../global.json), [Node.js and npm](../../../../src/ShutterSpool.Web/package.json), Aspire CLI **17.0.0**, and Docker with Linux containers. Start Docker. Restore and build steps fetch public dependencies and the frontend also reads the pinned camera-edge image metadata from Docker Hub.
+Install Git with Git LFS, [.NET SDK 11.0.100](../../../../global.json), [Node.js 26 and npm 12.2.3](../../../../src/ShutterSpool.Web/package.json), Aspire CLI **17.0.0**, and Docker with Linux containers. Start Docker. Restore and build fetch public dependencies, including pinned camera-edge image metadata from Docker Hub.
 
-From a checkout of this revision, run the following at the repository root.
+To start with a new checkout, open a terminal in the folder where you want the repository.
+
+```sh
+git clone https://github.com/SeWieland/ShutterSpool.git
+cd ShutterSpool
+```
+
+For a released edition, switch to the full product tag shown on the manual, including any prerelease suffix. Replace `EDITION_TAG` with that tag before running the command.
+
+```sh
+git switch --detach EDITION_TAG
+```
+
+For an unreleased preview, **Read the Markdown source** opens the Git revision used by the manual. You can pass that commit to `git switch --detach` to follow the preview. If you're working on a topic branch, use that checkout's `docs/site/content/develop/index.md` and continue from its repository root.
+
+Run the following at the repository root.
 
 ```sh
 git lfs pull
