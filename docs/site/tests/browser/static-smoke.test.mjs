@@ -66,19 +66,21 @@ browserTest('every full-size architecture diagram opens on an opaque white backg
   const views = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
   assert.equal(new Set(views).size, 8)
   for (const view of views) {
-    assert.equal(new URL(view).origin, origin.origin)
+    const url = new URL(view)
+    assert.equal(url.origin, origin.origin)
+    assert.match(url.pathname, /^\/diagrams\/[\w-]+$/)
+    const expected = `/media/architecture/${url.pathname.split('/').pop()}.png`
     await page.goto(view)
-    const source = await page.getByRole('link', { name: 'Open original PNG' }).getAttribute('href')
-    assert.match(source, /^\/media\/architecture\/[\w-]+\.png$/)
-    const corner = await page.evaluate(async (source) => {
-      const image = new Image()
-      image.src = source
+    assert.equal(await page.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), expected)
+    const displayed = page.getByRole('region').getByRole('img')
+    assert.equal(await displayed.getAttribute('src'), expected)
+    const corner = await displayed.evaluate(async (image) => {
       await image.decode()
       const context = new OffscreenCanvas(1, 1).getContext('2d')
       context.drawImage(image, 0, 0)
       return [...context.getImageData(0, 0, 1, 1).data]
-    }, source)
-    assert.deepEqual(corner, [255, 255, 255, 255], source)
+    })
+    assert.deepEqual(corner, [255, 255, 255, 255], expected)
   }
 })
 
