@@ -160,12 +160,12 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(new URL(page.url()).hash, '#send-a-test-photograph')
 })
 
-browserTest('a contributor opens the project relationship and returns to the article', async (page) => {
+browserTest('a contributor explores project dependencies and returns to the article', async (page) => {
   await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
-  const relationship = page.locator('likec4-view[view-id="dependencies"] [aria-label*="Composition only"]').first()
-  await relationship.press('Enter')
+  const view = page.locator('likec4-view[view-id="dependencies"]')
+  await view.getByRole('button', { name: 'Explore diagram' }).press('Enter')
   const explorer = page.getByRole('dialog')
-  await explorer.getByRole('button', { name: 'Browse Server relationships' }).waitFor({ state: 'attached' })
+  await explorer.getByLabel(/Relationship from Server to Infrastructure.*Composition only/).waitFor({ state: 'attached' })
   await page.keyboard.press('Escape')
   await explorer.waitFor({ state: 'hidden' })
   assert.equal(new URL(page.url()).hash, '#project-dependencies')
