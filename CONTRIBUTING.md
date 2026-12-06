@@ -1,8 +1,5 @@
 # Contributing to ShutterSpool
 
-Start with the [source map](src/README.md) and [architecture views](docs/site/content/develop/architecture.md).
-The [documentation index](docs/README.md) separates photographer, operator and developer tasks.
-
 ## Set up a checkout
 
 Follow the [Develop manual](docs/site/content/develop/index.md#prepare-the-checkout) for the pinned tools, locked restore and first check.
@@ -26,6 +23,7 @@ Camera edges are opt-in and require their documented ports and certificate setup
 
 ## Make a focused change
 
+Find the code you need in the [source map](src/README.md). The [architecture views](docs/site/content/develop/architecture.md) show how the components work together.
 Explain the observable problem and intended result. Preserve durable acceptance, original identity, privacy and recovery boundaries.
 Follow [code style](docs/style.md) and, for visible changes, the [UI guidance](docs/ui.md).
 Add meaningful regression checks for changed behavior and choose the relevant real PostgreSQL/filesystem checks when persistence or concurrency changes.
@@ -35,6 +33,7 @@ If an HTTP contract changes, build Server's OpenAPI output and regenerate the cl
 
 ## Update the documentation
 
+The [documentation index](docs/README.md) points to guides for photographers, operators and developers.
 Update the reader's task in the same change as the behavior. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
 
 | Change | Update and check |

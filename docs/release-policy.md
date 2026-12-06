@@ -62,7 +62,8 @@ Operators download `shutterspool-compose.zip` and `shutterspool-compose.zip.sha2
 
 ## Published notes
 
-The published GitHub Release body is the canonical release-note text. The [manual changelog](site/content/changelog.md) uses the body for the exact documented tag.
+GitHub is the canonical home of the release notes. The changelog for a published manual edition must use the GitHub Release body for that edition's exact tag.
+The [static preview changelog](site/content/changelog.md) labels its edition as a preview and links to GitHub Releases.
 Each entry identifies version/date, useful highlights, important fixes, upgrade actions or breaking changes, known limitations and the complete technical change list.
 Omit empty sections and preserve security, media-loss and recovery consequences.
 Describe observable improvements instead of narrating commits or internal classes.
