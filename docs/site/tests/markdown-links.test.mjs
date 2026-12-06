@@ -30,3 +30,15 @@ test('renders revision-relative Markdown without editing its source', () => {
     '[camera](./camera.md)',
   ])
 })
+
+test('links the packaged procedures in both directions inside the hosted manual', () => {
+  for (const [source, link, expected] of [
+    ['operate/index.md', '../../../../deploy/README.md#get-a-published-release', '/operate/install#get-a-published-release'],
+    ['../../../deploy/README.md', 'operations/README.md', '/operate/recovery'],
+    ['../../../deploy/operations/README.md', '../certificates/README.md#required-files', '/operate/certificates#required-files'],
+  ]) {
+    const node = { type: 'link', url: link }
+    rewriteMarkdownLinks(source, '/__source__')(node)
+    assert.equal(node.url, expected)
+  }
+})

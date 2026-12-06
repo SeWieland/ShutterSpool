@@ -23,12 +23,7 @@ There is no adoption of an older installation. Keep existing databases, media an
 
 ### Prepare the boundaries
 
-Keep Server and camera edges stopped while preparing:
-
-1. An empty control database and an empty database per workspace, each with a migration owner and a separate restricted runtime login. Runtime logins must not own databases/schemas, create objects, inherit other roles or hold privileged PostgreSQL attributes.
-2. Database connection grants limited to the intended roles, with `PUBLIC` access revoked. Tenant roles must have no access to the control database or another tenant. The provisioning command grants required schema/table access inside its selected database.
-3. An empty, filesystem-enforced allocation per workspace. Use bounded volumes or native filesystem quotas; a directory or bind mount alone does not enforce a budget. Total allocations must fit usable capacity after reserves and other host data.
-4. The first Owner's verified OIDC issuer and subject, plus the identity of the trusted operator performing setup. Deployment administration alone grants no workspace membership.
+Stop Server and all edges. Use empty control and workspace databases with a migration owner, distinct restricted runtime logins and no PUBLIC access. Runtime roles may connect only to their own database and must lack ownership, role inheritance, DDL and privileged attributes. Verify the initial Owner's exact issuer/subject and the setup operator. Prepare a separate empty, filesystem-enforced allocation for each workspace. The sum of allocations must fit usable host capacity after reserves.
 
 For the bundled PostgreSQL example, `package/workspace-databases.sql` creates `shutterspool_control` and `shutterspool_studio`, the migration owner and the two runtime roles.
 Supply `CONTROL_RUNTIME_PASSWORD`, `STUDIO_RUNTIME_PASSWORD` and `MIGRATION_PASSWORD` as exported environment variables through your private secret-management process; do not place their values in command history.
@@ -46,67 +41,17 @@ Use normal PostgreSQL administration for additional workspaces or an external da
 
 ### Configure once
 
-The package uses standard .NET configuration with three files:
+Use the supplied example names or change every matching database, workspace definition and connection. Keep credentials out of the shared base.
 
-| File under `config/` | Contents | Consumers |
-| --- | --- | --- |
-| `appsettings.json` | Shared defaults and workspace definitions: allocations, paths and initial identities. | Server and maintenance |
-| `appsettings.Production.json` | Runtime connection strings, application secrets and production-only settings. | Server only |
-| `appsettings.Maintenance.json` | Runtime connections needed for validation, migration connections and retained deployment and workspace keys. | Maintenance only |
+| File under `config/` | Supply |
+| --- | --- |
+| `appsettings.json` | Shared `ShutterSpool:Workspaces:UsableCapacityBytes` and each definition's `AllocatedBytes`, `StorageRoot`, `OwnerIssuer`, `OwnerSubject` and `SetupOperatorIdentity`. Match the container target in both workspace mounts. |
+| `appsettings.Production.json` | Runtime connection strings for `shutterspool-control` and `Workspaces:studio:Runtime`, plus runtime secrets. |
+| `appsettings.Maintenance.json` | The same runtime connections and encryption keys, plus `shutterspool-control-migration` and `Workspaces:studio:Migration` connections for those databases. |
 
-Edit the supplied files for your installation. Server selects Production; the operator container selects Maintenance.
-.NET loads `appsettings.json` and the selected environment file automatically, with normal environment-variable/command-line overrides.
-There are no custom file readers or configuration-loading hooks.
-Keep allocation and identity definitions in the shared base. Use the private environment files for their credentials and encryption keys. Where both environments consume a key, supply the same value to both.
+All connection strings belong under `ConnectionStrings`. Only maintenance receives migration credentials. Both services run as UID/GID 1654.
 
-The `studio` definition in `appsettings.json` contains its allocation, initial Owner and setup attribution:
-
-```json
-"Workspaces": {
-  "UsableCapacityBytes": 107374182400,
-  "Definitions": {
-    "studio": {
-      "StorageRoot": "/srv/shutterspool/studio",
-      "AllocatedBytes": 107374182400,
-      "OwnerIssuer": "https://identity.example.invalid/realms/shutterspool",
-      "OwnerSubject": "the-verified-subject",
-      "SetupOperatorIdentity": "the-verified-operator"
-    }
-  }
-}
-```
-
-This section belongs inside `ShutterSpool`. `UsableCapacityBytes` is the deployment total after reserves; `AllocatedBytes` is this workspace's fixed share.
-All connection strings belong under `ConnectionStrings`. The Production file uses:
-
-```json
-"ConnectionStrings": {
-  "shutterspool-control": "Host=postgres;Database=shutterspool_control;Username=shutterspool_control_runtime;Password=...",
-  "Workspaces": {
-    "studio": {
-      "Runtime": "Host=postgres;Database=shutterspool_studio;Username=shutterspool_studio_runtime;Password=..."
-    }
-  }
-}
-```
-
-The Maintenance file includes those runtime entries and adds `ConnectionStrings:shutterspool-control-migration` and `ConnectionStrings:Workspaces:studio:Migration`, using the migration owner for those same databases.
-The workspace name is the key in both sections; no connection alias or manually supplied workspace ID is needed.
-Use distinct runtime passwords for the control and each workspace role. The control registry stores provisioning/allocation facts, never connection passwords or authoritative membership grants.
-
-Native Compose configs mount the non-secret base at `/app/appsettings.json`; secrets mount each environment file at its expected `/app/appsettings.*.json` path.
-Normal Server never receives the Maintenance file. Keep credentials out of the shared base.
-The image runs as UID/GID 1654; protect secret JSON files for that consumer. Compose provides per-service access, not encryption of host files.
-
-To add another workspace, add its shared definition and environment connection entries, then mount its allocation in both services in `components/workspaces.yaml`.
-Keep `StorageRoot` equal to the container mount target. Host paths resolve from the package's base Compose file.
-A bind mount exposes the allocation; it does not create a filesystem quota. Give UID/GID 1654 write/traverse access to the root.
-
-Set `ShutterSpool:Destinations:EnabledKinds` to the intended subset of `local` and `webdav`; none are enabled by default.
-Local delivery uses the operator-created `destinations` directory inside the workspace allocation.
-WebDAV denies private/local and special-use addresses unless the operator permits the required CIDR through `ShutterSpool:Destinations:WebDavEgress:AllowedPrivateNetworks`.
-Certificate validation and no-redirect behavior remain required.
-Choose listeners through [camera profiles](../README.md#camera-profiles); apply capability changes during stopped-writer maintenance.
+For another workspace, add its shared definition and matching private connections, plus a separate allocation mounted in both services. Create its restricted roles and database. For WebDAV, enable `webdav` in `ShutterSpool:Destinations:EnabledKinds`. Private addresses require an explicit `ShutterSpool:Destinations:WebDavEgress:AllowedPrivateNetworks` CIDR. Keep certificate validation and no redirects. Apply [camera profile](../README.md#camera-profiles) changes with writers stopped.
 
 ### Initialize and provision
 
@@ -124,20 +69,11 @@ For external PostgreSQL, use its normal service procedure instead of starting `p
 One-off maintenance containers publish no service ports and exit without starting HTTP or workers.
 Only start the normal graph after every workspace provisions successfully.
 
-Provisioning refuses unknown nonempty databases/roots, creates schema, keys, defaults and identity markers, then activates the workspace.
-The initial Owner grant and its operator-attributed audit/result commit together; an audit failure leaves no active initial grant.
-Set `ShutterSpool:Workspaces:Definitions:<name>:SetupOperatorIdentity` before unfinished initial setup can commit. This is a trusted-host attestation, not application authentication of the operator; keep verification evidence in the protected onboarding record.
-Retry the same name and inputs after interruption; changed initial targets or member identity are a conflict.
-Repeating a completed provision never regrants removed membership. Do not erase registry rows, markers or migration history to force a retry.
-Completed provisioning and upgrades do not require a new setup attestation or fabricate historical operator evidence.
-
-Startup validates database identity, privileges, exact schema, keys and storage markers, then completes recovery.
-Resolved mappings remain fixed until restart. Startup does not migrate schemas or replay the initial grant.
-Moving a validated database/root during recovery requires stopped writers and restart; persistent tenant/storage identities must still match.
+On interruption retry the same name, databases, storage and verified identities. A conflict, unknown nonempty root or failed audit leaves setup incomplete. Preserve original data and markers. Startup validates schema, roles, keys and storage identity before recovery. Restart cannot replay a removed Owner grant.
 
 ### Require terms for a new workspace
 
-Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix. Recipients review and accept the current text [when they join](../../docs/workspaces.md#join-an-invited-workspace).
+Before provisioning, set `ShutterSpool:Workspaces:Definitions:<name>:RequireInvitationTerms` to `true` and supply the reviewed plain text in `InvitationTermsText` under the same prefix. Recipients review and accept the current text when they join.
 The exact UTF-8 text determines the version (lowercase SHA-256). An empty text leaves invitations waiting for terms.
 The runtime database role can read the published text. Only stopped-writer maintenance can replace it.
 To revise it, set the new text in the manifest and run the following command using the current workspace ID and published version. Use `unpublished` for the first publication after an empty text.
@@ -212,64 +148,23 @@ Record successful deregistration before disposing of any database, role, files o
 
 ## Prepare invited accounts and recipients
 
-Owners and Administrators [invite by email in ShutterSpool](../../docs/workspaces.md#invite-a-member); routine enrollment needs no per-recipient operator approval or handoff command.
-The backend resolves an existing Keycloak account or creates a new one, saves a tenant-local offer bound to its exact issuer/subject, then requests any needed native setup email.
-The recipient signs in, reviews the workspace and offered role, and explicitly joins. Account setup, an ordinary shared application URL or a matching email address alone grants no membership.
-
-The companion keeps public registration off and supplies the API's boolean `email_verified` claim. Fresh realms default automatic email verification to off, allowing initial Owner sign-in and session restoration without email or SMTP.
-Reconciliation preserves the operator's later native verification setting. Enabling mandatory verification may intentionally require the initial Owner to provide and verify email; ordinary invitations always require verified email at Join.
-Email-based password recovery remains an operator setting, disabled on fresh realms and preserved on existing ones. Initial Owner provisioning remains explicit and locally audited; [Owner login recovery](#owner-login-recovery) uses native facilities.
+Owners and Administrators invite members by email. The verified recipient signs in, reviews the workspace and role and chooses to join. Native account setup and local workspace membership are separate.
 
 ### Configure the enrollment service
 
-The bundled reconciler creates the confidential `shutterspool-enrollment` service client, assigns the `kc-admin-api` default client scope and grants its service account `realm-management/manage-users`.
-This native API privilege permits broad user management in the realm; it is not `realm-admin`. Keep the dedicated credential private to the backend and native reconciler, never in a browser or workspace configuration.
-For an independently operated Keycloak, arrange the equivalent protected service client and native grant with its operator. Other external OIDC providers remain supported for sign-in; this account-resolution/setup automation is Keycloak-specific.
-On independently operated Keycloak versions that require the Admin REST API audience check, assign the built-in `kc-admin-api` scope as a default on the enrollment client. The Server requests client-credentials tokens without an explicit scope. [Keycloak 26.8.2 upgrade guide](https://www.keycloak.org/docs/26.8.2/upgrading/)
+Bundled Keycloak supplies the confidential `shutterspool-enrollment` service client, the `kc-admin-api` default scope and `realm-management/manage-users`. This grants broad realm user management. Protect its credential for backend use only. An independently operated Keycloak needs equivalent configuration. Other OIDC providers support sign-in but need separate enrollment.
 
-Set the following standard .NET configuration under `ShutterSpool:KeycloakEnrollment`:
-
-| Setting | Value |
-| --- | --- |
-| `ServerUrl` | Keycloak base URL reachable by the Server, such as bundled `http://keycloak:8080`; use validated HTTPS across untrusted networks. |
-| `Issuer` | Exact public realm issuer, identical to `ShutterSpool:Security:Authority`. |
-| `Realm` | Native realm name; default `shutterspool`. |
-| `ClientId` | Dedicated service client ID; default `shutterspool-enrollment`. |
-| `ClientSecret` | The private service-client secret, supplied in `config/appsettings.Production.json`. |
-
-The packaged shared `config/appsettings.json` supplies the non-secret settings. Put the same secret in `secrets/keycloak-enrollment-client-secret` for the bundled reconciler and in Production JSON's `ClientSecret` for the Server.
-Apply the [documented consumer permissions](../README.md#configure-and-start), preserve the credential across restarts and coordinate changes in both consumers. No custom `File` configuration reference is needed.
-AppHost generates and persists its development `keycloak-enrollment-client-secret` parameter and supplies it to both consumers automatically.
-
-Native account/profile restrictions belong to Keycloak configuration. They can reject creation; they do not define per-workspace policy or retroactively reject an existing account. ShutterSpool adds no domain list, approved-recipient catalogue or Organizations membership layer.
+Set `ShutterSpool:KeycloakEnrollment` in shared settings with `ServerUrl` reachable from Server, the exact public realm `Issuer`, `Realm` and `ClientId`. Set `ClientSecret` in Production JSON and the matching reconciler secret file. Keep these out of browsers and workspace settings.
 
 ### Configure native email
 
-In Keycloak **Realm settings → Email**, configure a verified sender and Resend SMTP: host `smtp.resend.com`, port `465` with SSL/TLS, authentication enabled, username `resend`, and the protected Resend API key as the password.
-Keep TLS certificate validation enabled and provider credentials in the protected native configuration. The Server does not need a Resend key or an email queue.
-After qualifying native email, enable Keycloak's `resetPasswordAllowed` if users should recover their passwords by email. Without SMTP, use trusted native administration for account recovery.
-This setting does not control administrator-issued account-setup emails.
-See the supported [Keycloak administration guide](https://www.keycloak.org/docs/26.6.4/server_admin/) and [Resend SMTP settings](https://resend.com/docs/send-with-smtp).
-Sender/domain approval, provider credentials, mailbox delivery and operating procedures must be qualified on the actual deployment before onboarding people.
+In Keycloak **Realm settings → Email**, configure an approved sender, SMTP over TLS and protected credentials. For Resend use `smtp.resend.com`, port 465 with SSL, username `resend` and its API key as password. Verify delivery privately before inviting people. Enable `resetPasswordAllowed` only if you intend native email password recovery. Initial Owner sign-in needs no SMTP on a fresh bundled realm. Reconciliation preserves existing native account security policies.
 
 ### Understand setup and retry outcomes
 
-New accounts receive native `VERIFY_EMAIL` and `UPDATE_PASSWORD` setup actions with an explicit 24-hour link. Existing accounts retain their passwords, MFA and other controls.
-An existing unverified account receives verification; password setup is included only when that action is already pending. An already verified account without pending setup needs no email and discovers its invitation in-app.
-If an existing initial Owner has no email, confirm or add the intended address through trusted native administration before inviting that same account by email. Do not create a replacement identity or reset its credentials for another workspace.
+Read the saved invitation separately from setup email status. On **setup email failed**, inspect backend reachability, realm, service account and native SMTP. Resolve disabled, ambiguous or incorrectly configured accounts in trusted identity administration. Use **Retry account setup email** on the saved pending offer. An uncertain submission may already have reached the mailbox. Never copy setup tokens into application URLs or logs.
 
-Account resolution/creation, local offer persistence and email submission are separate commits. A native account can remain after a later failure; ShutterSpool never deletes it as compensation.
-Read the saved-offer result separately from `setupEmailStatus`: `not-required`, `setup-email-sent` or `setup-email-failed`.
-If the offer was saved but setup email failed, preserve it and explicitly retry the same operation through **Retry account setup email** while it remains pending. There is no background mail queue or automatic resend.
-If enrollment is unavailable, check the configured issuer, backend reachability, service-client credential and native grant. An unavailable, disabled or ambiguous account requires trusted identity administration; a rejected new account requires reviewing native profile/policy requirements.
-
-A successful native send reports SMTP submission, not mailbox delivery. A timeout may be uncertain: a message can have been accepted even when its acknowledgement was lost. An explicit retry may send another usable message; there is no exactly-once guarantee and resending does not promise to revoke every earlier link.
-Setup finishes at Keycloak, then the recipient uses the ordinary application URL and a fresh OIDC sign-in. Never copy setup tokens into application URLs, logs or analytics, or manufacture an OIDC callback. Preserve normal callback allowlists and state/nonce/PKCE protections.
-The setup lifespan does not change native password-recovery or other action lifetimes. A stolen usable setup link may give control of the intended account; keep setup emails private.
-
-Local offers expire 24 hours after creation independently of native links. Renewal updates a pending, expired or cancelled offer's role, revision and lifetime and may resend still-needed native setup mail; it does not reset existing credentials or change membership.
-An issued offer survives the inviter's later role change or departure. Cancellation, expiry and recipient removal prevent activation; old offers/retries cannot restore a removed recipient. A fresh invitation is required after removal, and accepted offers cannot be renewed.
-Cancelling an unused offer and removing a joined membership are separate operations. Neither deletes or disables the global Keycloak account.
+New accounts complete email verification and password setup at Keycloak. Existing accounts keep their passwords, MFA and pending actions. Verified accounts without required actions can join without setup email. A pending offer expires after 24 hours independently of native setup links. Renew a pending, expired or cancelled offer to update its role, lifetime and revision. Removing a member or cancelling an unused offer leaves the global account intact.
 
 ## Owner login recovery
 
@@ -279,7 +174,7 @@ Native recovery depends on the provider and configured account factors; email re
 
 If no existing Owner identity can be recovered, a trusted application/database operator may repair the workspace grant manually as exceptional maintenance. This requires privileged access and responsibility for the exact principal, workspace, remaining Owners and current authorization state. ShutterSpool supplies no custom recovery command, request, representative/contact registry or notification workflow.
 
-With the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint) enabled, direct database repair bypasses the access revision recorded by normal membership changes. Keep writers, outbound delivery and admission fenced while the independent authority verifies the intended grant change and reconciles the resulting access state. If the authority has no supported reconciliation path, keep the installation sealed until the operator can establish trusted state.
+With the independent recovery checkpoint enabled, direct database repair bypasses the access revision recorded by normal membership changes. Keep writers, outbound delivery and admission fenced while the independent authority verifies the intended grant change and reconciles the resulting access state. If the authority has no supported reconciliation path, keep the installation sealed until the operator can establish trusted state.
 
 Initial Owner provisioning remains explicit, locally audited and independent of SMTP. Ordinary restart cannot take over a workspace or replay its initial grant. Keep a current authorization checkpoint outside backups and reconcile current memberships and credentials before reopening restored state; an older database alone cannot establish current authority.
 
@@ -288,14 +183,14 @@ Initial Owner provisioning remains explicit, locally audited and independent of 
 This package supports recovery of a complete consistent backup when no privacy erasure has occurred since its recovery point.
 Recovery from a backup predating erasure, or with uncertain erasure history, is unsupported.
 Existing suppression import/startup safeguards remain; never disable them to force a restore.
-The [explicit suppression startup gate](../../src/ShutterSpool.Infrastructure/README.md#suppression-evidence-and-supported-restore) requires a complete current evidence package from outside the backup, with the matching snapshot identity and the key used to protect the workspace's credentials. A workspace without its own configured key inherits the deployment key.
+For the suppression startup gate set `ShutterSpool:Restore:Enabled=true`, `SuppressionSnapshotId` to the independently retained current identity and `EvidenceDirectory` under that section to the mounted evidence directory. Supply the complete current `manifest.json` and all numbered pages from outside the backup, with the matching workspace credential-protection key. A workspace without its own configured key inherits the deployment key.
 Ordinary startup cannot detect arbitrary database rollback or prove supplied suppression evidence is newest.
 
-Preserve the matching application databases, entire spool/recovery storage, configuration, deployment encryption key and required identity state together. Include the enrolled key for each workspace that has [its own encryption key](../../src/ShutterSpool.Server/README.md#local-security-configuration).
+Preserve the matching application databases, entire spool/recovery storage, configuration, deployment encryption key and required identity state together. Include the enrolled key for each workspace that has its own encryption key.
 Do not regenerate missing keys. A successful dump is not restore proof.
 Acknowledgements and edits after the recovery point are absent; restoring cannot undo remote deliveries.
 
-If you enable the [independent recovery checkpoint](../../src/ShutterSpool.Infrastructure/README.md#independent-recovery-checkpoint), keep writer startup, restore selection and traffic admission under your independent authority's procedure. It must confirm the archive's eligibility and verify the restored data and access revisions against its current record. The ordinary startup commands below apply to installations without that profile.
+If you enable the independent recovery checkpoint, keep writer startup, restore selection and traffic admission under your independent authority's procedure. It must confirm the archive's eligibility and verify the restored data and access revisions against its current record. The ordinary startup commands below apply to installations without that profile.
 
 ## Stop writers before capture
 
@@ -323,7 +218,7 @@ If you enable the [independent recovery checkpoint](../../src/ShutterSpool.Infra
 
 ## Capture a complete backup
 
-Choose a new private directory outside the installation with room for a complete spool copy.
+First [drain and verify all writers](#stop-writers-before-capture). If any writer remains active or its clean exit is uncertain, stop here. Choose a new private directory outside the installation with room for a complete spool copy.
 Run with sufficient privileges to preserve numeric owners. Stop on every failed command:
 
 ```sh
@@ -368,6 +263,8 @@ docker compose exec -T server dotnet ShutterSpool.Server.dll --health-check
 Label a failed capture incomplete. Inspect service states before deliberately resuming; preserve partial backup and original volumes.
 
 ## Restore into an isolated candidate
+
+**Before staging a restore**, confirm no privacy erasure since capture, current suppression and access evidence, and one complete backup of all databases, roots, identity and keys from the same stopped-writer interval. If anything is missing, mismatched or uncertain, leave the original intact and the candidate sealed. [Check recovery eligibility](#supported-recovery-boundary).
 
 For an installation with the independent checkpoint enabled, use your recovery authority's procedure to select and verify the archive. Keep the candidate isolated from the live checkpoint socket and keep Server, camera edges and delivery workers stopped during candidate verification. The database and storage staging steps below still apply. Follow your authority's procedure for writer startup and admission on the verified target.
 
@@ -457,9 +354,9 @@ A maintenance page alone does not stop writers.
 Never run old and new Servers concurrently against one database/spool.
 Failed initialization leaves the installation closed; preserve diagnostics and the pre-upgrade set.
 
-Rollback restores complete compatible pre-upgrade state into isolated storage; it is not a schema downgrade or image-tag change.
+Before rollback, confirm no intervening privacy erasure and verify the complete eligible predecessor backup, keys, access and external evidence. Stop if eligibility is uncertain. Keep live writers and delivery fenced. Use the predecessor package and [restore into a fresh isolated candidate](#restore-into-an-isolated-candidate). Rollback loses post-backup acknowledgements and edits and cannot reverse completed remote deliveries.
 To roll back a callback certificate replacement, drain the edges and restore the previous valid HTTPS identity and trust generation together using the [certificate replacement procedure](../certificates/README.md#controlled-replacement).
-The same erasure-history restrictions apply. Explain recovery-point loss and completed remote deliveries before cutover.
+Reconcile current memberships and credentials and account for external deliveries before admitting traffic.
 
 ## Moving from an older pre-alpha installation
 

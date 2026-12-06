@@ -1,5 +1,7 @@
 import { posix } from 'node:path'
 
+import { operatorPages } from '../shared/operator-pages.mjs'
+
 const contentRoot = '/docs/site/content/'
 const publicRoot = '/docs/site/public/'
 
@@ -10,7 +12,9 @@ export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
       const path = delimiter < 0 ? node.url : node.url.slice(0, delimiter)
       const suffix = delimiter < 0 ? '' : node.url.slice(delimiter)
       const destination = posix.resolve(contentRoot, posix.dirname(sourcePath), path)
-      if (destination.startsWith(publicRoot)) {
+      if (node.type !== 'image' && Object.hasOwn(operatorPages, destination)) {
+        node.url = operatorPages[destination] + suffix
+      } else if (destination.startsWith(publicRoot)) {
         node.url = destination.slice(publicRoot.length - 1) + suffix
       } else if (node.type !== 'image' && destination.startsWith(contentRoot) && destination.endsWith('.md')) {
         const route = destination.slice(contentRoot.length - 1).replace(/(?:\/index)?\.md$/, '')

@@ -2,6 +2,8 @@ import hashlib
 import importlib.util
 import json
 import os
+import posixpath
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +11,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("build_release", Path(__file__).resolve().parents[1] / "tools/build-release.py")
@@ -116,6 +119,20 @@ class ReleasePackageTests(unittest.TestCase):
                             "config/appsettings.Maintenance.json",
                             "certificates/README.md", "operations/README.md"}
                 self.assertEqual(set(), required - files)
+                for entry in ("README.md", "certificates/README.md", "operations/README.md"):
+                    markdown = bundle.read(entry).decode()
+                    for link in re.findall(r"\]\(([^)]+)\)", markdown):
+                        target = urlsplit(link)
+                        if target.scheme:
+                            continue
+                        relative = posixpath.join(posixpath.dirname(entry), target.path)
+                        linked_file = posixpath.normpath(relative) if target.path else entry
+                        self.assertIn(linked_file, files, f"{entry}: {link}")
+                        if target.fragment:
+                            headings = re.findall(r"^#+ (.+)$", bundle.read(linked_file).decode(), re.MULTILINE)
+                            anchors = {re.sub(r"[^\w -]", "", text.lower()).replace(" ", "-") for text in headings}
+                            self.assertIn(target.fragment, anchors, f"{entry}: {link}")
+
                 overlay_sources = {
                     "components/keycloak.yaml": "components/compose.keycloak.yaml",
                     "components/postgres.yaml": "components/compose.postgres.yaml",

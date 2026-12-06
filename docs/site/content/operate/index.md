@@ -1,12 +1,15 @@
 ---
 title: Operate
-description: Choose a release package and keep its setup and recovery instructions with it.
+description: Install the release on one Docker host, confirm a transfer and recover the installation.
 ---
 
 ## Check a release package before installation
 
-1. Download the package and verify its checksum using the [release instructions](../../../../deploy/README.md#get-a-published-release). Extract it only after verification and read its bundled README. Check that the release tag matches the package manifest.
-2. Keep the bundled certificate and recovery instructions. Use the procedures shipped with that package during an outage.
-3. Before reusing an existing host, read the matching recovery and compatibility notes. Stop if the database, keys and spool copies are from different recovery points.
+[Verify and extract the package](../../../../deploy/README.md#get-a-published-release), then configure the bundled workspace and confirm your first FTPS delivery. Keep the ZIP with its matching manifest, instructions and images for an outage.
 
-See the [installation overview](../../../../deploy/README.md#tldr) and [maintenance and recovery procedures](../../../../deploy/operations/README.md) in this source revision.
+## Maintain an existing installation
+
+- [Replace certificates after draining transfers](../../../../deploy/certificates/README.md#controlled-replacement).
+- [Stop writers and take a complete backup](../../../../deploy/operations/README.md#stop-writers-before-capture).
+- [Check recovery eligibility](../../../../deploy/operations/README.md#supported-recovery-boundary) before restoring an isolated copy or rolling back.
+- [Check the manifest's supported predecessor](../../../../deploy/operations/README.md#upgrade-and-rollback) before upgrading.

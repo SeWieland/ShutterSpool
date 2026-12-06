@@ -1,77 +1,60 @@
 # Install a packaged version
 
-Choose an experimental release before the project has a stable `1.x` release. Every `0.x` version and every prerelease suffix is experimental. Unsuffixed releases beginning with `1.0.0` carry the documented stable compatibility promise.
-
-This package targets one Server instance on one Linux amd64 Docker host.
-Inspect `release-manifest.json` for the version, source commit, platform, image digest, upstream image references, database compatibility and upgrade baseline.
-A build alone does not qualify compatibility; follow the instructions and limits published with that release.
-The observed test environment is Docker Desktop/WSL2 with Linux volumes. Native Linux storage, ARM and public FTPS require separate qualification.
-Packaged camera edges use `ApplicationHttps` and require a dedicated callback CA for every profile. `MeshMtls` is available to custom deployments that manage SFTPGo startup and mesh policy.
+Install one Server on one Linux amd64 Docker host with bundled PostgreSQL, Valkey, Keycloak, Traefik and modern explicit FTPS. This path was exercised on Docker Desktop/WSL2 with Linux storage. Native Linux storage, public FTPS and ARM need separate qualification.
 
 ## Get a published release
 
-Download `shutterspool-compose.zip` and `shutterspool-compose.zip.sha256` from the chosen [GitHub Release](https://github.com/SeWieland/ShutterSpool/releases). Verify the checksum, then extract the package in a new private Linux working directory:
+Choose a [GitHub Release](https://github.com/SeWieland/ShutterSpool/releases). All 0.x versions and prereleases are experimental. Download its ZIP and checksum. Use an empty, private Linux directory. Stop if checksum verification fails.
 
 ```sh
+set -eu
 umask 077
-mkdir install
 sha256sum --check shutterspool-compose.zip.sha256
+mkdir install
 unzip -q shutterspool-compose.zip -d install
 cd install
 ```
 
-Continue with [Configure and start](#configure-and-start) from the extracted `install` directory.
-The generated `.env` pins `SERVER_IMAGE` to the official image digest, which Docker Compose pulls anonymously from GHCR.
-This archive contains configuration and operator instructions; its image is stored separately in GHCR, so there is no local image archive to load.
-The manifest inventories the distributed package files and records the source commit and image digest. The Compose file pins that public image by digest.
-The ZIP root includes `LICENSE`, generated `THIRD-PARTY-NOTICES.md` and `sftpgo.json`; the Server image carries these under `/app`.
-The Server image also carries bundled NuGet notices under `/app/licenses/dotnet/` and web dependency notices at `/app/wwwroot/WEB-DEPENDENCY-NOTICES.md`.
-The SFTPGo version and source links come from the pinned image metadata during the build. The package manifest records that attribution, and packaging rejects camera-edge images that do not match it.
-Read and preserve these notices when redistributing artifacts. Separately pulled service images retain their own terms; including these files does not establish compliance for an integrated deployment or hosted service.
+Check the version, commit, image digest, platform and database compatibility in `release-manifest.json` against the release. Compose fetches its pinned images separately. Cache them before an outage. Keep this archive and its notices with the installation.
 
 ## TL;DR
 
-For a package with bundled PostgreSQL, Valkey, Keycloak and Traefik:
+For a fresh workspace, [configure the bundled installation](#configure-and-start) and [confirm a transfer](#confirm-a-transfer). For an existing installation, check the [eligible predecessor or recovery point](operations/README.md#upgrade-and-rollback) before changing any state. For alternatives see [component choices](#choose-components).
 
-1. [Download, verify and extract a published package](#get-a-published-release), then open a shell in the extracted directory.
-   Prepare private file directories and configuration:
+## Configure and start
+
+1. **Reserve storage.** On the Linux filesystem prepare an empty, quota-enforced volume for `studio`. Budget for originals, concurrent uploads, previews, PostgreSQL, logs and a complete backup on separate storage. Use operator-managed encryption for disks and backups. The deployment key protects credentials and evidence. Give Server UID/GID 1654 write/traverse access. Set both bind sources in `components/workspaces.yaml` to this host allocation. Keep the matching container target and `StorageRoot`. Set `UsableCapacityBytes` after reserves and `AllocatedBytes` within the enforced limit.
+2. **Choose addresses.** In `.env` keep the default `COMPOSE_FILE`, version and `SERVER_IMAGE`. Choose a unique project name and three free, disjoint subnets. Dedicate `PROXY_SUBNET` to trusted forwarders. Set HTTPS and ingest listen addresses, camera-reachable IPv4 advertisement and hostname. Route HTTPS to Traefik and modern FTPS control 2121 and passive 2122–2137 directly to the edge. Restrict access to intended clients. Replace both Host rules in `package/traefik/dynamic.yml`. Browsers and Server need trusted application and issuer DNS/HTTPS. For private discovery see [OIDC networking](#oidc-networking).
+3. **Bind the initial Owner.** In `config/identity.env` set the application origin, public and private administration issuer hosts, initial application username and persistent application administrator subject UUID. In `config/appsettings.json` match `Security:Authority`, `KeycloakEnrollment:Issuer` and the workspace's `OwnerIssuer` to the exact public realm issuer, including any non-default port. Match `OwnerSubject` to `SHUTTERSPOOL_ADMIN_SUBJECT`. Record the verified operator in `SetupOperatorIdentity`. Set the ingest hostname and include the app hostname, `server` and `localhost` in `AllowedHosts`. For the local test destination set `ShutterSpool:Destinations:EnabledKinds` to `["local"]`.
+4. **Supply private configuration.** Create `secrets/`, `certificates/`, `callback-certificates/` and `restore-evidence/`. Use the names below. Give the environment JSON files mode 0400 and owner 1654. Give each secret file read access only to its consumers and the operator. File-backed secrets retain host ownership. Grant the relevant users traverse/read access to mounted directories, **public** configuration, realm templates and startup scripts. Keep the surrounding installation private.
+
+   | File in `secrets/` | Value and consumer |
+   | --- | --- |
+   | `postgres-password` | Bundled PostgreSQL bootstrap and Keycloak database password. Allow both database and identity containers to read it. |
+   | `keycloak-admin-password`, `administrator-password` | Separate identity bootstrap and initial application account passwords, read by UID 1000. |
+   | `keycloak-enrollment-client-secret` | UID 1000 reconciler secret. Match Production JSON's `KeycloakEnrollment:ClientSecret`. |
+   | `camera-callback-key` | At least 64 random characters, readable by edge UID 1000. Match Production JSON's `CameraIngress:CallbackKey`. |
+
+   Supply the same persistent random base64-encoded 32-byte `Security:EncryptionKey` in Production and Maintenance JSON. Set their database passwords as described in [workspace provisioning](operations/README.md#workspace-provisioning). Keep keys and subjects across restarts. Supply and verify the [required certificates](certificates/README.md#required-files).
+
+5. **Provision and sign in.** With all writers stopped, follow [workspace provisioning](operations/README.md#workspace-provisioning) through **Initialize and provision**. Keep the graph closed on any failure. After successful provisioning, create a writable `destinations` directory in the allocation if absent. Keep it separate from the original spool. Start the selected graph.
 
    ```sh
-   umask 077
-   mkdir -p secrets certificates callback-certificates restore-evidence
-   cp config/identity.env.example config/identity.env
-   ```
-
-2. Edit the generated `.env`, preserving its version and `SERVER_IMAGE`; keep the default `COMPOSE_FILE` selection.
-   Choose a unique project name, free network subnets and reachable HTTPS/ingest addresses.
-   Set matching origins and initial Owner subject in `config/appsettings.json` and `config/identity.env`, and replace both Host rules in `package/traefik/dynamic.yml`.
-   The [configuration steps](#configure-and-start) identify the required values.
-3. Supply the [secret files for the bundled services](#configure-and-start) and [operator certificate files](certificates/README.md#required-files).
-   Apply the documented consumer ownership and permissions before starting; certificates come from the operator or an external issuing service.
-4. [Prepare and provision the workspace databases and storage](operations/README.md#workspace-provisioning) using the shared JSON configuration, then start and check readiness:
-
-   ```sh
-   docker compose config --quiet
    docker compose up --detach --wait --wait-timeout 240
    docker compose exec -T server dotnet ShutterSpool.Server.dll --health-check
    ```
 
-Open the configured application HTTPS origin and sign in with the initial administrator configured in `config/identity.env`.
-Use the [component choices](#choose-components) for external services or another proxy, and the [maintenance guide](operations/README.md) before backup or upgrades.
+   Open the configured application HTTPS origin. Sign in with `SHUTTERSPOOL_ADMIN_USERNAME` and the initial application password. Select **studio**. If the account has no access, privately verify the issuer, subject and completed local Owner grant. [Recover the existing identity](operations/README.md#owner-login-recovery) if needed.
+
+## Confirm a transfer
+
+1. In **Delivery**, create a **Local** destination. In **Settings**, choose the workspace's writable `destinations` folder, then **Save and test folder**. Under **Rules**, save a rule with no conditions and filename `{suppliedName}` for this new test workspace. Ensure the destination is enabled. Keep its storage identity across restores for delivery reconciliation.
+2. In **Sources**, create an enabled camera Source with **Immediate** release and standard FTPS. Save the displayed credentials privately. In **Connection** use its hostname, port and credentials. Configure a passive explicit FTPS client with normal hostname/chain validation. If needed, obtain the public root under **Security → Download CA root**, verify its fingerprint independently, then import it.
+3. Upload one known test JPEG to `/`. Compare the Gallery Capture's original filename and size with your input. In **Delivery → Work**, confirm that original reached **Delivered** and compare the file in the destination with your input. FTPS login, a preview and release each precede delivery evidence. If receipt is missing, check Source/profile, certificate trust and passive routing. If receipt exists without delivery, check release, the enabled matching rule and the saved folder test.
 
 ## Prerequisites and custody
 
-Operators need Docker Engine/Compose, Linux storage, standard PostgreSQL/archive tools for maintenance, and OpenSSL for supplied-certificate checks.
-Extracting a published Compose archive needs `unzip` and `sha256sum`.
-They do not need source, Aspire, Node or the .NET SDK.
-Keep package/configuration on a private Linux filesystem, with a unique Compose project name.
-Do not use `docker compose down -v`, volume pruning or a new database with an old spool as troubleshooting.
-Ordinary `docker compose down` preserves named volumes.
-
-Reserve space for spool, in-flight/temp/quarantine bytes, disposable previews, PostgreSQL, logs and complete backups.
-Backup/restore requires additional copies; qualification measurements are not a production sizing promise.
-Use operator-managed encryption for storage and backups, and separately protected recovery keys.
-The deployment key encrypts credentials/evidence, not photographs.
+Operators need Docker Engine/Compose with Linux storage, OpenSSL, PostgreSQL/archive tools, `sha256sum` and `unzip`. Source and build tools are unnecessary. Keep keys, media and tokens out of logs. Ordinary `docker compose down` retains named volumes. Preserve existing volumes, databases, keys and spool together on failure.
 
 ## Choose components
 
@@ -95,65 +78,6 @@ Choose exactly one proxy option and either bundled or external Valkey. Dependenc
 For example, external PostgreSQL/OIDC with bundled Valkey uses core + workspaces + Valkey + existing proxy.
 Append operator overrides to `COMPOSE_FILE`; use the same complete selection for every lifecycle/maintenance command.
 Do not start overlapping Server instances with different file selections against the same database/spool.
-
-## Configure and start
-
-1. Open the extracted package in its private Linux directory and retain its manifest.
-   A published release uses the exact public image digest supplied in its package; no source checkout, SDK, ORAS or registry credentials are needed.
-   Operators should not rebuild a qualified image.
-2. Edit the generated `.env`, preserving its version and digest-pinned `SERVER_IMAGE` reference; `.env.example` is an unpopulated reference template.
-   Fill the supplied files under `config`: shared defaults/workspace definitions in `appsettings.json`, runtime settings/credentials in `appsettings.Production.json`, and operator settings/credentials in `appsettings.Maintenance.json`. The [configuration table](operations/README.md#configure-once) describes their consumers.
-   Set application/issuer HTTPS origins, persistent administrator UUID, ingest hostname, listen/advertised IPv4 addresses and ports.
-   For default Traefik, replace both example Host rules in `package/traefik/dynamic.yml` with the application and public issuer hostnames.
-   Select a free `BACKEND_SUBNET` for the private application network.
-   Select a distinct free `IDENTITY_PROXY_SUBNET` for bundled Keycloak's proxy network; Keycloak trusts forwarded headers only from that network.
-   Set `PROXY_SUBNET` to a free dedicated proxy-network CIDR; Compose supplies it to `ShutterSpool.ForwardedHeaders.KnownNetworks`.
-   Do not trust the entire backend or cluster network. An existing proxy must overwrite forwarded headers and be the only trusted forwarding source.
-3. Keep `server` and `localhost` in `AllowedHosts` alongside the public application hostname for private callbacks/probes.
-   Ensure public application/issuer DNS works for browsers and containers, or explicitly configure the private OIDC backchannel below.
-4. Create private `secrets`, `certificates`, `callback-certificates` and `restore-evidence` directories. Supply the selected secrets without printing them to terminals, command history or logs.
-   Use a persistent random base64 32-byte encryption key and a random callback key of at least 64 characters.
-5. Supply the HTTPS, camera callback and enabled-FTPS certificates described in the [certificate guide](certificates/README.md).
-   Consumers mount them read-only; no ACME/DNS credentials belong in this installation.
-6. Check consuming-user permissions and [provision the named workspaces](operations/README.md#workspace-provisioning). Keep Server and edges stopped until provisioning succeeds, then start:
-
-   ```sh
-   docker compose config --quiet
-   docker compose up --detach --wait --wait-timeout 240
-   docker compose ps
-   docker compose exec -T server dotnet ShutterSpool.Server.dll --health-check
-   ```
-
-| Credential file | Consumer |
-| --- | --- |
-| `config/appsettings.Production.json` | Server; runtime connection strings and persistent application secrets |
-| `config/appsettings.Maintenance.json` | Maintenance; runtime/migration connection strings and the same encryption key |
-| `secrets/camera-callback-key` | Enabled edges; must match `ShutterSpool:CameraIngress:CallbackKey` in `config/appsettings.Production.json` |
-| `secrets/postgres-password` | Bundled PostgreSQL and bundled Keycloak's configured database connection |
-| `secrets/keycloak-admin-password` | Bundled identity bootstrap/reconciliation only |
-| `secrets/keycloak-enrollment-client-secret` | Bundled enrollment service-client reconciliation; must match `ShutterSpool:KeycloakEnrollment:ClientSecret` in Server Production JSON |
-| `secrets/administrator-password` | Initial application identity creation only |
-
-Server runs as UID/GID 1654; Keycloak/SFTPGo use UID/GID 1000.
-Use restricted host permissions for actual consumers: single-consumer secrets can use mode 0400 with the matching owner; the edge callback-key file is readable only by its UID 1000 consumer; Server reads the matching value from its private JSON.
-Compose file-backed secrets are not an encrypted vault, and `uid`/`mode` declarations do not repair host ownership.
-Check the selected proxy's certificate access as well.
-Application secrets are read at startup: replace them under operator control and restart affected services.
-Never regenerate the deployment encryption key or configured identity subject on ordinary restart.
-
-Server's chiseled runtime contains no shell/curl/package manager. It retains public CA trust, ICU and timezone data.
-`/health/live` reports process liveness; `/health` and `/health/ready` include PostgreSQL readiness.
-Operator commands apply migrations before normal startup; validation and recovery complete before HTTP opens. Valkey, previews and telemetry do not gate authoritative recovery.
-Logs are bounded/redacted; OTLP is off unless configured. Never enable sensitive payload/SQL logging or attach media/tokens to reports.
-
-Local destinations are disabled unless the operator enables them.
-When enabled, use the workspace allocation's `destinations` directory, writable by UID/GID 1654 and outside its original spool.
-Retain destination storage across restores for conflict reconciliation; never deliver into the container's disposable writable layer.
-
-In **Delivery**, select a Local destination and open **Settings**. Choose a path inside that assigned directory, or use **Browse…** and **Use this folder**.
-Browse is confined to the workspace's destination root; it does not expose the host filesystem or create missing mounts.
-Choose **Save and test folder** to save the root and check write permission and supported publication; selecting a folder alone does not save or test it.
-**Test saved settings** becomes available once a folder is saved and there are no unsaved folder edits.
 
 ## Identity and proxy integration
 

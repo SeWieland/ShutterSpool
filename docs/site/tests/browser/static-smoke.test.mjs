@@ -104,7 +104,7 @@ browserTest('a reader follows guide links and finds the camera task through loca
   const guideLink = await page.getByRole('link', { name: 'See tested camera conditions and model-specific instructions' }).getAttribute('href')
   assert.equal(guideLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/camera-compatibility.md#camera-setup`)
   const sourceLink = await page.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href')
-  assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/tree/${sourceCommit}/docs/site/content`)
+  assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/site/content/use/camera.md`)
 
   await page.keyboard.press('Control+k')
   const search = page.getByRole('dialog').getByRole('textbox')
