@@ -8,17 +8,17 @@ The [architecture views](site/content/develop/architecture.md) follow independen
 
 ## 2. Group a shot without losing its originals
 
-Domain checks camera identity, timestamp precision and variant role. Infrastructure applies that policy to locked evidence. Unknown time zones stay unknown. A uniquely compatible RAW and JPEG may join one Active Capture without delaying acceptance. Ambiguous matches remain separate. Replays retain independent Assets and their logical relationships.
+Domain checks camera identity, timestamp precision and variant role. Infrastructure applies that policy under a lock. A timestamp with an unknown time zone stays unknown during matching.
 
 A newly created Capture takes the Source’s current default Collection. An Asset joining a Capture follows its existing membership. Restore does not retroactively group uploads received during Trash. [Collection behavior](collections.md)
 
 ## 3. Let the photograph lead curation
 
-Immediate, Delay and Manual policies determine when release can proceed. Hold pauses it. Reject changes the rating. Favorite changes retention intent. Previews can be regenerated from a retained primary JPEG. RAW-only Captures can show placeholders. A release freezes curation, routing inputs and Collection facts. [Release and delivery](site/content/develop/architecture.md#release-and-delivery) · [Favorite protections](retention.md#favorites-and-other-protections)
+The Source selects Immediate, Delay or Manual release. During curation, Reject changes a rating and Favorite changes retention intent. A retained primary JPEG can supply a new preview. A RAW-only Capture may show a placeholder. [Release and delivery](site/content/develop/architecture.md#release-and-delivery) · [Favorite protections](retention.md#favorites-and-other-protections)
 
 ## 4. Route a decision, then deliver with evidence
 
-[Delivery and reconciliation](site/content/develop/architecture.md#release-and-delivery) explains when an occupied or missing target prevents another write. Retry keeps its recorded target. Explicit Reevaluate uses current Collection membership and path, so edits can invalidate its preview. A pre-Collection release retains its unknown historical Collection. [Provider guarantees](../src/ShutterSpool.Infrastructure/README.md#destination-delivery-boundaries)
+Reevaluate uses current Collection membership and path, so a change to either can invalidate the preview. For releases that predate Collections, the historical Collection stays unknown. [Delivery and reconciliation](site/content/develop/architecture.md#release-and-delivery) · [Provider guarantees](../src/ShutterSpool.Infrastructure/README.md#destination-delivery-boundaries)
 
 ## 5. Recover without inventing a happy ending
 

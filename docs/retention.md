@@ -83,7 +83,7 @@ Owners can still preview recoverable photographs. Restore the photograph before 
 Trash entry freezes scope, reason, policy revision, delivery evidence and the recovery deadline.
 The default window is **72 hours from durable entry**; retries, policy edits and storage pressure cannot restart or shorten it.
 At expiry, purge becomes eligible rather than already completed.
-Purging is not presented as recoverable once irreversible removal has begun; partial or failed removal remains visible and counted until bytes are actually removed.
+Restore is available only in Trash, before a purge has claimed any original in the Capture. This cutoff can come before the first file is deleted. Partial or failed removal stays visible, and remaining bytes still count toward quota.
 
 Restore preserves Capture/Asset identities, Favorite, curation, release snapshot and delivery history.
 It grants the default **72 hours of automatic age/pressure protection**, without resetting the original policy clocks; retrying the same Restore does not extend it.

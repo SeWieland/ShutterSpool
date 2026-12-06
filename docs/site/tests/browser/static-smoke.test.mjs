@@ -60,6 +60,25 @@ function browserTest(name, run, options) {
   })
 }
 
+browserTest('every full-size architecture diagram opens on an opaque white background', async (page) => {
+  await page.goto(new URL('/develop/architecture', origin).href)
+  const links = page.getByRole('link', { name: /open the full-size/i })
+  const sources = await links.evaluateAll(anchors => anchors.map(anchor => anchor.href))
+  assert.equal(new Set(sources).size, 8)
+  for (const source of sources) {
+    assert.equal(new URL(source).origin, origin.origin)
+    const corner = await page.evaluate(async (source) => {
+      const image = new Image()
+      image.src = source
+      await image.decode()
+      const context = new OffscreenCanvas(1, 1).getContext('2d')
+      context.drawImage(image, 0, 0)
+      return [...context.getImageData(0, 0, 1, 1).data]
+    }, source)
+    assert.deepEqual(corner, [255, 255, 255, 255], source)
+  }
+})
+
 test('the static edition identifies the checked-out revision and excludes indexing', async () => {
   const request = path => fetch(new URL(path, origin))
   const edition = await request('/edition.json')

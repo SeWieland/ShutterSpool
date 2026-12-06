@@ -11,3 +11,9 @@ description: Find incoming photographs and check delivery from the browser.
 4. In **Gallery**, open the Capture's delivery details. Check the outcome for each original. A Capture can show both RAW and JPEG, each with its own outcome.
 
 If a destination has not confirmed delivery, ask a workspace Owner or Administrator to check the destination and delivery rule.
+
+## Restore a Capture from Trash
+
+In **Trash**, find the Capture and choose **Restore photograph** before its recovery deadline. Restore requires the Capture to be in Trash. Once a purge has claimed any of its originals, Restore is unavailable, even if the files are still on disk.
+
+Restoring brings back the Capture and its history. Release and unfinished deliveries stay paused. Ask a workspace Owner or Administrator to resume the work or retry a delivery when you are ready. [Trash and recovery details](../../../retention.md#trash-restore-and-resume)

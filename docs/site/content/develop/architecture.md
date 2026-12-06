@@ -5,15 +5,17 @@ description: Find project boundaries and trace access, acceptance, delivery and 
 
 ## Project dependencies
 
-Server calls Application through its use cases. Only Server’s Composition code may reference Infrastructure. Infrastructure implements Application ports and applies Domain policies. Web calls the generated HTTP contract. Domain depends on none of these projects.
+Web calls Server over HTTP through its generated client. Within the .NET projects, Server calls Application use cases. Only Server’s Composition code may reference Infrastructure, which implements the Application ports. Application and Infrastructure both use Domain policies. Domain stands alone.
 
-![Compile-time dependencies with the Server-to-Infrastructure arrow labelled Composition only.](../../public/media/architecture/dependencies.png)
+![Web calls Server over HTTP. Among the .NET project references, only Composition connects Server to Infrastructure.](../../public/media/architecture/dependencies.png)
 
 [Open the full-size project dependencies view](../../public/media/architecture/dependencies.png)
 
 ## Camera and management requests
 
-An FTP or FTPS camera authenticates to its chosen edge profile. Only a trusted private callback listener and key may resolve its username or opaque handle through the control registry. The selected tenant checks the Source credential and admission. An exact durable admission can finish after a credential change. A browser supplies its own workspace selection and bearer token over management HTTP. Neither route may fall back to another tenant.
+A camera connects to its FTP or FTPS edge. Server uses the control registry to find the workspace for a camera username or opaque handle. This lookup requires a keyed callback on the private listener. The workspace checks the Source credential before admitting the transfer. An upload already admitted there can finish after its password changes.
+
+A browser sends its workspace selection and bearer token over management HTTP. Both paths stop if Server cannot identify the intended workspace.
 
 ![Camera FTP or FTPS and management HTTP enter Server on distinct trust paths.](../../public/media/architecture/index.png)
 
@@ -21,13 +23,15 @@ An FTP or FTPS camera authenticates to its chosen edge profile. Only a trusted p
 
 ## Acceptance and recovery
 
-After a success reply, the immutable bytes and their independent Asset record are jointly recoverable. A matching byte receipt and successful protocol event are required. If the process stops earlier, recovery reconciles durable evidence. Unproven bytes stay private or quarantined. Repeating the completion callback returns its recorded outcome. Retransmitting the file creates another Asset. A clean early EOF can still leave a truncated original. [Camera transfer limits](../../../camera-compatibility.md#sony-α7c-ftp-settings-and-retransfers)
+A successful upload reply means ShutterSpool can recover the received bytes and their Asset record together. It requires a byte receipt that matches the completed transfer. After an interruption, recovery checks the stored evidence and keeps unconfirmed bytes private or in quarantine.
+
+Repeating a completion callback returns the recorded outcome. Sending the file again creates another Asset. A camera can end the stream cleanly before it sends the entire file. In that case even a successful reply can refer to a truncated original. [Camera transfer limits](../../../camera-compatibility.md#sony-α7c-ftp-settings-and-retransfers)
 
 ![Camera acceptance branches on durable byte and protocol evidence before acknowledgement.](../../public/media/architecture/ingest.png)
 
 [Open the full-size camera acceptance view](../../public/media/architecture/ingest.png)
 
-PostgreSQL owns workflow decisions and recovery evidence. The spool owns originals. Losing a Valkey wakeup delays a scan, and losing a preview requires regeneration from an available original. Neither loss can undo acceptance or prove delivery or deletion.
+PostgreSQL keeps the workflow decisions and recovery evidence. The spool holds the originals. A worker that misses a Valkey wakeup finds its work on the next database scan. A lost preview can be rebuilt from an available original. Acceptance, delivery and removal depend on the durable records.
 
 ![Durable workflow and original storage alongside disposable wakeups and derivatives.](../../public/media/architecture/storage.png)
 
@@ -35,22 +39,24 @@ PostgreSQL owns workflow decisions and recovery evidence. The spool owns origina
 
 ## Release and delivery
 
-Grouping needs a unique match. A RAW and JPEG may share curation while each keeps its Asset identity. Ambiguous matches remain separate. Hold pauses release. Release freezes curation, routing inputs and Collection context. A worker writes to the recorded target outside the database transaction. A missed wakeup is recoverable by scanning PostgreSQL.
+A RAW and JPEG share curation when they form a unique match. Each keeps its own Asset identity. If the match is uncertain, the files stay separate. **Hold** pauses release. Releasing a Capture freezes its curation, routing inputs and Collection context.
 
-![Release, routing and provider publication with explicit reconciliation after an uncertain write.](../../public/media/architecture/delivery.png)
+Before calling the destination to write, the worker reads the original from the spool and checks its byte count and SHA-256 against the Asset record. If the read or either check fails, it records `ORIGINAL_UNAVAILABLE` and makes no destination write. A verified original goes to the recorded target outside the database transaction.
+
+![The worker checks the original before writing. If a write has an uncertain outcome, it checks the recorded target.](../../public/media/architecture/delivery.png)
 
 [Open the full-size delivery and reconciliation view](../../public/media/architecture/delivery.png)
 
-| After interruption | What justifies progress |
+| Situation | What the worker or operator can do |
 | --- | --- |
 | Local file at target | Verify its size and content by read-back. A mismatched or unverifiable target blocks automatic overwrite. |
-| WebDAV publication | Record publication acknowledgement, stored checksum evidence or read-back distinctly. An absent target after an uncertain write stays ambiguous. |
+| WebDAV publication | Record what WebDAV confirmed. A publication acknowledgement, a stored checksum and a read-back provide different evidence. A missing target after an uncertain write leaves the outcome open. |
 | Unmatched route | Record the decision. An empty delivery set supplies no evidence for removal. |
 | Retry requested | Retain the recorded target. Reevaluate is a separate explicit decision against current configuration. |
 
 ## Workspace access
 
-A valid OIDC token identifies a person. The selected tenant’s PostgreSQL database must confirm current membership, operation permission and media visibility before Server returns private media. Invalid tokens, unavailable grants and invisible resources all withhold private data. Each independently committed bulk item needs fresh admission. Work already admitted may finish after revocation.
+A valid OIDC token identifies the person making the request. Before returning private media, Server checks current membership, permission and visibility in the selected workspace’s database. If any check fails or the database cannot confirm access, Server withholds the media. In a bulk request, each item committed separately needs its own check. An item already admitted can finish after access is revoked.
 
 ![Protected read branching on token validity, tenant scope and current permission.](../../public/media/architecture/access.png)
 
@@ -58,7 +64,9 @@ A valid OIDC token identifies a person. The selected tenant’s PostgreSQL datab
 
 ## Credential handling
 
-A generated Source password is shown once. A custom password is write-only. Login compares the keyed verifier in fixed time. Lost Source passwords require replacement. Destination passwords are AES-GCM encrypted so a delivery operation can use them. Restore the matching persistent key with the database. A missing or mismatched key blocks access to the dependent secret.
+ShutterSpool shows a generated Source password once. If you supply your own, you can set it but cannot read it back. Login checks a keyed verifier in fixed time. Replace a lost Source password.
+
+Delivery needs the destination password, so ShutterSpool stores it encrypted with AES-GCM. Restore the matching persistent key along with the database or the worker cannot decrypt the credential.
 
 ![Source verification and destination decryption have distinct storage and runtime uses.](../../public/media/architecture/credentials.png)
 
@@ -70,7 +78,7 @@ A generated Source password is shown once. A custom password is write-only. Logi
 | --- | --- |
 | Move a Capture to Trash automatically | Automatic removal is enabled, every available variant qualifies under its saved policy, and protections permit selection. Keep the whole Capture active if a sibling is protected. |
 | Admit an upload under pressure | Reconciled capacity, reservations and the filesystem reserve allow it. Evict disposable cache and purge eligible Trash first. Moving Active media into Trash releases zero bytes. |
-| Restore from Trash | Recoverable originals remain and irreversible removal has not begun. Restore keeps history, protects against automatic selection temporarily and leaves release and delivery paused. Use explicit Resume or Retry. |
+| Restore from Trash | The Capture is still in Trash and no purge has claimed any of its originals. A recorded purge claim blocks Restore even while the files remain on disk. [Restore a Capture from Trash](../use/index.md#restore-a-capture-from-trash) |
 | Permanently remove originals | Exact removal authority exists, blocking protection is resolved and active use is fenced or reconciled. A worker lease expiring supplies no proof that I/O stopped. |
 | Erase private data | A scoped, confirmed privacy request can revoke Gallery promises. Preservation holds still block it. Report completion separately for originals, temporary copies, derivatives and private metadata. Delivered copies and backups remain outside local erasure. |
 
