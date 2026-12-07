@@ -2,10 +2,11 @@
 
 ## Use Cases
 
-[Send a first photograph and check its delivery](site/content/use/index.md). For camera settings and tested models, see [camera compatibility](camera-compatibility.md).
+[Save a camera photo to your phone](site/content/use/index.md). For camera settings and tested models, see [camera compatibility](camera-compatibility.md).
 
 - [Prepare a Collection for a shoot](collections.md).
 - [Inspect, download or save photographs in Gallery](gallery.md).
+- [Send tagged originals to a folder and check their delivery](site/content/use/delivery.md).
 - [Recover a photograph from Trash](site/content/use/trash.md).
 
 [Select a workspace or recover access](workspaces.md#choose-a-workspace).
