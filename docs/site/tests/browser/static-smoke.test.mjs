@@ -97,10 +97,18 @@ browserTest('the phone walkthrough links the first shot to its rating and both d
     assert.ok(await screen.evaluate(image => image.width <= image.naturalWidth))
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  for (const [label, file] of [
+    ['Open the full-size Curation screen', 'curation-rating.webp'],
+    ['Open the full-size delivery results', 'delivery-outcomes.webp'],
+  ]) {
+    await guide.getByRole('link', { name: label }).press('Enter')
+    await page.waitForURL(url => url.pathname === '/media/' + file)
+    await page.goBack()
+  }
   await page.setViewportSize({ width: 1280, height: 840 })
   const panel = guide.getByRole('img', { name: /Delivery details shows/ })
   assert.ok(await panel.evaluate(image => image.width === image.naturalWidth))
-}, { viewport: { width: 390, height: 844 }, javaScriptEnabled: false })
+}, { viewport: { width: 320, height: 786 }, hasTouch: true })
 
 browserTest('the manual header and footer link to the public repository', async (page) => {
   await page.goto(new URL('/', origin).href)
