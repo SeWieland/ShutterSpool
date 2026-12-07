@@ -2,6 +2,8 @@ import hashlib
 import importlib.util
 import json
 import os
+import posixpath
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +11,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("build_release", Path(__file__).resolve().parents[1] / "tools/build-release.py")
@@ -108,14 +111,31 @@ class ReleasePackageTests(unittest.TestCase):
                 manifest = json.loads(bundle.read("release-manifest.json"))
                 self.assertEqual(files, set(manifest["files"]))
                 identity_entrypoint_path = "package/identity-entrypoint.sh"
+                certificate_guide = "certificates/README.md"
                 required = {".env", ".env.example", COMPOSE_FILENAME, "profiles/all-camera-edges.yaml",
                             "README.md", "package/edge-entrypoint.sh", identity_entrypoint_path,
                             "package/postgres-init.sh", "package/workspace-databases.sql",
                             "package/realms/shutterspool-enrollment-client.json",
                             "config/appsettings.json", "config/appsettings.Production.json",
                             "config/appsettings.Maintenance.json",
-                            "certificates/README.md", "operations/README.md"}
+                            certificate_guide, "operations/README.md"}
                 self.assertEqual(set(), required - files)
+                for entry in ("README.md", certificate_guide, "operations/README.md"):
+                    packaged = bundle.read(entry)
+                    self.assertEqual((build_release.ROOT / "deploy" / entry).read_bytes(), packaged, entry)
+                    markdown = packaged.decode()
+                    for link in re.findall(r"\]\(([^)]+)\)", markdown):
+                        target = urlsplit(link)
+                        if target.scheme:
+                            continue
+                        relative = posixpath.join(posixpath.dirname(entry), target.path)
+                        linked_file = posixpath.normpath(relative) if target.path else entry
+                        self.assertIn(linked_file, files, f"{entry}: {link}")
+                        if target.fragment:
+                            headings = re.findall(r"^#+ (.+)$", bundle.read(linked_file).decode(), re.MULTILINE)
+                            anchors = {re.sub(r"[^\w -]", "", text.lower()).replace(" ", "-") for text in headings}
+                            self.assertIn(target.fragment, anchors, f"{entry}: {link}")
+
                 overlay_sources = {
                     "components/keycloak.yaml": "components/compose.keycloak.yaml",
                     "components/postgres.yaml": "components/compose.postgres.yaml",
@@ -134,7 +154,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertEqual(NOTICES, bundle.read("THIRD-PARTY-NOTICES.md").decode())
                 self.assertEqual(ATTRIBUTION, json.loads(bundle.read("sftpgo.json")))
                 self.assertEqual(ATTRIBUTION, manifest["sftpgo"])
-                self.assertIn("callback-certificates/server.pem", bundle.read("certificates/README.md").decode())
+                self.assertIn("callback-certificates/server.pem", bundle.read(certificate_guide).decode())
                 self.assertIn("/etc/sftpgo/callback-trust/root.pem", bundle.read("package/edge-entrypoint.sh").decode())
                 enrollment = json.loads(bundle.read("package/realms/shutterspool-enrollment-client.json"))
                 self.assertTrue(enrollment["serviceAccountsEnabled"])
