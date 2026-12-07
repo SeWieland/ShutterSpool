@@ -52,9 +52,8 @@ A Favorite with all its intended deliveries confirmed has no ordinary age expiry
 
 ## Browse a Collection
 
-In **Curation** or **Gallery**, open **Filters** and choose one or more Collections.
-Type in **Search collections** to see matching names as you type; use **More Collections** when needed.
-Matches appear after you enter a search. **Manage** opens the shared management panel, whose search also updates as you type.
+In **Gallery**, open **Filters** and choose one or more Collections. Curators, Administrators and Owners can also use these filters in **Curation**.
+Type in **Search collections** and choose **More Collections** if you need more matches.
 Use **Remove** on a selected Collection to remove that filter, or **All Collections** in the search results to clear the Collection filter.
 
 A photograph matches any selected Collection and must also match the other active filters.

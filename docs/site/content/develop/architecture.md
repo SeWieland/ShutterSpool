@@ -24,7 +24,7 @@ Resolve the workspace before checking its Source credential. Replacing the passw
 
 [Read the acceptance sequence in the model](../../model/architecture.c4#L80-L96 "likec4:ingest")
 
-Replaying a completion callback returns the recorded outcome. Retransmitting the file creates another Asset. A camera can close a truncated stream cleanly, so the accepted bytes may be shorter than the original on the card. [Camera transfer limits](../../../camera-compatibility.md#sony-α7c-ftp-settings-and-retransfers)
+Replaying a completion callback returns the recorded outcome. Retransmitting the file creates another Asset. A camera can close a truncated stream cleanly, so the accepted bytes may be shorter than the original on the card. [Camera transfer limits](../use/camera.md#sony-α7c-ftp-settings-and-retransfers)
 
 ## Which state survives a restart?
 

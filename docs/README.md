@@ -2,14 +2,14 @@
 
 ## Use Cases
 
-[Save a camera photo to your phone](site/content/use/index.md). For camera settings and tested models, see [camera compatibility](camera-compatibility.md).
+[Save a camera photo to your phone](site/content/use/index.md). For camera settings and tested models, see [camera compatibility](site/content/use/camera.md).
 
-- [Prepare a Collection for a shoot](collections.md).
-- [Inspect, download or save photographs in Gallery](gallery.md).
+- [Prepare a Collection for a shoot](collections.md#prepare-a-collection-before-shooting).
+- [Inspect or download photographs in the browser Gallery](site/content/use/gallery.md) or [save a JPEG on Android](site/content/use/android.md#save-or-share-a-jpeg-on-android).
 - [Send tagged originals to a folder and check their delivery](site/content/use/delivery.md).
 - [Recover a photograph from Trash](site/content/use/trash.md).
 
-[Select a workspace or recover access](workspaces.md#choose-a-workspace).
+[Select a workspace or check an invitation](site/content/use/workspace.md). For an inaccessible Owner account, see [Owner account recovery](workspaces.md#manage-existing-members).
 
 ## Workspace Administration
 
