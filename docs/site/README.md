@@ -14,6 +14,7 @@ Then run these commands from this folder.
 
 ```sh
 npm ci --engine-strict --ignore-scripts
+npm ci --prefix model --engine-strict --ignore-scripts
 aspire start --apphost apphost.cs --non-interactive
 aspire wait manual --apphost apphost.cs
 aspire describe --apphost apphost.cs
@@ -54,4 +55,18 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 Put public Markdown under [content](content), with `use/index.md`, `operate/index.md` and `develop/index.md` as the entry files. Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `./camera.md#send-a-test-photograph`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
 
+Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs.
+
 The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The exact current edition opens the relevant hosted page. The archive list uses verified topic paths for published releases. Unsupported, missing and development versions offer an explicit preview and the published release list.
+
+## Edit architecture views
+
+Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` validate the model and generate the local web component with the locked LikeC4 1.61.1. To run just that step from `docs/site`, use `npm run diagrams`. The [model build script](model/package.json) runs `likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js .`. Commit the model and its article together. The generated script belongs to the static artifact.
+
+To embed a view, give its Markdown link a paragraph of its own. Use the model's view ID after `likec4:` in the link title. The optional GitHub line range lets a source reader jump to the same decision. For example, from [the architecture article](content/develop/architecture.md):
+
+```markdown
+[Read the project dependencies in the model](../../model/architecture.c4#L40-L44 "likec4:dependencies")
+```
+
+Open **Explore diagram**, or Tab to a relationship and press Enter. In a sequence, activate **Start** and use the arrow keys to follow the branches. Press Escape to leave the walkthrough, then Escape again to close the explorer and return to the article.

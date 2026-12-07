@@ -23,6 +23,7 @@ const github = {
 
 export default defineNuxtConfig({
   extends: ['docus'],
+  vue: { compilerOptions: { isCustomElement: tag => tag === 'likec4-view' } },
   devtools: { enabled: false },
   telemetry: false,
   appConfig: {

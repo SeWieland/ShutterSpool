@@ -1,0 +1,17 @@
+{
+  "name": "shutterspool",
+  "styles": {
+    "customCss": "./walkthrough.css",
+    "defaults": {
+      "size": "xs"
+    },
+    "theme": {
+      "sizes": {
+        "xs": {
+          "width": 142,
+          "height": 54
+        }
+      }
+    }
+  }
+}

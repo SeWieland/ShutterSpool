@@ -1,0 +1,16 @@
+{
+  "name": "shutterspool-architecture",
+  "private": true,
+  "engines": {
+    "node": "26.13.1",
+    "npm": "12.2.3"
+  },
+  "scripts": {
+    "validate": "likec4 validate --json --no-layout --max-warnings 0 .",
+    "build": "likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js ."
+  },
+  "devDependencies": {
+    "likec4": "1.61.1",
+    "react": "19.3.1"
+  }
+}

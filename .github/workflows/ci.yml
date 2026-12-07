@@ -54,11 +54,14 @@ jobs:
         with:
           node-version-file: docs/site/package.json
           cache: npm
-          cache-dependency-path: docs/site/package-lock.json
+          cache-dependency-path: |
+            docs/site/package-lock.json
+            docs/site/model/package-lock.json
       - name: Install locked documentation dependencies
         run: |
           npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
           npm ci --engine-strict --ignore-scripts
+          npm ci --prefix model --engine-strict --ignore-scripts
       - name: Test documentation build and version helpers
         run: |
           mkdir -p "$RUNNER_TEMP/docs-coverage"

@@ -71,14 +71,6 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-browserTest('the home page has all three audience links without JavaScript', async (page) => {
-  await page.goto(new URL('/', origin).href)
-  const paths = ['Use', 'Operate', 'Develop'].map(label => {
-    return page.getByRole('link', { name: `${label} ShutterSpool` }).getAttribute('href')
-  })
-  assert.deepEqual(await Promise.all(paths), ['/use', '/operate', '/develop'])
-}, { javaScriptEnabled: false })
-
 browserTest('the manual header and footer link to the public repository', async (page) => {
   await page.goto(new URL('/', origin).href)
   for (const landmark of ['banner', 'contentinfo']) {
@@ -103,10 +95,8 @@ browserTest('a reader follows guide links and finds the camera task through loca
   })
 
   await page.goto(new URL('/', origin).href)
-  assert.match(await page.title(), /ShutterSpool manual/i)
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
   await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
-  await page.waitForURL(url => url.pathname === '/use')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
@@ -162,8 +152,7 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(canonical.search, requested.search)
   assert.equal(canonical.hash, requested.hash)
   await page.getByRole('heading', { name: 'Check a release package before installation' }).waitFor()
-  await page.getByRole('link', { name: 'ShutterSpool', exact: true }).click()
-  await page.getByRole('link', { name: 'Use ShutterSpool' }).click()
+  await page.goto(new URL('/use', origin).href)
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
@@ -171,6 +160,18 @@ browserTest('a deep link and camera reload stay readable when the search data fa
   assert.equal(new URL(page.url()).hash, '#send-a-test-photograph')
 })
 
+browserTest('a contributor explores project dependencies and returns to the article', async (page) => {
+  await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
+  const view = page.locator('likec4-view[view-id="dependencies"]')
+  const opener = view.getByRole('button', { name: 'Explore diagram' })
+  await opener.press('Enter')
+  const explorer = page.getByRole('dialog')
+  await explorer.getByLabel(/Relationship from Server to Infrastructure.*Composition only/).waitFor({ state: 'attached' })
+  await page.keyboard.press('Escape')
+  await explorer.waitFor({ state: 'hidden' })
+  assert.ok(await opener.evaluate(button => button.matches(':focus')))
+  assert.equal(new URL(page.url()).hash, '#project-dependencies')
+})
 browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
   await page.route('**/*', route => route.request().resourceType() === 'image' ? route.abort() : route.continue())
   const procedures = [

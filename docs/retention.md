@@ -1,271 +1,119 @@
 # Retention policies and storage recovery
 
-ShutterSpool keeps camera originals temporarily, delivers them, and reclaims spool space under an explicit retention policy.
-For everyday use, start with lifetimes, Favorites and Trash/Restore below. Operators also need the storage-pressure, policy and erasure guidance before changing Settings.
-This guide explains implemented retention and Storage settings.
-The policy and Settings interactions below describe the current implementation; eligibility is separate from physical deletion.
-The design balances two needs: originals should not fill the spool forever, and an accepted photograph must not disappear through an implicit decision.
-Eligibility, protection, recovery and physical removal are therefore separate facts.
-Read the [core workflow](core-workflow.md) for how originals reach this point.
-
-Settings → Storage contains shared policy and capacity controls for Owners and Administrators.
-Curation and Gallery show Favorites and retention information, while Trash contains recoverable Captures.
-Viewers cannot change Favorites or storage policy, or browse Trash. See [workspace roles](workspaces.md#understand-your-role) for permitted actions.
+Owners and Administrators manage storage and see capacity under **Settings → Storage**. Curation and Gallery show Favorites and retention status. Viewers cannot change Favorites or storage policy, or browse Trash. [Workspace roles](workspaces.md#understand-your-role)
 
 ## What makes a Capture eligible?
 
-A Capture groups original Assets, such as a RAW and JPEG pair.
-Policy clocks and delivery evidence belong to each Asset, but automatic cleanup moves the **whole Capture** to Trash only when every available original qualifies and no protection blocks it.
-A younger or protected JPEG can therefore keep its older RAW sibling longer.
-An eligibility deadline is the earliest possible transition, not a scheduled deletion time.
+Clocks and delivery evidence belong to individual Assets. Automatic cleanup moves the whole Capture to Trash once every available original qualifies and protections allow it. A younger or protected JPEG can keep its older RAW sibling. The deadline marks the earliest possible selection.
 
-```mermaid
-flowchart TD
-    A[Read original policy facts] --> B{All variants eligible?}
-    B -->|No or protected| C[Keep Capture Active]
-    B -->|Yes and unprotected| D[Whole Capture enters Trash]
-    D --> E[Keep recovery window]
-```
-
-Unknown or quarantined bytes are excluded from automatic selection and still occupy space.
-Unexpectedly missing originals are recovery incidents.
-An empty delivery list, lost cache, missing telemetry or Capture COMPLETE never proves that deletion is safe.
-An explicitly enabled finite policy can eventually select media even when delivery has not succeeded.
+Unknown and quarantined bytes still occupy space and stay outside automatic selection. Unexpectedly missing originals are recovery incidents. An empty delivery list, lost cache, missing telemetry or Capture COMPLETE supplies no deletion authority. An enabled finite policy can eventually select an original even if delivery failed. [Architecture decisions for retention and erasure](site/content/develop/architecture.md#retention-and-erasure)
 
 ## Default lifetimes and clocks
 
-These are configurable defaults for original retention.
-“Pressure” means the earliest selection under storage pressure; “ordinary” means eligibility without pressure.
-Both lead to Trash before automatic permanent removal.
+These defaults govern eligibility to enter Trash. Pressure eligibility applies when storage is under pressure. Ordinary eligibility applies without it.
 
-| Asset category | Pressure eligibility | Ordinary Trash eligibility | Clock starts at |
+| Asset category | Pressure | Ordinary | Clock starts at |
 | --- | --- | --- | --- |
 | Every intended delivery confirmed | 1 hour | 24 hours | Final intended delivery confirmation |
-| Explicit No delivery intended | 24 hours | 7 days | Durable acceptance |
-| Ordinary waiting or unmatched | 24 hours | 7 days | Durable acceptance |
+| Explicit **No delivery intended** or ordinary waiting/unmatched | 24 hours | 7 days | Durable acceptance |
 | Held or any intended delivery unfinished | 14 days | 180 days | Durable acceptance |
 | Favorite with every intended delivery confirmed | 1 hour | No age expiry | Final intended delivery confirmation |
 
-“Every intended delivery” includes optional destinations.
-COMPLETE uses the existing required-delivery rule, so a COMPLETE Capture can still have unfinished optional work and remain in the longer finite category.
-No matching route is informational; a routing or delivery failure is a separate actionable condition.
-Recording No delivery intended cannot cancel existing delivery obligations or manufacture successful delivery.
+Every intended delivery includes optional destinations. COMPLETE reflects required deliveries, so unfinished optional work still uses the longer finite interval. An unmatched route is informational. Investigate routing or delivery failures separately. **No delivery intended** cannot cancel existing obligations or count as a successful delivery.
 
-Lifetime changes apply to newly accepted Assets.
-Existing Assets retain their policy revision and original clocks, including when they change categories; there is no bulk retiming.
-Manual Trash or confirmed permanent deletion provides an explicit action for existing media.
+New lifetime settings apply to newly accepted Assets. Existing Assets keep their policy revision and clocks, including when their category changes. Move those Captures manually to Trash or explicitly confirm permanent deletion if eligible.
 
-Recognized replays use durable logical-variant relationships and positive delivery evidence.
-A confirmed replay's residence clock starts at the later of its own acceptance and the applicable final confirmation; it does not renew sibling clocks.
-Unfinished or ambiguous replay suppliers use their own finite held/unfinished interval, and active supplier use blocks incompatible removal.
+Recognized replays rely on a recorded link between variants and positive delivery evidence. A confirmed replay uses the later of its own acceptance and the applicable final confirmation. Sibling clocks stay in place. Unfinished or ambiguous replay suppliers use their own held/unfinished interval. Active supplier use blocks incompatible removal.
 
 ## Favorites and other protections
 
-The heart records retention intent independently of stars, Pick/Reject, labels, release and routing.
-Saving or removing a heart does not send media, Hold it or reevaluate routes.
-Reject alone neither deletes nor Holds media; already released work keeps its delivery obligations.
+The heart controls retention. Ratings, labels, release, Hold and routing are separate. Changing the heart never sends a file. Reject changes the rating, leaving any released delivery obligations in place.
 
-A Favorite has no ordinary age expiry only when every intended delivery is positively confirmed and the intended set is nonempty.
-It **can still enter Trash under pressure** after its pressure minimum.
-An incomplete Favorite keeps a finite policy.
-If a previously exempt Favorite becomes incomplete, its first durable loss of qualification starts one fresh held/unfinished interval, defaulting to 14/180 days; duplicate commands and retries do not renew it.
+A Favorite has no ordinary age expiry if it has intended deliveries and every one is positively confirmed. It can still enter Trash under pressure. If it loses that exemption, the first recorded loss starts one held/unfinished interval with the defaults above. Repeated commands or retries do not restart it.
 
-Removing Favorite immediately returns the originals to ordinary eligibility, which may already be overdue.
-There is no extra unfavorite grace period, but automatic movement still grants the full Trash recovery window.
-A heart cannot recover bytes already removed, and a late save cannot override a transition already owned by Trash or purge.
+Removing the heart restores ordinary eligibility immediately. A Capture already due can enter Trash with its full recovery window. A late Favorite cannot undo a Trash transition or purge, or recover removed bytes.
 
-| Protection | Effect | How it ends |
+| Protection | Effect | When it ends |
 | --- | --- | --- |
-| Curation Hold | Pauses release; finite held policy still applies | Curation action; no indefinite storage promise |
-| Trash recovery | Retains recoverable originals, default 72 hours | Frozen deadline reached; purge must still pass safety checks |
-| Restore protection | Blocks automatic age/pressure selection, default 72 hours | Authoritative deadline reached |
-| Gallery availability promise | Protects explicit available original membership; default maximum 30 days | Accepted promise expires; extensions need fresh admission |
-| Preservation hold | Blocks incompatible removal, including privacy erasure | Explicit release/resolution; a review date is only a reminder |
+| Curation Hold | Pauses release. The finite held policy still applies. | Explicit curation action |
+| Trash recovery | Retains recoverable originals for 72 hours by default. | The saved deadline makes purge eligible, subject to removal checks. |
+| Restore protection | Blocks automatic age and pressure selection for 72 hours by default. | The saved Restore protection deadline |
+| Gallery availability promise | Protects the available originals explicitly admitted to the promise, for up to 30 days by default. | The promise expires. Extensions require fresh admission. |
+| Preservation hold | Blocks incompatible removal, including privacy erasure. | Explicit resolution. A review date is a reminder. |
 
-Gallery protection applies to admitted existing originals, with availability checked before commitment.
-Revoking viewer access does not shorten that storage promise, and future uploads are not implicitly included.
-Protection expiry only removes a blocker: underlying policy must still authorize cleanup.
-These protections survive restart and cache loss, occupy the existing quota without a second copy, and can block new ingest.
-They guarantee retention against cleanup, not redundant storage or uptime.
+Gallery promises check that the originals are available when admitted. Losing Viewer access leaves the promise intact. Future uploads need their own admission. These protections persist through restarts and cache loss. They consume the same quota without making a second copy, and can prevent new uploads. Expiry removes a blocker. Cleanup still needs authority, and protection supplies no backup or uptime guarantee.
 
 ## Trash, Restore and Resume
 
-Trash is a logical state: originals remain in place and continue counting toward quota.
-Captures in Trash disappear from normal Curation and Gallery, and cannot receive new grouping/replay attachments, routing work, delivery claims or preview prewarming.
-Owners can still preview recoverable photographs. Restore the photograph before downloading its original from [Gallery](gallery.md#download-photographs).
+Trash keeps originals in place and charged to quota. Its Captures leave normal Curation and Gallery and stop receiving grouping or replay attachments, routing, delivery claims and preview prewarming. Owners can preview recoverable photographs. Restore first to download an original from [Gallery](gallery.md#download-photographs).
 
-```mermaid
-stateDiagram-v2
-    Active --> Trash: Manual action or automatic eligibility
-    Trash --> Active: Restore before purge ownership
-    Trash --> Purging: Recovery expired and removal admitted
-    Purging --> Purged: Exact physical removal completed
-    Purging --> Purging: Pending or failed removal retries
-```
+Moving to Trash records the originals in scope, reason, policy revision, delivery evidence and recovery deadline. The default 72 hours starts at durable entry. Retries, policy edits and storage pressure cannot change it. At expiry, purge becomes eligible. Once purge claims any original, Restore is unavailable even if the files remain. Partial or failed removal stays visible and remaining bytes count toward quota. [Restore a Capture from Trash](site/content/use/index.md#restore-a-capture-from-trash)
 
-This diagram shows the ordinary recovery path; separately confirmed permanent deletion is described below.
-Trash entry freezes scope, reason, policy revision, delivery evidence and the recovery deadline.
-The default window is **72 hours from durable entry**; retries, policy edits and storage pressure cannot restart or shorten it.
-At expiry, purge becomes eligible rather than already completed.
-Purging is not presented as recoverable once irreversible removal has begun; partial or failed removal remains visible and counted until bytes are actually removed.
+Restore keeps identities, Favorite, curation, the release snapshot and delivery history. It starts temporary protection without resetting original clocks. A repeated Restore leaves its deadline in place. The original policy applies again when that protection expires, so an overdue Capture can return to Trash. Restore frees no space.
 
-Restore preserves Capture/Asset identities, Favorite, curation, release snapshot and delivery history.
-It grants the default **72 hours of automatic age/pressure protection**, without resetting the original policy clocks; retrying the same Restore does not extend it.
-After protection expires, policy is evaluated again and an overdue Capture may return to Trash.
-Restore does not free space and can leave ingest blocked.
+New uploads can join an eligible Active Capture or create a separate Capture with new acceptance clocks. Restore never merges the Captures made while the older one was in Trash.
 
-Restored release and unfinished delivery stay paused until an explicit Resume or Retry.
-Resume continues eligible existing work; Retry retains recorded targets, while Resend/Reevaluate retain their own confirmation rules.
-Confirmed deliveries do not automatically repeat.
-Later uploads follow normal eligible-Active grouping or create a new Capture with fresh acceptance clocks; restoring an older Capture does not merge them retroactively.
+Restored release and unfinished delivery stay paused. An Owner or Administrator can **Resume** eligible work. A Curator, Administrator or Owner can **Retry** a delivery to its recorded target. Confirmed deliveries stay recorded. Resend and Reevaluate require their own confirmations.
 
 ## Quota pressure and admission
 
-The quota is an admission budget, not a promise that the controller can always find something safe to delete.
-That is why protected Trash can stop new uploads even while its eventual reclamation is already planned.
+Each workspace has its own admission budget. Its storage limit cannot exceed the assigned filesystem allocation or borrow room from another workspace. Physical free space and its reserve still matter. Only the operator can resize an allocation, with writers stopped. [Resize an allocation](../deploy/operations/README.md#resize-an-allocation)
 
-The spool cap counts Active originals, Trash, upload/transient bytes, quarantine, disk previews and the unwritten remainder of incoming reservations.
-This cap and its accounting apply only to the selected workspace. Its storage limit is required and cannot exceed the operator-assigned filesystem allocation; another workspace's unused allocation is unavailable.
-Only the operator can resize that allocation during stopped-writer maintenance. The allocation does not guarantee currently available storage or replace physical free-space checks.
-Written upload bytes count once.
-Favorites and protected bytes are overlapping subsets, not extra occupancy.
-PostgreSQL, RAM-only previews and delivered/downloaded copies are outside this cap; filesystem free-space reserve remains a separate constraint.
+The capacity ring counts Photographs, Trash, Disk previews, Temporary / quarantined files and Reserved space. Written upload bytes count once, with only the unwritten remainder still reserved. PostgreSQL, memory-only previews, and delivered or downloaded copies sit outside the spool cap. **Storage details** shows Favorites and protected usage as overlapping subsets, with planned reclamation and historical removals shown separately. Amounts are always visible. Point to, focus or tap a segment to highlight its explanation.
 
-In **Settings → Storage**, the capacity ring separates Photographs, Trash, Disk previews, Temporary / quarantined files, Reserved space and Remaining allowance.
-The segments do not overlap; Favorites, protected usage, planned reclamation and historically purged bytes appear separately in **Storage details**.
-Point to, focus or tap a category to highlight its segment and explanation; every amount remains visible without highlighting.
+**Remaining allowance** subtracts current usage and reservations from the saved limit. An over-limit workspace shows zero allowance and lists the excess. Without an active limit, the ring shows usage and reservations. Unconfirmed accounting appears as unavailable. A cached observation carries its timestamp and **Last known** label.
 
-Remaining allowance accounts for usage and ongoing reservations under the saved limit; it is not guaranteed free disk space.
-Above the limit, remaining allowance is zero and the excess is shown separately; without an active limit, the ring shows usage and reservations only.
-Unknown or inconsistent accounting is unavailable rather than zero, and stale observations are labeled **Last known** with their observation time.
-
-```mermaid
-flowchart TD
-    A[High watermark reached] --> B[Evict cache; purge due Trash]
-    B --> C{Target met?}
-    C -->|Yes| D[Record measured recovery]
-    C -->|No| E[Select Active by tier and deficit]
-    E --> F[Trash: bytes still counted]
-    F --> G[Wait, safely purge, reconcile]
-    G --> C
-```
-
-The controller starts at a high watermark and reclaims toward a lower target, with `0 < recovery target < high watermark <= quota`.
-Eligible Active Captures are selected in this order:
+Cleanup starts at its high watermark and works toward its lower target. Set `0 < recovery target < high watermark <= quota`. The following priority applies to eligible Captures.
 
 1. Ordinary, fully confirmed deliveries.
-2. Explicit No delivery intended.
+2. Explicit **No delivery intended**.
 3. Fully confirmed Favorites.
-4. Ordinary waiting/unmatched media.
+4. Ordinary waiting or unmatched media.
 5. Held or unfinished media.
 
-A mixed Capture uses its most protective member tier and the latest eligibility boundary across its available variants.
-Within a tier, the oldest common boundary comes first, with a stable tie-break; stars and file size do not change priority.
-Selection covers only the target deficit and accounts for bytes already awaiting reclamation in Trash.
+A mixed Capture uses its most protective tier and latest eligibility boundary. Within a tier, the oldest common boundary comes first, with stable ordering for ties. Stars and file size do not set priority. Selection covers the deficit and counts the reclaimable space already selected in Trash, so waiting for those removals does not trigger more selection.
 
-**Moving to Trash frees no space.**
-Pending reclamation cannot fund another acknowledged upload, and the controller does not keep emptying Gallery while selected Trash waits for protection to expire.
-Unknown accounting blocks new reservations until reconciliation; unavailable storage, protected occupancy and failed cleanup can also block admission.
-Capacity reports show simultaneous blockers and the next known possible purge deadline, without promising when ingest will resume.
+**Moving to Trash frees no space.** Pending reclamation cannot fund another upload. Unknown accounting blocks reservations until reconciliation. Unavailable storage, protected bytes or failed cleanup can also block admission. The capacity report lists concurrent blockers and the next possible purge deadline, if known.
 
-Incoming capacity is reserved before acknowledgement; accepted ingest still requires durable bytes and authoritative Asset state.
-It does not wait for cleanup, grouping, previews or delivery.
-When safe space is unavailable, new admission pauses or fails instead of breaking a protection promise.
+Incoming uploads reserve space before acknowledgement. Acknowledgement requires durable bytes and their Asset record. It can proceed independently of cleanup, grouping, previews and delivery. When space runs out, admission pauses or fails while existing protections stay in force.
 
 ## Settings and safe activation
 
-Automatic original removal defaults to disabled.
-Every workspace starts with an active quota matching its assigned allocation, including a personal installation with one workspace.
-You can lower that limit through this settings flow, but cannot disable it or raise it above the allocation.
-Enabling automatic removal requires a complete impact review and acknowledgement.
-Open **Settings → Storage** to inspect capacity, preview the proposed impact and save with the current revisions; incomplete impact evidence cannot enable automatic cleanup.
-The header Settings control opens Workspace first; **Storage settings** in Trash opens Storage directly.
+Every workspace starts with its required quota set to its allocation, including a single-workspace installation. You can lower the limit. Automatic original removal starts disabled. Open **Settings → Storage** from the header, or use **Storage settings** in Trash.
 
-For first-time storage setup in the selected workspace:
+1. Check the limit and thresholds against the displayed allocation. Leave **Allow automatic cleanup** off. If the saved values suit your needs, go to step 3.
+2. Choose **Review changes**. Check the changed fields and consequences, acknowledge the impact and choose **Save settings**. A lower quota takes effect immediately, even if occupancy exceeds it. You can save the quota alone with incomplete accounting, but uploads can stay paused until usage is confirmed.
+3. Choose **Refresh capacity** and inspect **Storage details**. If usage remains unknown, verify that the spool root is available and belongs to this installation. A newer **Checked** timestamp alone does not confirm usage.
+4. To enable automatic cleanup, first confirm the active saved limit and known usage. Review the change again and acknowledge it before saving. Incomplete impact evidence blocks activation.
 
-1. Open **Settings → Storage**. **Use a storage limit for new photographs** is required within the assigned allocation. Set or review the limit and cleanup thresholds within the displayed allocation, and leave **Allow automatic cleanup** off. If the saved values already suit your needs, continue with the capacity check in step 3.
-2. Choose **Review changes**, read the changed values and their effects, acknowledge the impact, then **Save settings**. Quota-only activation can be saved with incomplete accounting; uploads may remain paused while usage is checked.
-3. Choose **Refresh capacity** and inspect **Storage details** until usage is confirmed. If usage remains unknown, check that the configured spool root is available and matches this installation; a new **Checked** timestamp alone does not confirm accounting.
-4. If you want automatic cleanup, enable it after the saved limit is active and usage is confirmed. Review the changes again, acknowledge the impact and save; this review must be complete.
+**Allowance after proposed limit** compares current usage and reservations with your draft. An excess can block uploads. Expect no confirmed estimate without an active proposed limit and known usage. **Eligible now**, planned moves to Trash and planned reclamation show different stages. Incomplete plans remain unknown. **Back to editing** retains the draft and editor position. Change a field before reviewing and review again after editing.
 
-Refresh preserves unsaved edits. Capacity can refresh even if saved settings could not be checked, but saving stays blocked until both reads succeed.
-If settings changed elsewhere, use **Reload saved settings** before reviewing again.
-
-**Review changes** opens a separate step showing only changed fields, their previous and proposed values, and what those changes mean.
-The capacity ring describes the saved configuration; **Allowance after proposed limit** compares current usage and reservations with your draft limit.
-An excess means new uploads can pause after saving. An inactive proposed limit or unknown accounting has no confirmed allowance estimate.
-**Eligible now**, planned movement to Trash and planned reclamation describe different stages; incomplete movement or reclamation plans remain unknown instead of appearing as zero.
-Use **Back to editing** to keep your draft and return to the editor position, then review again after editing.
-There is nothing to review until a value changes, and **Save settings** saves the reviewed draft.
-
-Quota enforcement and automatic original removal have separate controls.
-Quota-only activation can adopt existing occupancy while accounting is incomplete; automatic removal remains off and admission may stay blocked until reconciliation.
-A confirmed lower quota applies immediately, even when current occupancy exceeds it.
-Admission may block while accepted Trash, Restore, gallery and preservation protections remain intact.
-Lifetime revisions do not retime existing Assets, and edits do not shorten already accepted recovery windows or promises.
-Recovery and protection durations apply to subsequent actions; existing commitments stay unchanged.
+Refreshing capacity preserves unsaved edits. You can refresh if saved settings are unavailable, but both reads must succeed before saving. If settings changed elsewhere, choose **Reload saved settings** before reviewing again. Changes to lifetimes affect newly accepted Assets. Updated recovery and protection durations apply to future actions and preserve existing promises.
 
 ## Permanent deletion and privacy erasure
 
-Ordinary Delete permanently/Empty Trash needs explicit scope and confirmation.
-It may bypass the Trash recovery window, but cannot bypass gallery or preservation protection.
-Administrator privacy erasure is a separate confirmed operation: it can revoke gallery promises and stop future work, while unresolved preservation keeps erasure visibly pending.
+**Delete permanently** and **Empty Trash** require explicit scope and confirmation. They can bypass the Trash recovery window. Gallery promises and preservation holds still apply.
 
-```mermaid
-flowchart TD
-    A[Confirmed request] --> B{Protections allow?}
-    B -->|No| C[Keep blocked with reason]
-    B -->|Yes| D[Drain or reconcile active use]
-    D --> E[Authorize exact removal]
-    E --> F[Remove bytes and derivatives]
-    F --> G[Record progress; retry failures]
-```
+Administrator privacy erasure can revoke Gallery promises and stop future work. An unresolved preservation hold keeps the request visibly pending. Removal must account for active readers, exports, previews, delivery or resync work, and writes. A worker lease expiring supplies no proof that I/O stopped. Uncertain remote delivery stays uncertain.
 
-Cleanup fences original readers, exports, previews, delivery/resync and writes before incompatible removal.
-An expired worker lease is not proof that I/O stopped, and uncertain remote delivery is not relabeled successful.
-Unavailable storage stays pending; exact-object absence can complete an already authorized removal, while unrelated absence remains an incident.
-Crash recovery uses the durable authorization and physical progress, rather than treating an interrupted worker as success.
+If storage is unavailable, removal remains pending. Only verified absence of an object already authorized for removal can establish that it is gone. After interruption, the worker uses the recorded authorization and verified progress. [Removal and recovery view](site/content/develop/architecture.md#retention-and-erasure)
 
-Privacy erasure additionally removes known transient copies, redacts private metadata/matching/history and suppresses stale jobs or recovery from recreating erased identities.
-Completion is reported per local surface.
-Minimal suppression identities remain while older backups could restore erased media; they are not a substitute media catalog.
-Supported restore must reapply current suppression evidence before exposing restored media.
-Supported recovery requires a complete consistent backup with no privacy erasure since the recovery point.
-Recovery predating erasure or with uncertain erasure history remains unsupported.
-Preserve the complete current suppression package and its identity outside a database rollback; ordinary startup cannot prove supplied evidence is the newest.
-Erasure neither securely overwrites storage nor removes operator backups or delivered/downloaded copies, and does not ban a genuine new upload.
-A disconnected Android device may retain offline previews after erasure. The device removes them after it confirms the loss of access, or the person using it can clear them sooner.
-See [offline photo storage on Android](gallery.md#browse-saved-photos-offline-on-android).
+Erasure removes known temporary copies and prevents stale jobs or recovery from recreating erased identities. It redacts private metadata, matching and history. Minimal suppression identities remain while old backups could recreate erased media. A genuine new upload is still possible. Erasure does not securely overwrite storage or remove backups, downloads or delivered copies. Disconnected Android devices can keep offline previews until they confirm loss of access. People can also [clear the offline copies](gallery.md#browse-saved-photos-offline-on-android).
 
-To request erasure:
+Before restoring any backup, verify a complete, consistent recovery set and confirm that no erasure occurred since that recovery point. Uncertain erasure history blocks supported recovery. Keep the complete current suppression package and its identity outside the database backup and reapply it before exposing restored media. Startup alone cannot establish that the evidence is current. [Supported recovery boundary](../deploy/operations/README.md#supported-recovery-boundary)
 
-1. Open **Storage and recovery** for the photograph, then **Erase photograph and private data**. When all originals are recorded removed, the action becomes **Erase remaining private data**.
-2. Review the photograph, every original variant and its availability, removal scope, preservation holds and active or uncertain delivery work in the confirmation dialog. Recorded-removed originals show historical sizes; they are not available bytes selected for removal.
-3. After checking the exact scope and irreversible consequences, select the acknowledgement and choose **Erase permanently**. **Cancel** or Escape closes the dialog before submission.
+1. Open **Storage and recovery** for the photograph. Choose **Erase photograph and private data**. If all originals are recorded removed, choose **Erase remaining private data**.
+2. Review the photograph, all original variants and their availability, removal scope, holds and active or uncertain delivery. Originals already recorded removed show historical sizes and supply no available bytes to remove.
+3. After checking the scope and irreversible consequences, select the acknowledgement and choose **Erase permanently**. Use **Cancel** or Escape to close the dialog before submission.
 
-Track saved requests under **Settings → Storage → Privacy erasure requests**, then choose **Check removal progress**.
-**Private metadata**, **Previews**, and **Originals and temporary copies** each show completed, pending, blocked or unconfirmed progress; one completed part does not mean the whole request finished.
-Resolve the stated blocker, then choose **Continue removal** to review and explicitly confirm continuation of the saved request.
-If submission or progress is uncertain, use **Check status** before making another request. Missing progress never proves that removal completed.
+Find saved requests under **Settings → Storage → Privacy erasure requests** and choose **Check removal progress**. **Private metadata**, **Previews**, and **Originals and temporary copies** each report completed, pending, blocked or unconfirmed status. Check every surface before treating erasure as complete. Resolve the stated blocker, then use **Continue removal** to review and confirm the saved request. If submission or progress is uncertain, use **Check status** before submitting another request.
 
 ## Previews, history and visible status
 
-Server previews use bounded disk or memory-only caching.
-Disk preview bytes share the spool cap; memory-only mode writes no derivative files and loses entries on eviction/restart.
-Cache-mode settings show the effective configuration and take effect after Server restart.
-Choosing Memory does not remove existing disk previews.
-OS paging and crash dumps remain operator concerns.
-Derivatives can evict before originals; original purge removes retained derivatives, and erasure also fences regeneration/publication.
-Cache availability never proves delivery or authorizes deletion.
+Bounded memory-only caching writes no derivative files and loses previews on eviction or restart. Storage settings show the running cache mode, which changes after Server restarts. Choosing Memory keeps existing disk previews. Paging and crash dumps still need operator custody. Preview files may evict before originals. Purge removes retained derivatives, and erasure prevents their regeneration. Cache state supplies no proof of delivery or authority to delete.
 
-Verbose completed delivery-attempt details expire after **90 days**, and completed pressure-event history after **30 days**.
-Evidence needed by unfinished, ambiguous, unresolved cleanup or preservation work remains.
-Compact identity/matching, frozen routing/curation, final outcomes and removal tombstones remain until explicit erasure; history expiry grants neither success nor deletion authority.
+Completed delivery-attempt detail expires after **90 days** and completed pressure history after **30 days**. Evidence for unfinished or ambiguous work, unresolved cleanup and preservation remains. Compact identities and matching evidence, frozen routing and curation, final outcomes and removal tombstones stay until explicit erasure. Expiry supplies no proof of delivery or deletion authority.
 
-The server supplies one authoritative retention summary with deadlines, protections, pause reasons and per-variant byte/removal state.
-Time bars show observed intervals; they do not promise exact purge times or advance warning of unscheduled pressure selection.
-Stale status keeps dated last-known evidence instead of an apparently live countdown.
-SignalR provides change hints, authorized reads establish truth, and periodic foreground reconciliation catches missed hints.
+Retention status shows the deadlines, protections, pause reasons and byte/removal state for each variant. Time bars reflect observed intervals. Pressure selection can occur without advance warning, and there is no exact purge countdown. A stale view keeps its dated last-known status. SignalR hints prompt authorized reads, and periodic foreground reconciliation catches missed hints.
 
-For endpoint details, use the [Server retention API reference](../src/ShutterSpool.Server/README.md#retention-api).
-For implementation ownership and removal fences, see the [persistence reference](architecture/persistence.md#privacy-erasure-and-restore-evidence) and the [Infrastructure cleanup guide](../src/ShutterSpool.Infrastructure/README.md#retention-persistence-and-cleanup).
+For implementation details, see the [Server retention API](../src/ShutterSpool.Server/README.md#retention-api), [persistence and restore evidence](architecture/persistence.md#privacy-erasure-and-restore-evidence), and [Infrastructure cleanup guide](../src/ShutterSpool.Infrastructure/README.md#retention-persistence-and-cleanup).

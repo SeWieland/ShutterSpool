@@ -11,7 +11,12 @@ const destination = computed(() => {
 </script>
 
 <template>
-  <NuxtLink :href="destination" :target="props.target">
+  <NuxtLink
+    :href="destination"
+    :target="props.target"
+    :external="destination?.startsWith('/media/')"
+    class="text-primary underline underline-offset-2"
+  >
     <slot />
   </NuxtLink>
 </template>
