@@ -11,8 +11,15 @@ As a **Curator**, start with a **Manual** camera Source. Ask your Owner or Admin
 
 1. On the Sony α7C with firmware 2.03, use the supplied standard FTPS profile on the local network. Shoot one RAW+JPEG pair. Protect just that shot, then transfer the protected files with **RAW+JPEG** selected. For first-time connection settings, [send a test photograph](./camera.md#send-a-test-photograph).
 2. In **Curation**, open the shot. Look for both originals, for example `DSC01234.ARW` and `DSC01234.JPG`. Choose **4 stars**. In **Add a tag…**, enter the routing tag (for example, `send-to-studio`) and tap the plus button. If the files appear as separate photographs, rate and tag each one.
+
+   ![The Curation editor shows the orange mug, both variants held, four selected stars and the send-to-studio tag.](../../public/media/curation-rating.webp)
+
+   The screenshots use a generated photograph sent over FTPS by a test client.
+
 3. Once the edits have saved, choose **Release now** for each waiting photograph. Release fixes the rating, tags and routing context used to send the originals. If the Source already released the shot, [check its release policy](../admin/index.md#choose-when-photographs-release) before trying a new one.
 4. In **Gallery → Photos**, tap the photograph’s delivery-status icon. If it is hidden, turn on **Appearance → Show details**. In **Delivery details**, check for **RAW · Delivered** and **JPEG · Delivered**. With separate photographs, open each one. An Owner or Administrator can inspect the destination and recorded paths. Someone with access to those folders can verify both files there.
+
+   ![Delivery details shows a green double check and Delivered for RAW and for JPEG.](../../public/media/delivery-outcomes.webp)
 
 ## When one original is still waiting
 

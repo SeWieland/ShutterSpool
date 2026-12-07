@@ -85,6 +85,20 @@ browserTest('the first transfer and desktop topic navigation work without JavaSc
   assert.equal(new URL(page.url()).pathname.replace(/\/$/, ''), '/operate')
 }, { javaScriptEnabled: false })
 
+browserTest('the phone walkthrough links the first shot to its rating and both delivery outcomes', async (page) => {
+  await page.goto(new URL('/', origin).href)
+  await page.getByRole('main').getByRole('link', { name: 'rate and release a RAW+JPEG shot' }).click()
+  const guide = page.getByRole('article')
+  await guide.getByRole('heading', { name: 'Rate and release a RAW+JPEG shot' }).waitFor()
+  for (const label of [/Curation editor/, /Delivery details shows/]) {
+    const screen = guide.getByRole('img', { name: label })
+    await screen.scrollIntoViewIfNeeded()
+    await screen.evaluate(image => image.decode())
+    assert.ok(await screen.evaluate(image => image.width <= image.naturalWidth))
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+}, { viewport: { width: 390, height: 844 }, javaScriptEnabled: false })
+
 browserTest('the manual header and footer link to the public repository', async (page) => {
   await page.goto(new URL('/', origin).href)
   for (const landmark of ['banner', 'contentinfo']) {
