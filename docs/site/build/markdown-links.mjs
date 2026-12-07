@@ -50,6 +50,15 @@ export function prepareOperatorPage({ file, content }) {
   }
 }
 
+function embedArchitectureView(node, sourceUrl) {
+  if (node.type !== 'paragraph' || node.children.length !== 1) return
+  const [link] = node.children
+  if (link.type === 'link' && link.url.split('#')[0] === sourceUrl + '/docs/site/model/architecture.c4' && /^likec4:[\w-]+$/.test(link.title)) {
+    node.data = { hName: 'architecture-view', hProperties: { view: link.title.slice(7) } }
+    delete link.title
+  }
+}
+
 export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
   function visit(node) {
     if (['link', 'definition', 'image'].includes(node.type) && node.url && !/^(?:[/#?]|[a-z][a-z\d+.-]*:)/i.test(node.url)) {
@@ -69,13 +78,7 @@ export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
       }
     }
     node.children?.forEach(visit)
-    if (node.type === 'paragraph' && node.children.length === 1) {
-      const [link] = node.children
-      if (link.type === 'link' && link.url.split('#')[0] === sourceUrl + '/docs/site/model/architecture.c4' && /^likec4:[\w-]+$/.test(link.title)) {
-        node.data = { hName: 'architecture-view', hProperties: { view: link.title.slice(7) } }
-        delete link.title
-      }
-    }
+    embedArchitectureView(node, sourceUrl)
   }
 
   return visit
