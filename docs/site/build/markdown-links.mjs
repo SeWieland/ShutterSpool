@@ -23,16 +23,14 @@ export default function manualMarkdown() {
     }
     const sourcePath = posix.relative(contentRoot, source)
     rewriteMarkdownLinks(sourcePath, sourceUrl)(tree)
-    if (source !== `${contentRoot}index.md`) {
-      tree.children.push({
-        type: 'paragraph',
-        children: [{
-          type: 'link',
-          url: sourceUrl + source,
-          children: [{ type: 'text', value: 'Read the Markdown source' }],
-        }],
-      })
-    }
+    tree.children.push({
+      type: 'paragraph',
+      children: [{
+        type: 'link',
+        url: sourceUrl + source,
+        children: [{ type: 'text', value: 'Read the Markdown source' }],
+      }],
+    })
   }
 }
 

@@ -47,7 +47,7 @@ Gallery promises check that the originals are available when admitted. Losing Vi
 
 Trash keeps originals in place and charged to quota. Its Captures leave normal Curation and Gallery and stop receiving grouping or replay attachments, routing, delivery claims and preview prewarming. Owners can preview recoverable photographs. Restore first to download an original from [Gallery](gallery.md#download-photographs).
 
-Moving to Trash records the originals in scope, reason, policy revision, delivery evidence and recovery deadline. The default 72 hours starts at durable entry. Retries, policy edits and storage pressure cannot change it. At expiry, purge becomes eligible. Once purge claims any original, Restore is unavailable even if the files remain. Partial or failed removal stays visible and remaining bytes count toward quota. [Restore a Capture from Trash](site/content/use/index.md#restore-a-capture-from-trash)
+Moving to Trash records the originals in scope, reason, policy revision, delivery evidence and recovery deadline. The default 72 hours starts at durable entry. Retries, policy edits and storage pressure cannot change it. At expiry, purge becomes eligible. Once purge claims any original, Restore is unavailable even if the files remain. Partial or failed removal stays visible and remaining bytes count toward quota. [Restore a Capture from Trash](site/content/use/trash.md)
 
 Restore keeps identities, Favorite, curation, the release snapshot and delivery history. It starts temporary protection without resetting original clocks. A repeated Restore leaves its deadline in place. The original policy applies again when that protection expires, so an overdue Capture can return to Trash. Restore frees no space.
 

@@ -1,0 +1,3 @@
+<template>
+  <ManualNavigation />
+</template>

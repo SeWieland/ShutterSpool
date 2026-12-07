@@ -59,12 +59,6 @@ test('rewrites links for each manual article and appends its own source link', (
   }
 })
 
-test('rewrites the landing page links without adding an article footer', () => {
-  const tree = { type: 'root', children: [{ type: 'link', url: './use/index.md' }] }
-  manualMarkdown()(tree, markdownFile('docs/site/content/index.md'))
-  assert.deepEqual(tree.children, [{ type: 'link', url: '/use' }])
-})
-
 test('leaves unowned Markdown untouched by both build hooks', () => {
   const file = markdownFile('docs/gallery.md')
   const tree = { type: 'root', children: [{ type: 'link', url: './retention.md' }] }

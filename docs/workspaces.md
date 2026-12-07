@@ -50,26 +50,17 @@ All roles retain the existing [media protection and retention rules](retention.m
 
 ## Control what Viewers can see
 
-Owners and Administrators choose one visibility policy for all Viewers in the workspace.
-Open **Settings → Members → Viewer visibility**, choose the setting and select **Save Viewer visibility**.
-The default shows Active Captures that have been released and are not currently rejected.
-Release can be automatic or manual; a failed delivery does not hide an otherwise eligible Capture.
-
-The broader setting also includes Active unreleased and rejected Captures. Neither setting grants access to Trash or unavailable originals.
+[Choose what Viewers can see](site/content/admin/viewers.md) to set the workspace-wide Gallery policy. Release can be automatic or manual. A failed delivery does not hide an otherwise eligible Capture.
 Personal filters can narrow the authorized photographs but cannot reveal more; direct URLs and previews follow the same policy.
 Individual Viewer restrictions by tag, Collection or rating are unavailable.
 
 ## Allow Viewer JPEG downloads and sharing
 
-Owners and Administrators can open web **Settings → Members** and turn on **Allow Viewer JPEG downloads and sharing**.
-It starts off for new and existing workspaces. The switch saves independently of **Viewer visibility**.
+[Allow Viewers to save JPEGs on Android](site/content/admin/viewers.md#let-viewers-save-jpegs-on-android) to enable export for photographs they can already see.
 If another administrator changes the policy while you are editing, review the refreshed settings before retrying.
 If the outcome is uncertain, use **Check previous change**.
 
-The switch gives all Viewers access to Default, HQ and Original JPEG for photographs already visible to them.
-Original JPEG can include embedded camera or location metadata. Other original files remain restricted to Owners and Administrators.
-Viewers use these choices from [Android photograph detail](gallery.md#save-or-share-a-jpeg-on-android).
-Turning the switch off stops new export requests and retries. An admitted transfer may finish, and copies already saved or shared cannot be recalled.
+Other original files remain restricted to Owners and Administrators. Turning the switch off also stops retries. An admitted transfer may finish.
 Viewers can still browse visible photographs and check focus [in the browser](gallery.md#check-focus-in-the-browser) or [in the Android development build](gallery.md#check-focus-at-11).
 
 ## Require device unlock for offline browsing
@@ -84,8 +75,7 @@ The app applies policy changes when it can check access again. A device that sta
 
 ## Invite a member
 
-Owners and Administrators open **Settings → Members → Invitations**, enter the recipient's **Email address**, choose **Offered role**, and select **Create invitation**.
-Viewer is the default; choose Curator or Administrator only when that access is intended. Owner authority requires the separate promotion of an active member after joining.
+[Invite someone to your workspace](site/content/admin/members.md) to offer a Viewer, Curator or Administrator role. Viewer is the default.
 The installation resolves an existing sign-in account or creates one through its configured Keycloak companion. There is no per-recipient operator approval or global account directory to browse.
 
 New recipients receive a native account-setup email from the sign-in service. Existing verified users find the invitation in ShutterSpool; share the ordinary application URL with them.
@@ -99,11 +89,9 @@ To invite a removed member back, use **Create invitation** again for their email
 
 ## Manage existing members
 
-Owners and Administrators can change non-Owner roles and remove non-Owner members.
-Open **Settings → Members** to review existing memberships and make a change.
+[Change or remove access](site/content/admin/members.md#change-or-remove-access) for an existing member.
 A member's display name comes from their authenticated identity claims and may be absent until they access the workspace. Names are labels only; the stable subject is shown when no name is available.
-Only an Owner can promote an existing active member to Owner or demote/remove another Owner. Promotion requires a separate confirmation.
-To transfer ownership, promote the new Owner first, then change or leave the previous membership.
+Only an Owner can demote or remove another Owner.
 The last active Owner cannot leave, be removed or be demoted.
 
 Every active member can leave their own membership, subject to that last-Owner safeguard.

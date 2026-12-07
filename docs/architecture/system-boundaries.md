@@ -4,7 +4,7 @@ ShutterSpool runs as a modular monolith. The [architecture views](../site/conten
 
 ## Authority and dependency direction
 
-[Project dependencies](../site/content/develop/architecture.md#project-dependencies) identifies the sole Server area that may reference Infrastructure. [Storage authority](../site/content/develop/architecture.md#acceptance-and-recovery) shows which data must survive a restart.
+[Project dependencies](../site/content/develop/architecture.md#project-dependencies) identifies the sole Server area that may reference Infrastructure. [Storage authority](../site/content/develop/architecture.md#which-state-survives-a-restart) shows which data must survive a restart.
 
 ## Domain vocabulary
 

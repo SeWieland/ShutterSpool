@@ -33,15 +33,7 @@ Unencrypted FTP was also exercised with the α7C; it provides no credential or m
 
 ## Camera setup
 
-1. Obtain the server hostname, control port and Source username/password from your ShutterSpool operator.
-   Use the supplied hostname for certificate validation. Sources offers generated or custom credentials; save generated passwords when shown and keep them private.
-   Connection settings provides copy buttons and credential replacement. Update every sharing device after replacement; passwords cannot be read back.
-2. Enable passive mode and secure FTP (FTPS/FTPES), keeping certificate validation enabled.
-   In **Sources → settings → Security**, select **FTPS — recommended** or, only when required, **FTPS — compatibility (legacy)**.
-   The operator must enable that deployment profile; credentials work only on the selected profile. Profile edits require reconnecting.
-3. In the Security tab, use **Download CA root**, verify its identity/fingerprint and import it only if your camera requires it; follow the instructions below.
-   Missing/invalid CA information needs an operator setup correction; keep certificate validation enabled.
-4. Send one selected picture, then check that it appears in ShutterSpool before enabling automatic or batch transfer.
+If you manage the workspace, [connect the first camera](site/content/admin/index.md) to create its Source and test the connection. If you already have the Source credentials, [send a test photograph](site/content/use/camera.md#send-a-test-photograph). Use the supplied hostname for certificate validation.
 
 For server configuration or an older pre-alpha installation, see [operator setup](setup/README.md).
 Contributors configuring the local server should use [development FTPS setup](../src/ShutterSpool.AppHost/CameraFtps.md).

@@ -1,6 +1,6 @@
 # A photograph's journey
 
-The [architecture views](site/content/develop/architecture.md) follow independent originals from camera acceptance through release, delivery and removal. For a transfer from a physical camera, see [camera setup](camera-compatibility.md#camera-setup).
+The [architecture views](site/content/develop/architecture.md) follow independent originals from camera acceptance through release, delivery and removal. To check a transfer from a physical camera, [send a test photograph](site/content/use/camera.md#send-a-test-photograph).
 
 ## 1. Accept responsibility before saying success
 

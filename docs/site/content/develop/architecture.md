@@ -62,7 +62,7 @@ Replace a lost Source password. To recover encrypted destination credentials, re
 
 [Read the removal sequence in the model](../../model/architecture.c4#L140-L154 "likec4:removal")
 
-Moving a Capture to Trash frees zero bytes. Keep siblings together when a variant is protected. A purge claim blocks Restore even while the files remain on disk. [Restore a Capture from Trash](../use/index.md#restore-a-capture-from-trash)
+Moving a Capture to Trash frees zero bytes. Keep siblings together when a variant is protected. A purge claim blocks Restore even while the files remain on disk. [Restore a Capture from Trash](../use/trash.md)
 
 An expired lease cannot prove I/O has stopped. If storage is unavailable, keep removal pending. Verified absence can complete removal only for an exact object already authorized for removal. Investigate unexpected absence.
 

@@ -1,19 +1,25 @@
 ---
-title: Use
-description: Find incoming photographs and check delivery from the browser.
+title: Save a camera photo to your phone
+description: Send one shot from your camera, then download the JPEG from Gallery. You can do this before release, even if your workspace has no delivery destinations.
 ---
 
-## Check a new transfer
+<a id="check-a-new-transfer"></a>
 
-1. Ask your workspace Owner or Administrator for a camera profile and a Source.
-2. [Send one picture from the camera](./camera.md#send-a-test-photograph).
-3. In the intended workspace, open **Curation** for a Manual Source. Inspect the Capture and wait for saved edits before choosing **Release now**.
-4. In **Gallery**, open the Capture's delivery details. Check the outcome for each original. A Capture can show both RAW and JPEG, each with its own outcome.
+Have the camera settings from your workspace Owner or Administrator? [Send one picture from the camera](./camera.md#send-a-test-photograph). Choose a JPEG or include it with your RAW file.
 
-If a destination has not confirmed delivery, ask a workspace Owner or Administrator to check the destination and delivery rule.
+Setting up your own workspace? [Connect your first camera](../admin/index.md). Once its test JPEG appears in Gallery, you’re ready to download it.
 
-## Restore a Capture from Trash
+## Download the JPEG on your phone
 
-In **Trash**, find the Capture and choose **Restore photograph** before its recovery deadline. Restore requires the Capture to be in Trash. Once a purge has claimed any of its originals, Restore is unavailable, even if the files are still on disk.
+1. On your phone, sign in to the workspace as a Curator, Administrator or Owner. In **Gallery → Photos**, tap the photograph, then tap **Download photograph** (the down arrow).
+2. Choose **Original JPEG** for the full-resolution camera file, including its embedded metadata. If prompted, tap **Save file** or **Send to browser**. Open the saved file in your phone browser’s **Downloads** or the folder you chose.
 
-Restoring brings back the Capture and its history. Release and unfinished deliveries stay paused. When you are ready, ask a workspace Owner or Administrator to resume the Capture. To retry an individual delivery, a Curator, Administrator or Owner can choose **Retry**. [Trash and recovery details](../../../retention.md#trash-restore-and-resume)
+For a smaller copy, choose **HQ JPEG** (up to 4,096 pixels on the long side) or **Default JPEG** (up to 2,048). Browsers without a streaming file picker accept files of known size up to 64 MiB. Owners and Administrators can also download a retained RAW file by choosing its filename. [More download options](../../../gallery.md#download-photographs)
+
+## Send the originals to a folder, too
+
+To send a folder copy, use a camera Source with **Manual** release and [tag the originals for delivery](./delivery.md). If you release a shot without a destination, its Gallery status becomes **No matching delivery rule**. No folder copy was scheduled. The photograph is still available to download from Gallery.
+
+<a id="restore-a-capture-from-trash"></a>
+
+[Restore a Capture from Trash](./trash.md)

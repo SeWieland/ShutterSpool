@@ -1,22 +1,9 @@
 # Contributing to ShutterSpool
 
-Start with the [source map](src/README.md), [architecture](docs/architecture/system-boundaries.md), and [a photograph's journey](docs/core-workflow.md).
-The [documentation index](docs/README.md) separates photographer, operator and developer tasks.
-
 ## Set up a checkout
 
-Install Git LFS and hydrate the repository assets with `git lfs pull`.
-Use the .NET SDK selected by [global.json](global.json), Node selected by [the Web package](src/ShutterSpool.Web/package.json), and Docker with Linux-container support.
-Install Aspire CLI **13.6.0** for the documented development and package build commands.
+Follow the [Develop manual](docs/site/content/develop/index.md#prepare-the-checkout) for the pinned tools, locked restore and first check.
 Keep generated artifacts, deployment keys, tokens and media outside Git.
-
-From the repository root:
-
-```sh
-dotnet tool restore
-dotnet restore ShutterSpool.slnx --locked-mode
-dotnet build ShutterSpool.slnx --no-restore
-```
 
 Update direct NuGet package versions in [Directory.Packages.props](Directory.Packages.props).
 If a version update leaves a stale `packages.lock.json` (`NU1004`), run these commands from the repository root.
@@ -36,13 +23,28 @@ Camera edges are opt-in and require their documented ports and certificate setup
 
 ## Make a focused change
 
+Find the code you need in the [source map](src/README.md). The [architecture views](docs/site/content/develop/architecture.md) show how the components work together.
 Explain the observable problem and intended result. Preserve durable acceptance, original identity, privacy and recovery boundaries.
 Follow [code style](docs/style.md) and, for visible changes, the [UI guidance](docs/ui.md).
 Add meaningful regression checks for changed behavior and choose the relevant real PostgreSQL/filesystem checks when persistence or concurrency changes.
 The [test guide](tests/README.md) explains required dependencies, explicit skips and the limits of synthetic evidence.
 
 If an HTTP contract changes, build Server's OpenAPI output and regenerate the client using the Web guide; verify repeated generation is deterministic.
-Update instructions where behavior or commands change, and check Markdown links and anchors.
+
+## Update the documentation
+
+The [documentation index](docs/README.md) points to guides for photographers, workspace administrators, installation operators and developers.
+Update the [owning task](docs/style.md#documentation-ownership) in the same change as the behavior. Link to that task from other guides, including when a reader needs someone with additional authorization to continue. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
+
+| Change | Update and check |
+| --- | --- |
+| Camera transfer behavior | Update the [Use Cases camera task](docs/site/content/use/camera.md) for sending and checking photographs. Update the [Workspace Administration setup task](docs/site/content/admin/index.md) for Source creation or credentials and the [camera compatibility reference](docs/camera-compatibility.md) for tested conditions. Verify the transfer and resulting state. Label synthetic and physical-camera evidence distinctly. |
+| Delivery routing or results | Update [Workspace Administration](docs/site/content/admin/delivery.md) for destination and rule setup or [Use Cases](docs/site/content/use/delivery.md) for releasing photographs and checking delivery results. |
+| Workspace access or storage | Update the relevant Workspace Administration task for [invitations](docs/site/content/admin/members.md), [Viewer permissions](docs/site/content/admin/viewers.md) or [workspace capacity](docs/site/content/admin/storage.md). Send host, allocation and identity-provider procedures to [Operating ShutterSpool](docs/site/content/operate/index.md). |
+| Recovery procedure | Edit the shared [package procedure](deploy/operations/README.md) and check the affected path from [Operate](docs/site/content/operate/index.md). Follow it from the extracted archive with hosted docs unavailable. |
+| Renamed project boundary | Update the [project dependencies view](docs/site/content/develop/architecture.md#project-dependencies) and relevant component README. Run the [architecture checks](docs/site/README.md#edit-architecture-views) and follow the changed relationship in the view. |
+
+Use the [manual workspace](docs/site/README.md#author-content) for relative Markdown links and assets. Follow its [test and static build commands](docs/site/README.md#build-and-verify) and check that changed links and anchors work in Git.
 
 ## Submit a reviewable change
 
@@ -55,7 +57,7 @@ CI reports a separate `SonarQube Quality Gate` check on pull requests to `main`.
 After accepting an issue in SonarQube Cloud, a maintainer can open the Actions run with the latest successful SonarQube analysis for the current PR head and rerun only `SonarQube Quality Gate`. If analysis or its coverage handoff failed, recover the analysis first.
 Force-pushing or deleting `main` is blocked. There is no required approval count while the project has one maintainer; this does not replace the review expectations below.
 Workflows from external contributors require maintainer approval before running. Keep actions pinned to full commit SHAs and request only the token permissions each job needs.
-Substantive changes need review of behavior, code quality and documentation; visible changes also need desktop/phone and keyboard inspection.
+Review substantive changes for behavior, code quality and documentation. Inspect visible changes with the keyboard and on the devices used for the task. The [manual style guide](docs/style.md#documentation-ownership) identifies the reading context for each audience.
 Use synthetic photographs and controlled endpoints in review evidence.
 Do not publish packages, deploy, modify production data or contact external recipients as part of an ordinary contribution.
 
