@@ -5,8 +5,8 @@ description: Verify an FTPS connection with one photograph before enabling batch
 
 ## Send a test photograph
 
-1. Get the server hostname, control port and Source credentials from your operator.
-2. Select passive mode and the secure FTP profile they provided. Keep certificate validation enabled. If your camera needs the CA root, verify its fingerprint with the operator before importing it.
+1. Get the server hostname, control port, Source username and password from your workspace Owner or Administrator. If you manage the workspace yourself, [create a Source for the camera](../admin/index.md#create-a-source-for-the-camera).
+2. On the camera, add an FTP server using that hostname, port and Source login. Choose passive mode and explicit FTPS, keep certificate validation enabled and use `/` as the destination directory. If your camera needs the CA root, verify its SHA-256 fingerprint with the operator before importing it.
 3. Send one selected photograph. Confirm it appears in the intended ShutterSpool workspace before enabling automatic transfer.
 
 Stop and check the profile, certificate and credentials with the operator if authentication fails or the photograph is missing.

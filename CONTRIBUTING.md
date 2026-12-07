@@ -33,12 +33,14 @@ If an HTTP contract changes, build Server's OpenAPI output and regenerate the cl
 
 ## Update the documentation
 
-The [documentation index](docs/README.md) points to guides for photographers, operators and developers.
-Update the reader's task in the same change as the behavior. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
+The [documentation index](docs/README.md) points to guides for photographers, workspace administrators, installation operators and developers.
+Update the [owning task](docs/style.md#documentation-ownership) in the same change as the behavior. Link to that task from other guides, including when a reader needs someone with additional authorization to continue. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
 
 | Change | Update and check |
 | --- | --- |
-| Camera transfer behavior | Update the [Use camera task](docs/site/content/use/camera.md) and any affected [camera compatibility facts](docs/camera-compatibility.md). Verify the transfer and resulting state. Label synthetic and physical-camera evidence distinctly. |
+| Camera transfer behavior | Update the [Use Cases camera task](docs/site/content/use/camera.md) for sending and checking photographs. Update the [Workspace Administration setup task](docs/site/content/admin/index.md) for Source creation or credentials and the [camera compatibility reference](docs/camera-compatibility.md) for tested conditions. Verify the transfer and resulting state. Label synthetic and physical-camera evidence distinctly. |
+| Delivery routing or results | Update [Workspace Administration](docs/site/content/admin/delivery.md) for destination and rule setup or [Use Cases](docs/site/content/use/delivery.md) for releasing photographs and checking delivery results. |
+| Workspace access or storage | Update the relevant Workspace Administration task for [invitations](docs/site/content/admin/members.md), [Viewer permissions](docs/site/content/admin/viewers.md) or [workspace capacity](docs/site/content/admin/storage.md). Send host, allocation and identity-provider procedures to [Operating ShutterSpool](docs/site/content/operate/index.md). |
 | Recovery procedure | Edit the shared [package procedure](deploy/operations/README.md) and check the affected path from [Operate](docs/site/content/operate/index.md). Follow it from the extracted archive with hosted docs unavailable. |
 | Renamed project boundary | Update the [project dependencies view](docs/site/content/develop/architecture.md#project-dependencies) and relevant component README. Run the [architecture checks](docs/site/README.md#edit-architecture-views) and follow the changed relationship in the view. |
 

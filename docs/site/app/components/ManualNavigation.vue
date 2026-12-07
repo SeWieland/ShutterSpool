@@ -5,6 +5,7 @@ const navigation = inject<Ref<ContentNavigationItem[]>>('navigation')
 const route = useRoute()
 const sections = [
   { title: 'Use Cases', path: '/use' },
+  { title: 'Workspace Administration', path: '/admin' },
   { title: 'Operating ShutterSpool', path: '/operate' },
   { title: 'Development', path: '/develop' },
 ]

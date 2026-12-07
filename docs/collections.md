@@ -19,7 +19,7 @@ Use [retention and recovery](retention.md) for Favorites, Trash and deletion of 
 The default applies when ShutterSpool groups an accepted upload into a new Capture.
 An upload accepted before a default change can therefore use the new default if it has not yet been grouped.
 Existing Captures keep their membership. A later complementary file joining a Capture follows that Capture's Collection, including a deliberate move.
-Camera connection steps remain in [camera setup](camera-compatibility.md#camera-setup).
+If you still need an incoming connection, [create a Source for the camera](site/content/admin/index.md#create-a-source-for-the-camera).
 
 ### Choose a name
 

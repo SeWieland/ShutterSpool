@@ -32,6 +32,7 @@ Resolve ordinary implementation details locally; ask about material product, con
 Verify changed behavior against the request and relevant safety constraints, with independent review for substantive changes.
 Tests provide evidence rather than defining the requirement; retain meaningful failure and recovery cases.
 Use the [documentation routes](CONTRIBUTING.md#update-the-documentation) to update the owning manual task, package procedure or architecture view in the same revision.
+Give each task one owning page and link to it from other audiences' tasks. When a step requires additional authorization, name the role that can act and link to that role's task.
 Check the revision-local links and run the applicable public verification commands.
 
 Use the [AppHost lifecycle commands](src/ShutterSpool.AppHost/README.md#start-the-development-environment): `aspire start --non-interactive`, then `aspire wait` for required resources.

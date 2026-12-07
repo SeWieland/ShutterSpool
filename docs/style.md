@@ -38,7 +38,8 @@ The [test guide](../tests/README.md) distinguishes policy, persistence, architec
 | --- | --- |
 | Purpose and durable design constraints | PRODUCT.md |
 | Implemented app visual system | DESIGN.md and .impeccable/design.json. The manual uses the app's visual vocabulary. |
-| Camera, curation and delivery tasks | [Use manual](site/content/use/index.md) |
+| Sending and saving photographs, curation, release, delivery results and Trash recovery | [Use Cases](site/content/use/index.md) |
+| Creating camera Sources, configuring destinations and rules, inviting members, setting Viewer permissions and managing workspace storage within the installation's allocation | [Workspace Administration](site/content/admin/index.md) |
 | Installation, maintenance and recovery | [Operate manual](site/content/operate/index.md) and shared [offline package procedures](../deploy/README.md) |
 | First development check and cross-component guidance | [Develop manual](site/content/develop/index.md) |
 | Component behavior and runnable commands | Short component README and source |
@@ -53,6 +54,8 @@ Keep a detail when it helps a reader act, understand a boundary or recover safel
 Let the picture carry its explanation. Give informative pictures a useful accessible name. Add a visible caption or paragraph only when it supplies a decision, exception or next step the picture leaves open. Keep offline procedures self-contained.
 Design manual diagrams for native LikeC4 exploration in the article’s theme. Give Development examples and diagrams room on a laptop or desktop. Read photographer tasks and relevant operating procedures on a phone.
 Follow the [manual authoring and verification guide](site/README.md) for Markdown and LikeC4 changes.
-Link canonical instructions instead of duplicating them and update the fact's owner when behavior changes.
+Give each task one owning page. Link to it wherever another reader needs the same steps or must hand work to someone with the required authorization.
+State the required role at the handoff so the reader knows whom to ask and where to resume.
+Update the fact's owner when behavior changes.
 Distinguish implemented capabilities from unavailable features, synthetic evidence from real hardware, and generated candidates from published releases.
 Check local paths and anchors when changing navigation.

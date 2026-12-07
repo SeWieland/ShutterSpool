@@ -71,7 +71,7 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-const manualSections = ['Use Cases', 'Operating ShutterSpool', 'Development']
+const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development']
 
 browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
@@ -79,6 +79,8 @@ browserTest('the first transfer and desktop topic navigation work without JavaSc
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://docs.shutterspool.com/use')
   const topics = page.getByRole('navigation', { name: 'Manual topics' })
   assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
+  await page.getByRole('link', { name: 'connect your first camera', exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: 'Connect the first camera to your workspace' }).waitFor()
   await topics.locator('a[href="/operate"]').click()
   assert.equal(new URL(page.url()).pathname.replace(/\/$/, ''), '/operate')
 }, { javaScriptEnabled: false })
@@ -106,7 +108,7 @@ browserTest('the phone menu opens the Trash task', async (page) => {
   await page.getByText('Restore photograph', { exact: true }).waitFor()
 }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-browserTest('a reader follows guide links and finds the camera task through local keyboard search', async (page) => {
+browserTest('a reader follows guide links and finds photographer and administration tasks through local keyboard search', async (page) => {
   const searchPayloads = []
   await page.route('**/*', route => {
     return new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort()
@@ -136,6 +138,8 @@ browserTest('a reader follows guide links and finds the camera task through loca
   const search = page.getByRole('dialog').getByRole('textbox')
   await search.fill('Send a test photograph')
   await page.getByRole('option', { name: /Send a test photograph/ }).waitFor()
+  await search.fill('Invite someone to your workspace')
+  await page.getByRole('option', { name: /Invite someone to your workspace/ }).waitFor()
   await page.keyboard.press('Escape')
   assert.ok(searchPayloads.length > 0, 'Search must load the static content data locally')
 })

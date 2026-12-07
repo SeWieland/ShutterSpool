@@ -1,6 +1,6 @@
 # Development FTPS setup
 
-Finish [local startup](README.md#start-the-development-environment) before enabling camera ingress. Follow [camera setup](../../docs/camera-compatibility.md#camera-setup) for the camera itself and the [packaged certificate guide](../../deploy/certificates/README.md) for installed deployments.
+Finish [local startup](README.md#start-the-development-environment) before enabling camera ingress. Follow the [first camera task](../../docs/site/content/admin/index.md) to create a Source and check a transfer. For installed deployments, use the [packaged certificate guide](../../deploy/certificates/README.md).
 
 ## Supply and validate certificates
 

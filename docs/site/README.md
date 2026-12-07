@@ -53,7 +53,9 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 ## Author content
 
-Put public Markdown under [content](content), with `use/index.md`, `operate/index.md` and `develop/index.md` as the entry files. Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `./camera.md#send-a-test-photograph`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
+Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md) and [Development](content/develop/index.md), in that order. Put new tasks under the section that [owns them](../style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
+
+Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `../admin/index.md#create-a-source-for-the-camera`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
 
 Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../style.md#documentation-ownership) for pictures and diagrams.
 
