@@ -19,3 +19,9 @@ Wait for the test to confirm the saved settings are writable. The installation o
 3. Return to the destination’s **Settings** and choose **Enable destination**. Tell the photographer to [tag and release the shot, then check each original](../use/delivery.md#send-a-photograph-and-check-the-files).
 
 ShutterSpool uses the settings in effect when the photograph is released. If your first shot was already released before setup, try the rule with a new shot from a Manual Source.
+
+## Send RAW and JPEG to separate folders
+
+For a tagged shoot, you can use the same destination with a separate subfolder for each original. In its tag rule, set **Folder template** to `{variant}` and keep **Filename template** at `{suppliedName}`. Save the rules and enable the destination before the Curator releases the shot. For example, `DSC01234.ARW` goes under `RAW` and `DSC01234.JPG` under `JPEG`.
+
+If the originals need different destinations, configure and test each destination separately. On each, keep the tag condition and add a second condition with **All conditions (AND)**. Choose **Fact → variant**, **Condition → equals**, then **RAW** on the editing destination or **JPEG** on the sharing destination. Save each rule and enable both destinations.

@@ -1,14 +1,23 @@
 ---
-title: Send tagged originals to a folder
-description: Tag a shot in Curation, release it and check that each camera file reached the folder set up for your workspace.
+title: Rate and release a RAW+JPEG shot
+description: Follow one photograph from the camera to a RAW folder for editing and a JPEG folder for sharing.
 ---
 
 <a id="set-up-the-folder-before-release"></a>
 
-Before release, check with your workspace Owner or Administrator that the folder is ready and ask which tag sends photographs there. If you manage the workspace yourself, [set up a destination for tagged originals](../admin/delivery.md).
+As a **Curator**, start with a **Manual** camera Source. Ask your Owner or Administrator for its connection profile and the tag for the two folders. Setting up the workspace yourself? [Connect the first camera](../admin/index.md#create-a-source-for-the-camera) and [set up the RAW and JPEG rules](../admin/delivery.md#send-raw-and-jpeg-to-separate-folders) before releasing the shot.
 
 ## Send a photograph and check the files
 
-1. In **Curation**, open the photograph waiting for release. If the first shot has already been released, send a new one from a **Manual** Source. In **Add a tag…**, enter the folder’s tag (for example, `send-to-studio`) and tap the plus button. If you want to rate the shot, choose its stars now.
-2. For RAW+JPEG, wait until you can see both originals. If they appear as separate photographs, tag and release each one. Once the edits have saved, choose **Release now**.
-3. In **Gallery → Photos**, tap the delivery-status icon on the photograph. If it is hidden, turn on **Appearance → Show details**. In **Delivery details**, look for **Delivered** beside each original. For a RAW+JPEG pair, check both rows. Someone with access to the destination folder can verify the files there.
+1. On the Sony α7C with firmware 2.03, use the supplied standard FTPS profile on the local network. Shoot one RAW+JPEG pair. Protect just that shot, then transfer the protected files with **RAW+JPEG** selected. For first-time connection settings, [send a test photograph](./camera.md#send-a-test-photograph).
+2. In **Curation**, open the shot. Look for both originals, for example `DSC01234.ARW` and `DSC01234.JPG`. Choose **4 stars**. In **Add a tag…**, enter the routing tag (for example, `send-to-studio`) and tap the plus button. If the files appear as separate photographs, rate and tag each one.
+3. Once the edits have saved, choose **Release now** for each waiting photograph. Release fixes the rating, tags and routing context used to send the originals. If the Source already released the shot, [check its release policy](../admin/index.md#choose-when-photographs-release) before trying a new one.
+4. In **Gallery → Photos**, tap the photograph’s delivery-status icon. If it is hidden, turn on **Appearance → Show details**. In **Delivery details**, check for **RAW · Delivered** and **JPEG · Delivered**. With separate photographs, open each one. An Owner or Administrator can inspect the destination and recorded paths. Someone with access to those folders can verify both files there.
+
+## When one original is still waiting
+
+**Queued**, **Delivering** or **Retry scheduled** means that original still has work outstanding. Reopen **Delivery details** to check again. For **Delivery failed**, a Curator can choose **Retry now** when offered to retry the recorded target. For **Delivery needs checking**, ask an Owner or Administrator to check the destination for an existing copy first.
+
+**No matching delivery rule** means release scheduled no folder copy for that shot. Ask the Owner or Administrator to check the tag and rules. In the meantime, [download the JPEG from Gallery](./index.md#download-the-jpeg-on-your-phone).
+
+A **Viewer** can open the same status on photographs their workspace lets them see. Ask a Curator to rate, release or retry. Keep an independent copy of originals you need to keep. Workspace cleanup can eventually reclaim a shot even with unfinished delivery. [Check Trash and recovery](./trash.md).

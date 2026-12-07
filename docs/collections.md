@@ -39,38 +39,11 @@ An uncertain save requires checking the saved state before retrying, as describe
 
 ## Browse a Collection
 
-In **Curation** or **Gallery**, open **Filters** and choose one or more Collections.
-Type in **Search collections** to see matching names as you type; use **More Collections** when needed.
-Matches appear after you enter a search. **Manage** opens the shared management panel, whose search also updates as you type.
-Use **Remove** on a selected Collection to remove that filter, or **All Collections** in the search results to clear the Collection filter.
-
-A photograph matches any selected Collection and must also match the other active filters.
-Curation and Gallery remember their filters independently.
-An empty result means no available photographs match these filters; it does not establish that a Collection is unused.
+[Browse a Collection in the Gallery guide](site/content/use/gallery.md#browse-a-collection).
 
 ## Move existing photographs
 
-For one photograph, use **Collection** directly below tags in the Curation editor, or open the photograph's detail in Gallery.
-Type in **Search collections**, choose the target and choose **Move photograph**.
-
-For a bulk move:
-
-1. Explicitly select photographs in the bulk grid and find the **Collection** control; in Curation it sits below tags.
-2. Search for and choose the target Collection, then choose **Move … photographs**, which shows the selected count.
-
-Moving automatically checks the current membership of every selected photograph first.
-If a photograph is unavailable or the check fails, nothing is moved; follow the recovery message before trying again.
-
-Bulk moves cover only the explicit selection, up to 100 Captures. They do not select every result matching a filter.
-A move may succeed for some photographs and fail for others; inspect the separate moved, failed and unknown counts.
-Successful items leave the selection, while unresolved items remain available for inspection.
-For a conflict or uncertain response, use **Check outcomes before retry**, review current membership and deliberately retry only unresolved items.
-Do not assume that losing the response undid the move.
-
-Only Active Captures can move; Trash and removed or erasing photographs cannot.
-You can move released photographs, but this changes their current membership only.
-The **At release** details and recorded delivery targets keep their earlier context.
-Moving does not edit released rating/tags or repeat delivery.
+[Move existing photographs in the Gallery guide](site/content/use/gallery.md#move-existing-photographs).
 
 ## Use Collection names in delivery rules
 

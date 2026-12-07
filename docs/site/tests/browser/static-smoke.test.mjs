@@ -129,8 +129,7 @@ browserTest('a reader follows guide links and finds photographer and administrat
   await page.setViewportSize({ width: 320, height: 786 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.equal(await page.locator('link[rel=alternate][type="text/markdown"]').count(), 0)
-  const guideLink = await page.getByRole('link', { name: 'See tested camera conditions and model-specific instructions' }).getAttribute('href')
-  assert.equal(guideLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/camera-compatibility.md#camera-setup`)
+  await page.getByRole('heading', { name: 'Which cameras have been tested?' }).waitFor()
   const sourceLink = await page.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href')
   assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/site/content/use/camera.md`)
 
