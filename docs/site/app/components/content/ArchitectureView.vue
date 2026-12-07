@@ -63,14 +63,14 @@ useHead(() => ({
   </div>
 </template>
 
-<style scoped>
+<style>
 .architecture-view {
   min-height: clamp(22rem, 55vh, 38rem);
   margin-block: 1.5rem;
   border: 1px solid var(--ui-border);
   border-radius: 0.5rem;
 }
-.architecture-view:has(likec4-view:defined) > :slotted(a) {
+.architecture-view:has(likec4-view:defined) > a {
   display: none;
 }
 @media (scripting: none) {
