@@ -4,21 +4,15 @@ navigation:
   title: Architecture
 ---
 
-<a id="project-dependencies"></a>
-
 ## Where may Server reference Infrastructure?
 
 [Read the project dependencies in the model](../../model/architecture.c4#L40-L44 "likec4:dependencies")
-
-<a id="camera-and-management-requests"></a>
 
 ## Where do camera and management requests enter?
 
 [Read the ingress paths in the model](../../model/architecture.c4#L68-L72 "likec4:index")
 
 Resolve the workspace before checking its Source credential. Replacing the password affects new logins. A transfer already admitted can finish.
-
-<a id="acceptance-and-recovery"></a>
 
 ## What does a successful camera upload reply acknowledge?
 
@@ -36,8 +30,6 @@ Domain checks camera identity, timestamp precision and variant role. Infrastruct
 
 Recover pending work from PostgreSQL after a missed Valkey wakeup. Rebuild a missing preview from an available primary JPEG. A RAW-only Capture may show a placeholder. After a lost browser command response, reread authorized state before deciding what to retry.
 
-<a id="release-and-delivery"></a>
-
 ## What survives an uncertain destination write?
 
 [Read the delivery sequence in the model](../../model/architecture.c4#L98-L121 "likec4:delivery")
@@ -46,23 +38,17 @@ The Source selects Immediate, Delay or Manual release. Reject changes the rating
 
 **Retry keeps the recorded target.** Reevaluate uses current configuration and Collection membership. A changed name, path or membership can invalidate the preview. Releases that predate Collections keep an unknown historical Collection. A mismatched local file blocks automatic overwrite. For WebDAV, distinguish publication acknowledgement, a stored checksum and verified read-back. [Provider guarantees](../../../../src/ShutterSpool.Infrastructure/README.md#destination-delivery-boundaries)
 
-<a id="workspace-access"></a>
-
 ## When may a protected read return media?
 
 [Read the protected read in the model](../../model/architecture.c4#L46-L66 "likec4:access")
 
 Check each separately committed item in a bulk request. Revoking access can stop the next item while an already admitted read finishes.
 
-<a id="credential-handling"></a>
-
 ## Which secret can be recovered?
 
 [Read the credential paths in the model](../../model/architecture.c4#L123-L138 "likec4:credentials")
 
 Replace a lost Source password. To recover encrypted destination credentials, restore the matching persistent key with the database.
-
-<a id="retention-and-erasure"></a>
 
 ## When may a worker remove an original?
 

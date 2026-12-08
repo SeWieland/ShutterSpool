@@ -14,7 +14,7 @@ Keep the persistent base64-encoded 32-byte `ShutterSpool:Security:EncryptionKey`
 
 ## Workspace permissions and membership
 
-[Workspace access](../../docs/site/content/develop/architecture.md#workspace-access) describes the read boundary. [WorkspaceAccessEndpoints](Api/Workspaces/WorkspaceAccessEndpoints.cs) enforces named operation policies. Access mutations require an operation identity and expected revision. Reuse the same identity and inputs for uncertain results. A role-based denial leaves existing membership intact. The last active Owner cannot leave or be demoted or removed.
+[Workspace access](../../docs/site/content/develop/architecture.md#when-may-a-protected-read-return-media) describes the read boundary. [WorkspaceAccessEndpoints](Api/Workspaces/WorkspaceAccessEndpoints.cs) enforces named operation policies. Access mutations require an operation identity and expected revision. Reuse the same identity and inputs for uncertain results. A role-based denial leaves existing membership intact. The last active Owner cannot leave or be demoted or removed.
 
 ## Workspace invitations
 
@@ -30,11 +30,11 @@ Management requests use `X-ShutterSpool-Workspace`. Only live transport accepts 
 
 ### Camera request scope
 
-[Camera and management requests](../../docs/site/content/develop/architecture.md#camera-and-management-requests) traces the guards in [WorkspaceIngressMiddleware](Security/WorkspaceIngressMiddleware.cs). Unknown routes and untrusted callbacks fail before tenant scope is bound.
+[Camera and management requests](../../docs/site/content/develop/architecture.md#where-do-camera-and-management-requests-enter) traces the guards in [WorkspaceIngressMiddleware](Security/WorkspaceIngressMiddleware.cs). Unknown routes and untrusted callbacks fail before tenant scope is bound.
 
 ## Camera credentials
 
-`ShutterSpool:CameraCredentials:MinimumPasswordLength` defaults to 12, range 1–128. A lower value deliberately weakens subsequent provisioning. Existing passwords remain valid. Generated passwords appear once, and custom passwords remain write-only. After an uncertain change, reread Source configuration before replacing a lost password. Replacement affects new transfers on every device sharing the Source. Already admitted transfers retain their completion guarantees. [Source endpoints](Api/Sources/SourceEndpoints.cs) · [Credential handling](../../docs/site/content/develop/architecture.md#credential-handling)
+`ShutterSpool:CameraCredentials:MinimumPasswordLength` defaults to 12, range 1–128. A lower value deliberately weakens subsequent provisioning. Existing passwords remain valid. Generated passwords appear once, and custom passwords remain write-only. After an uncertain change, reread Source configuration before replacing a lost password. Replacement affects new transfers on every device sharing the Source. Already admitted transfers retain their completion guarantees. [Source endpoints](Api/Sources/SourceEndpoints.cs) · [Credential handling](../../docs/site/content/develop/architecture.md#which-secret-can-be-recovered)
 
 ## Private Capture previews
 

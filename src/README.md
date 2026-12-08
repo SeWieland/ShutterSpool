@@ -1,6 +1,6 @@
 # Source map
 
-Use the [Developing guide](../docs/site/content/develop/index.md) to start the app. The [project dependency view](../docs/site/content/develop/architecture.md#project-dependencies) shows which layers may reference each other.
+Use the [Developing guide](../docs/site/content/develop/index.md) to start the app. The [project dependency view](../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) shows which layers may reference each other.
 
 | Component | Change here when you need to… |
 | --- | --- |

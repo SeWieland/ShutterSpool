@@ -175,8 +175,3 @@ button:focus-visible {
 main :not(pre) > code {
   overflow-wrap: anywhere;
 }
-
-/* Keep legacy topic links clear of the sticky manual header. */
-main a[id]:not([href]) {
-  scroll-margin-block-start: calc(var(--ui-header-height) + 1rem);
-}

@@ -1,6 +1,6 @@
 # Android companion
 
-Mobile owns Android presentation, system-browser authentication, app-private offline views and native JPEG handoff. The source build targets Android 12 (API 31) and later. Emulator checks and Play internal testing are available; signed-device qualification is pending. See the [workspace access view](../../docs/site/content/develop/architecture.md#workspace-access) for the Server boundary.
+Mobile owns Android presentation, system-browser authentication, app-private offline views and native JPEG handoff. The source build targets Android 12 (API 31) and later. Emulator checks and Play internal testing are available; signed-device qualification is pending. See the [workspace access view](../../docs/site/content/develop/architecture.md#when-may-a-protected-read-return-media) for the Server boundary.
 
 ## Build and check
 

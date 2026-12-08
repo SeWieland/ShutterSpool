@@ -4,4 +4,4 @@ Domain owns business vocabulary and pure policy decisions for Assets, Capture gr
 
 ## Checks and further reading
 
-Use the [Core test command](../../tests/README.md#net-suites) from the repository root and the [project dependency view](../../docs/site/content/develop/architecture.md#project-dependencies) to check where a change belongs.
+Use the [Core test command](../../tests/README.md#net-suites) from the repository root and the [project dependency view](../../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) to check where a change belongs.

@@ -16,7 +16,7 @@ Use the new Source credentials to [set up FTPS on the camera and send one select
 
 Open **Gallery → Photos** in the same workspace and check the photograph’s filename against the one on the camera. Owners and Administrators can see it before release, even with no delivery destination. If it is missing, check **Sources → General** for **Ingress enabled** and recheck the connection settings on the camera.
 
-To keep the JPEG on your phone, [download it from Gallery](../use/index.md#download-the-jpeg-on-your-phone). To send future originals to another folder, [set up a destination](./delivery.md) before release.
+To keep the JPEG on your phone, [download it from Gallery](../use/index.md#in-your-browser). To send future originals to another folder, [set up a destination](./delivery.md) before release.
 
 
 ## Choose when photographs release

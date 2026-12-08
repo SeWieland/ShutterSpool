@@ -74,4 +74,4 @@ The Source must use **FTPS — compatibility (legacy)**, and the camera connects
 
 Use [camera ingress settings](CameraIngressConfiguration.cs) for overrides and limits. Enabled profiles require disjoint control and passive ports. `EdgeBufferBytes` limits disposable buffering per edge. Server's upload admission limit is shared.
 
-Retain the spool and PostgreSQL state together across restarts. The [acceptance and recovery view](../../docs/site/content/develop/architecture.md#acceptance-and-recovery) follows the private receive and completion calls through durable publication.
+Retain the spool and PostgreSQL state together across restarts. The [acceptance and recovery view](../../docs/site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) follows the private receive and completion calls through durable publication.

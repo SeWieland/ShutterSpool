@@ -3,11 +3,7 @@ title: Rate and release a RAW+JPEG shot
 description: Send one shot to a RAW folder for editing and a JPEG folder for sharing, then check both copies.
 ---
 
-<a id="set-up-the-folder-before-release"></a>
-
 As a **Curator**, ask your Owner or Administrator for a **Manual** camera Source and the tag that sends originals to the two folders. Setting up the workspace yourself? [Connect the first camera](../admin/index.md#create-a-source-for-the-camera) and [set up the RAW and JPEG rules](../admin/delivery.md#send-raw-and-jpeg-to-separate-folders) before release.
-
-<a id="send-a-photograph-and-check-the-files"></a>
 
 ## Send the pair
 
@@ -32,6 +28,6 @@ A Viewer can check outcomes for photographs they can see. Ask an Owner or Admini
 
 - **Queued**, **Delivering** or **Retry scheduled** — Reopen **Delivery details** later to check that original.
 - **Delivery failed** — A Curator can choose **Retry now** when offered to retry the recorded target. For **Delivery needs checking**, ask an Owner or Administrator to check the destination for an existing copy first.
-- **No matching delivery rule** — No folder copy was scheduled. Ask an Owner or Administrator to check the tag and rules. You can still [download the JPEG](./index.md#download-the-jpeg-on-your-phone).
+- **No matching delivery rule** — No folder copy was scheduled. Ask an Owner or Administrator to check the tag and rules. You can still [download the JPEG](./index.md#in-your-browser).
 
 Keep an independent copy of originals you need to keep. Workspace cleanup can eventually reclaim a shot with unfinished delivery. [Check Trash and recovery](./trash.md).
