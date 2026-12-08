@@ -230,6 +230,34 @@ browserTest('a contributor explores project dependencies and returns to the arti
   assert.ok(await opener.evaluate(button => button.matches(':focus')))
   assert.equal(new URL(page.url()).hash, '#where-may-server-reference-infrastructure')
 })
+
+browserTest('protected-read branches fit the article and explorer at desktop and phone widths', async (page) => {
+  await page.goto(new URL('/develop/architecture#when-may-a-protected-read-return-media', origin).href)
+  const view = page.locator('likec4-view[view-id="access"]')
+  const opener = view.getByRole('button', { name: 'Explore diagram' })
+  async function checkFrames(scope) {
+    await scope.getByText('Permission missing or unconfirmed', { exact: true }).waitFor()
+    const canvas = await scope.locator('.react-flow').elementHandle()
+    await page.waitForFunction(flow => {
+      const bounds = flow.getBoundingClientRect()
+      return [...flow.querySelectorAll('.react-flow__node')].every(node => {
+        const box = node.getBoundingClientRect()
+        return box.left >= bounds.left && box.top >= bounds.top &&
+          box.right <= bounds.right && box.bottom <= bounds.bottom
+      })
+    }, canvas, { timeout: 5000 })
+  }
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await checkFrames(view)
+    await opener.press('Enter')
+    const explorer = page.getByRole('dialog')
+    await checkFrames(explorer)
+    await page.keyboard.press('Escape')
+    await explorer.waitFor({ state: 'hidden' })
+  }
+})
+
 browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
   await page.route('**/*', route => route.request().resourceType() === 'image' ? route.abort() : route.continue())
   const procedures = [
