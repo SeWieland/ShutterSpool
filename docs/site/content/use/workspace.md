@@ -17,4 +17,4 @@ When prompted at sign-in, choose a workspace and select **Open workspace**. If a
 
 If only some memberships could be checked, open a confirmed workspace or choose **Retry**. If none are available, check your invitations or ask an Owner or Administrator to invite your signed-in account. Sharing a workspace URL does not grant access.
 
-As a Viewer, you can [browse eligible shots](./gallery.md) and their delivery outcomes. As a Curator, you can also [rate and release a shot](./delivery.md#rate-and-release-the-shot).
+As a Viewer, you can [browse eligible shots](./gallery.md) and their delivery outcomes. As a Curator, you can also [rate and release a shot](./delivery.md).

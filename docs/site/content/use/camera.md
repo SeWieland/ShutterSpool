@@ -7,7 +7,7 @@ description: Use the profile from your workspace Owner or Administrator to send 
 
 1. Get the server hostname, control port and Source login from your Owner or Administrator. If you manage the workspace yourself, [create a camera Source](../admin/index.md#create-a-source-for-the-camera).
 2. In your camera’s FTP settings, enter the supplied hostname, port, username and password. Choose **explicit FTPS**, enable passive mode and keep server certificate validation on. Use the server root as the upload directory. If the camera needs a trusted root, [check the public certificate with the operator](#ftps-certificate-preparation).
-3. Select one new shot and transfer its JPEG, or choose both RAW and JPEG. When the transfer finishes, open **Gallery** in the same workspace, choose **Photos** if shown and check the filenames against the camera. [Save the JPEG on your phone](./index.md#download-the-jpeg-on-your-phone) or [rate and release the pair](./delivery.md#rate-and-release-the-shot).
+3. Select one new shot and transfer its JPEG, or choose both RAW and JPEG. When the transfer finishes, open **Gallery** in the same workspace, choose **Photos** if shown and check the filenames against the camera. [Save the JPEG on your phone](./index.md#download-the-jpeg-on-your-phone) or [rate and release the pair](./delivery.md).
 
 If you cannot sign in to the Source, have the Owner or Administrator check its enabled state, saved profile and credentials. Ask the deployment operator to check the hostname, port and certificate trust if the secure connection fails. [Find a missing photograph or preview](./gallery.md#find-a-missing-photograph).
 
