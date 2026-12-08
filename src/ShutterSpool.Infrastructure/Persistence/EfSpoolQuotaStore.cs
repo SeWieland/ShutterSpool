@@ -78,7 +78,7 @@ internal sealed class EfSpoolQuotaStore(
     }
 
     private void ReleaseAbsentUnopenedReservations(List<SpoolQuotaReservationEntity> reservations,
-        IReadOnlyDictionary<Guid, string> unopened, SpoolQuotaInventory inventory, string? storageMarker)
+        Dictionary<Guid, string> unopened, SpoolQuotaInventory inventory, string? storageMarker)
     {
         if (!inventory.IsKnown || storageMarker is null || unopened.Count == 0) return;
 

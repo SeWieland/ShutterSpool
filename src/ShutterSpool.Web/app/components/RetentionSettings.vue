@@ -141,11 +141,14 @@ const effects = computed(() => [...new Set(changes.value.map(change => change.ef
 const hasChanges = computed(() => changes.value.length > 0);
 function displaySetting(value: unknown, format: SettingFormat) {
     if (value === null || value === undefined) return 'Not set';
-    if (format === 'boolean') return value ? 'On' : 'Off';
-    if (format === 'bytes') return formatFileSize(Number(value));
-    if (format === 'camera-bytes') return formatFileSize(Number(value), 3);
-    if (format === 'count') return typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en') : 'Not confirmed';
-    if (format === 'cache') return value === 'Memory' ? 'Memory only' : 'Disk';
+    switch (format) {
+        case 'boolean': return value ? 'On' : 'Off';
+        case 'bytes': return formatFileSize(Number(value));
+        case 'camera-bytes': return formatFileSize(Number(value), 3);
+        case 'count': return typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en') : 'Not confirmed';
+        case 'cache': return value === 'Memory' ? 'Memory only' : 'Disk';
+        case 'duration': break;
+    }
     const hours = typeof value === 'string' ? durationHours(value) : undefined;
     if (hours === undefined) return 'Not confirmed';
     return hours >= 24 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
