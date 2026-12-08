@@ -3,6 +3,7 @@ const sections = [
   { title: 'Workspace Administration', path: '/admin' },
   { title: 'Operating ShutterSpool', path: '/operate' },
   { title: 'Development', path: '/develop' },
+  { title: 'Feedback', path: '/feedback' },
 ]
 const useOrder = ['/use', '/use/camera', '/use/delivery', '/use/gallery', '/use/android', '/use/trash', '/use/workspace']
 const rank = new Map(useOrder.map((path, index) => [path, index]))

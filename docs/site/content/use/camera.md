@@ -11,6 +11,8 @@ description: Use the profile from your workspace Owner or Administrator to send 
 
 If you cannot sign in to the Source, have the Owner or Administrator check its enabled state, saved profile and credentials. Ask the deployment operator to check the hostname, port and certificate trust if the secure connection fails. [Find a missing photograph or preview](./gallery.md#find-a-missing-photograph).
 
+If your camera is unlisted or the transfer failed, [share your result](../feedback.md).
+
 ## Which cameras have been tested?
 
 **Project-tested** means a physical camera transferred files to ShutterSpool under the stated conditions. These Sony α7C / ILCE-7C results cover the private LAN.

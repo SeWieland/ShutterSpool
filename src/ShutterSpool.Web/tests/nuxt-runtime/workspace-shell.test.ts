@@ -322,3 +322,24 @@ test('browsing invitations preserves same-workspace drafts while Sign out still 
     assert.equal(fixtures.signOut.mock.calls.length, 0);
     assert.deepEqual(app.assign.mock.calls, []);
 });
+
+test('Profile links to the feedback guide signed out and to a Viewer without leaving the photograph', async () => {
+    const app = await shell(first, async () => discovery, async () => ({ role: 'Viewer' }));
+    const feedback = () => app.wrapper.get('#profile-panel a[href="https://docs.shutterspool.com/feedback"]');
+    assert.equal(feedback().text(), 'Feedback');
+    assert.equal(feedback().element.nextElementSibling, app.button('About & licenses').element);
+
+    await app.load();
+    await app.opened();
+    const input = app.wrapper.get<HTMLInputElement>('input[aria-label="Bulk tag draft"]');
+    await input.setValue('unfinished synthetic edit');
+    assert.equal(feedback().attributes('target'), '_blank');
+    assert.ok(feedback().attributes('rel')?.split(' ').includes('noreferrer'));
+    feedback().element.addEventListener('click', event => event.preventDefault(), { once: true });
+    await feedback().trigger('click');
+    assert.equal(app.wrapper.get('[data-workspace]').attributes('data-workspace'), 'photo');
+    assert.equal(app.wrapper.get('input[aria-label="Bulk tag draft"]').element, input.element);
+    assert.equal(input.element.value, 'unfinished synthetic edit');
+    assert.equal(fixtures.depart.mock.calls.length, 0);
+    assert.equal(app.assign.mock.calls.length + app.reload.mock.calls.length, 0);
+});
