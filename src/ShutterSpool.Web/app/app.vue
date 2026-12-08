@@ -47,7 +47,7 @@ function openAbout() {
     profilePanel.value?.hidePopover();
     aboutDialog.value?.showModal();
 }
-function restoreAboutFocus() { profileTrigger.value?.focus({ preventScroll: true }); }
+function restoreProfileFocus() { profileTrigger.value?.focus({ preventScroll: true }); }
 function leaveSession() {
     if (workspace.value?.requestDeparture() === false) return;
     profilePanel.value?.hidePopover();
@@ -186,12 +186,13 @@ onUnmounted(() => { clearInterval(accessTimer); discoveryController?.abort(); st
                                     <template v-else><button v-for="item in memberships" :key="item.id" type="button" :aria-current="activeWorkspace?.id === item.id ? 'true' : undefined" @click="switchWorkspace(item.id)"><span>{{ item.name }}</span><span v-if="activeWorkspace?.id === item.id" class="muted">Current · {{ workspaceAccess?.role }}</span></button></template>
                                 </div>
                                 <button v-if="session" type="button" @click="openInvitations"><UIcon name="i-lucide-mail" />Invitations<span v-if="invitationCount" class="invitation-count">{{ invitationCount }}</span></button>
+                                <a href="https://docs.shutterspool.com/feedback" target="_blank" rel="noopener noreferrer"><UIcon name="i-lucide-message-square" />Feedback</a>
                                 <button type="button" @click="openAbout"><UIcon name="i-lucide-info" />About &amp; licenses</button>
                                 <button v-if="session" class="profile-signout" type="button" @click="leaveSession"><UIcon name="i-lucide-log-out" />Sign out</button>
                             </div>
                 </div>
             </header>
-            <dialog ref="aboutDialog" class="discard-dialog about-dialog" aria-labelledby="about-title" @close="restoreAboutFocus">
+            <dialog ref="aboutDialog" class="discard-dialog about-dialog" aria-labelledby="about-title" @close="restoreProfileFocus">
                 <div class="about-heading"><h2 id="about-title">About &amp; licenses</h2><button type="button" @click="aboutDialog?.close()">Close</button></div>
                 <p>ShutterSpool is licensed under the MIT License. <a href="https://github.com/SeWieland/ShutterSpool/blob/778eb89e41cb148081a0a50fd49203cd2a9a2602/LICENSE" target="_blank" rel="noopener noreferrer">Read the license</a>.</p>
                 <p>SFTPGo® is a registered trademark of Nicola Murino. Copyright Nicola Murino and contributors. ShutterSpool is not affiliated with or endorsed by Nicola Murino or the SFTPGo project.</p>

@@ -71,7 +71,7 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development']
+const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Feedback']
 
 browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
@@ -173,6 +173,49 @@ browserTest('a reader follows guide links and finds photographer and administrat
   await page.keyboard.press('Escape')
   assert.ok(searchPayloads.length > 0, 'Search must load the static content data locally')
 })
+
+browserTest('a reader can reach Feedback from the camera guide and use either channel without a mail handler', async (page) => {
+  await page.goto(new URL('/use/camera', origin).href, { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'share your result' }).click()
+  await page.waitForURL(url => url.pathname === '/feedback')
+  const article = page.getByRole('main')
+  const address = article.getByText('support@shutterspool.com', { exact: true })
+  const raw = await readFile(new URL('../../content/feedback.md', import.meta.url), 'utf8')
+  const issue = article.getByRole('link', { name: 'Open a GitHub issue', exact: true })
+  const issueUrl = 'https://github.com/SeWieland/ShutterSpool/issues/new'
+  await issue.waitFor({ state: 'visible' })
+  assert.equal(await issue.getAttribute('href'), issueUrl)
+  assert.ok(raw.includes('(' + issueUrl + ')'))
+  const drafts = article.getByRole('link', { name: 'Open email draft', exact: true })
+  assert.equal(await drafts.count(), 4)
+  for (const [index, category] of ['General feedback', 'Problem report', 'Improvement suggestion', 'Camera report'].entries()) {
+    const link = drafts.nth(index)
+    const href = await link.getAttribute('href')
+    const url = new URL(href)
+    assert.equal(url.protocol, 'mailto:')
+    assert.equal(url.pathname, 'support@shutterspool.com')
+    assert.deepEqual([...url.searchParams.keys()], ['subject', 'body'])
+    assert.equal(url.searchParams.get('subject'), '[ShutterSpool] ' + category)
+    assert.ok(raw.includes('(' + href + ')'), 'tag-local Markdown must offer the same editable draft')
+    if (category === 'Camera report') {
+      assert.deepEqual(url.searchParams.get('body').split('\r\n'), [
+        'Camera model:', 'Protocol or profile tried:', 'Outcome (worked, partly worked or failed):',
+        'Firmware (optional):', 'Short description (optional):',
+      ])
+      // Suppress the external mail client and leave the browser at its handoff.
+      await link.evaluate(anchor => anchor.addEventListener('click', event => {
+        event.preventDefault()
+        anchor.dataset.activatedDraft = anchor.href
+      }, { once: true }))
+      await link.press('Enter')
+      assert.equal(await link.getAttribute('data-activated-draft'), href)
+    }
+  }
+  assert.equal(new URL(page.url()).pathname, '/feedback')
+  assert.ok(await address.isVisible())
+  assert.ok(await article.getByText(/Did it work, partly work or fail/).isVisible())
+  assert.ok(await article.getByRole('link', { name: 'report privately to the project' }).isVisible())
+}, { viewport: { width: 360, height: 800 } })
 
 for (const [path, destination] of [['/help', '/'], ['/help/camera', '/use/camera']]) {
   browserTest(`${path} opens the exact current hosted edition`, async (page) => {

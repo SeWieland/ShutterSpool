@@ -437,9 +437,9 @@ body:has(.fullscreen-viewer) { overflow:hidden; }
 .profile-identity span, .profile-workspaces > p > span { color:var(--muted); font-size:13px; }
 .profile-workspaces { border-block:1px solid var(--border); padding-block:12px; margin-bottom:8px; }
 .profile-workspaces > p { display:grid; gap:4px; padding:0 8px 8px; overflow-wrap:anywhere; }
-.profile-panel button { min-height:44px; width:100%; display:flex; align-items:center; gap:10px; padding:10px 8px; text-align:left; color:inherit; background:transparent; border:0; border-radius:6px; cursor:pointer; }
-.profile-panel button:hover { background:var(--raised); }
-.profile-panel button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.profile-panel :is(button, a) { min-height:44px; width:100%; display:flex; align-items:center; gap:10px; padding:10px 8px; text-align:left; text-decoration:none; color:inherit; background:transparent; border:0; border-radius:6px; cursor:pointer; }
+.profile-panel :is(button, a):hover { background:var(--raised); }
+.profile-panel :is(button, a):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .profile-panel button[aria-current] { color:var(--accent); }
 .profile-workspaces button { display:grid; gap:4px; overflow-wrap:anywhere; }
 .profile-panel .profile-signout { border-top:1px solid var(--border); border-radius:0; margin-top:8px; padding-top:12px; }
