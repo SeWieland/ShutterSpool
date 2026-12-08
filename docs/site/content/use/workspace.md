@@ -18,3 +18,20 @@ When prompted at sign-in, choose a workspace and select **Open workspace**. If a
 If only some memberships could be checked, open a confirmed workspace or choose **Retry**. If none are available, check your invitations or ask an Owner or Administrator to invite your signed-in account. Sharing a workspace URL does not grant access.
 
 As a Viewer, you can [browse eligible shots](./gallery.md) and their delivery outcomes. As a Curator, you can also [rate and release a shot](./delivery.md).
+
+## Understand your role
+
+| Role | What you can do | Important limit |
+| --- | --- | --- |
+| Owner | Administer the workspace, curate media and manage members, including other Owners. | The workspace must retain an active Owner. |
+| Administrator | Administer the workspace, curate media and manage non-Owner members, including other Administrators. | Cannot appoint, demote or remove an Owner. |
+| Curator | Browse and curate media, release Captures, move them between existing Collections, retry unfinished delivery to its recorded target, and use recoverable Trash/Restore. | Cannot manage configuration, policies or members; request purge/privacy erasure; or create new delivery intent through Resend/Reevaluate. |
+| Viewer | Browse eligible photographs, previews, Collections and safe delivery outcomes. | Cannot change media or configuration, or browse Trash. |
+
+Viewers can also save or share eligible JPEGs in the Android companion when an Owner or Administrator [enables Viewer JPEG export](../admin/viewers.md#let-viewers-save-jpegs-on-android).
+
+Owners and Administrators configure the Sources and destinations enabled for the deployment. They can set [workspace retention and quotas](../admin/retention.md) within the operator’s allocation. Media protections apply to every role. Ask the installation operator about host settings, keys or a larger storage allocation.
+
+## Leave a workspace
+
+Open **Settings → Workspace → Workspace membership** to leave. Your account, other memberships and photographs are kept. If you are the last active Owner, [give another member ownership](../admin/members.md#change-or-remove-access) first.

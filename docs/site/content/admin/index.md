@@ -22,3 +22,5 @@ To keep the JPEG on your phone, [download it from Gallery](../use/index.md#downl
 ## Choose when photographs release
 
 In **Sources**, open the Source’s **General** settings. **Manual** lets the photographer rate and tag a new shot before choosing **Release now**. **Immediate** releases automatically, so configure its destination and rules before sending the shot. **Delay** gives a new shot a curation window. Changing the Source policy affects new Captures. Existing ones keep their release policy.
+
+To group new shots by shoot, [choose an incoming Collection for the Source](./collections.md#prepare-a-collection-before-shooting).

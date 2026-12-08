@@ -1,25 +1,19 @@
-# Organize photographs with Collections
-
-A Collection gives a photograph one named home, such as `Berlin` or `Events/Berlin`.
-Every Capture belongs to one Collection, shared by all its original variants.
-New Sources use the built-in `ShutterSpool` Collection unless you choose another incoming default.
-Collection controls use the existing signed-in management access; a camera's upload credentials do not grant access.
-
-Collections organize photographs and can supply delivery-folder names.
-They do not copy originals, move files already delivered, release photographs or extend their storage lifetime.
-Use [retention and recovery](retention.md) for Favorites, Trash and deletion of media.
+---
+title: Prepare Collections for a shoot
+description: Choose where new photographs from a Source will appear in Gallery and organize future deliveries by Collection.
+---
 
 ## Prepare a Collection before shooting
 
-1. Open **Sources**, then the Source's **General** settings.
+1. As an Owner or Administrator, open **Sources**, then the Source's **General** settings.
 2. Beside **Incoming Collection default**, choose **Manage**, then **New Collection**.
 3. Enter a name such as `Berlin` and choose **Create Collection**. You can do this before any photographs exist.
 4. Close management, type the name in **Search collections**, choose the matching Collection and choose **Save settings**. For a new Source, choose **Create Source** after completing its connection settings.
 
-The default applies when ShutterSpool groups an accepted upload into a new Capture.
+Each Capture has one Collection for all of its originals. New Sources start with the built-in **ShutterSpool** Collection. The default applies when ShutterSpool groups an accepted upload into a new Capture.
 An upload accepted before a default change can therefore use the new default if it has not yet been grouped.
-Existing Captures keep their membership. A later complementary file joining a Capture follows that Capture's Collection, including a deliberate move.
-If you still need an incoming connection, [create a Source for the camera](site/content/admin/index.md#create-a-source-for-the-camera).
+Existing Captures keep their membership. A later file joining that shot follows its current Collection, even if a Curator moved it.
+Changing a Collection never copies originals, moves delivered files, releases a shot or extends its retention. If you still need an incoming connection, [create a Source for the camera](./index.md#create-a-source-for-the-camera).
 
 ### Choose a name
 
@@ -35,32 +29,7 @@ Each segment allows at most 255 UTF-16 code units, and the full name at most 1,0
 A valid name still cannot guarantee that a particular storage provider accepts the final delivery target.
 
 If a name is invalid or already used, your entry stays editable. Correct it and choose **Create Collection** or **Rename** again.
-An uncertain save requires checking the saved state before retrying, as described below.
-
-## Browse a Collection
-
-[Browse a Collection in the Gallery guide](site/content/use/gallery.md#browse-a-collection).
-
-## Move existing photographs
-
-[Move existing photographs in the Gallery guide](site/content/use/gallery.md#move-existing-photographs).
-
-## Use Collection names in delivery rules
-
-In **Delivery**, the destination's rule editor exposes `collectionName` and `collectionPath` text conditions.
-For `Events/Berlin`, their values are `Berlin` and `Events/Berlin` respectively.
-Use `{collectionName}` in a folder or filename template; `{collectionPath}` is allowed only in a folder template because it can expand to several segments.
-Review the target preview and keep the destination root and provider's restrictions in mind.
-
-| Action | Collection context used |
-| --- | --- |
-| Release and automatic routing, including a late complementary original | ID, name and path frozen at release |
-| Explicit Reevaluate | Current membership and name/path; preview and confirmation are required |
-| Retry or Resend | The recorded target |
-
-Renaming changes future name/path rule matches. Literal rules keep their text, so reusing a deleted name can match an existing rule.
-Rename or move alone starts no routing work. If either changes after a Reevaluate preview, refresh that preview before confirming.
-Older releases and decisions may say **Collection not recorded**; this means the historical value is unknown, even when today's membership is `ShutterSpool`.
+If a save has an uncertain outcome, choose **Check saved Collections** before retrying.
 
 ## Rename or delete an unused Collection
 
@@ -82,4 +51,6 @@ The server checks current references when each deletion is attempted; a Collecti
 Inspect the deleted and skipped counts. More unused Collections may remain after a full batch; choose **Clear unused** again to review another batch.
 
 Cleanup stops if an outcome is uncertain, and earlier deletions may already have succeeded.
-If a save or delete has an uncertain result, choose **Check saved Collections** and inspect the saved state before deliberately trying again.
+Choose **Check saved Collections** to see which names remain before trying again.
+
+To organize shots already in Gallery, [move them to an existing Collection](../use/gallery.md#move-existing-photographs). To send future originals into folders by Collection, [use the Collection in a delivery rule](./delivery.md#use-collection-names-in-delivery-rules).

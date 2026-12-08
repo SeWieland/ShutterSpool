@@ -3,7 +3,7 @@
 A ShutterSpool release has one shared product version and identifiable artifacts.
 A generated package or green build is not a published release or evidence of compatibility with every deployment.
 Applicable license and security requirements, and truthful compatibility claims, apply to experimental releases too.
-See [package installation](../deploy/README.md) and [maintenance](../deploy/operations/README.md) for operational requirements.
+See [package installation](../../deploy/README.md) and [maintenance](../../deploy/operations/README.md) for operational requirements.
 
 Pushing an eligible release tag authorizes publication of its matching container and complete GitHub Release.
 
@@ -23,7 +23,7 @@ Do not create separate frontend, .NET project or package release sequences.
 Derive artifact versions from one selected version and commit.
 The compact release manifest records version, source commit, platform, server image reference/digest, upstream images, generated SFTPGo attribution, database compatibility, upgrade baseline and distributed file inventory.
 The current database baseline is `initial-create` (`20261025211318_InitialCreate`). Packages declare `fresh-install-only` unless their manifest identifies a qualified predecessor.
-Use the package manifest and release notes to confirm the supported predecessor, platform and migration requirements. Follow the [stopped-writer upgrade and recovery procedure](../deploy/operations/README.md#upgrade-and-rollback) in the extracted package.
+Use the package manifest and release notes to confirm the supported predecessor, platform and migration requirements. Follow the [stopped-writer upgrade and recovery procedure](../../deploy/operations/README.md#upgrade-and-rollback) in the extracted package.
 Older pre-alpha database layouts remain outside the supported upgrade paths.
 Never move a published tag or replace its artifacts with different bytes; packaging fixes receive a new shared version.
 Development builds identify their commit and unreleased status.
@@ -38,13 +38,13 @@ Do not infer physical-camera, provider, power-loss or restore-after-erasure guar
 
 ## Publish from a version tag
 
-The [`release.yml` workflow](../.github/workflows/release.yml) runs for `vX.Y.Z` and `vX.Y.Z-suffix` tags on commits in `main`. After tag/source, required-CI and version checks, it creates a GitHub Release draft with GitHub-generated notes, uses the official Docker build-push action to publish the versioned Linux amd64 image directly to `ghcr.io/sewieland/shutterspool`, packages and attaches the Compose ZIP, verifies anonymous manifest retrieval and complete assets, then publishes the draft automatically. Stable qualification is complete before creating a stable tag.
+The [`release.yml` workflow](../../.github/workflows/release.yml) runs for `vX.Y.Z` and `vX.Y.Z-suffix` tags on commits in `main`. After tag/source, required-CI and version checks, it creates a GitHub Release draft with GitHub-generated notes, uses the official Docker build-push action to publish the versioned Linux amd64 image directly to `ghcr.io/sewieland/shutterspool`, packages and attaches the Compose ZIP, verifies anonymous manifest retrieval and complete assets, then publishes the draft automatically. Stable qualification is complete before creating a stable tag.
 
-After the GitHub Release is public, the workflow submits the matching [Android companion](../src/ShutterSpool.Mobile/README.md) build to Google Play internal testing if its source, assets, dependencies, or build inputs differ from the last successful Play submission in the release history. The first Android build also publishes. A server-only tag keeps the existing Play build and still publishes the Server image and Compose package. This applies to experimental and stable tags. Play submission can fail after GitHub publication, and a successful submission can precede availability to testers.
+After the GitHub Release is public, the workflow submits the matching [Android companion](../../src/ShutterSpool.Mobile/README.md) build to Google Play internal testing if its source, assets, dependencies, or build inputs differ from the last successful Play submission in the release history. The first Android build also publishes. A server-only tag keeps the existing Play build and still publishes the Server image and Compose package. This applies to experimental and stable tags. Play submission can fail after GitHub publication, and a successful submission can precede availability to testers.
 
 The Compose configuration pins the image by digest. The Compose-only `tools/build-release.py` command takes version, revision and image digest inputs and does not build or export an image. No local image archive, private package, ORAS transfer, moving alias or candidate promotion is used.
 
-The Server image build collects notices for published NuGet packages and browser bundles. Review changes to upstream license, copyright and NOTICE text when updating dependencies. If a bundled dependency omits required text, add the upstream text with its exact version and source before building a release. See the [NuGet notice manifest](../tools/dotnet-notices/manifest.json) and [web notice configuration](../src/ShutterSpool.Web/scripts/dependency-notices.mjs).
+The Server image build collects notices for published NuGet packages and browser bundles. Review changes to upstream license, copyright and NOTICE text when updating dependencies. If a bundled dependency omits required text, add the upstream text with its exact version and source before building a release. See the [NuGet notice manifest](../../tools/dotnet-notices/manifest.json) and [web notice configuration](../../src/ShutterSpool.Web/scripts/dependency-notices.mjs).
 The Compose ZIP carries the deployment assets and their notices.
 
 SFTPGo attribution is generated at build time from the image selected in `deploy/images/compose.yaml`. The generator reads the Linux amd64 image metadata, then produces the app metadata and packaged notices with matching source and terms links. The package builder uses Node.js to run the same generator and checks every camera-edge profile against the resulting image digest. Builds need Docker Hub access; the running app makes no registry request for attribution.
@@ -63,7 +63,7 @@ Operators download `shutterspool-compose.zip` and `shutterspool-compose.zip.sha2
 ## Published notes
 
 GitHub is the canonical home of the release notes. The changelog for a published manual edition must use the GitHub Release body for that edition's exact tag.
-The [static preview changelog](site/content/changelog.md) labels its edition as a preview and links to GitHub Releases.
+The [static preview changelog](../site/content/changelog.md) labels its edition as a preview and links to GitHub Releases.
 Each entry identifies version/date, useful highlights, important fixes, upgrade actions or breaking changes, known limitations and the complete technical change list.
 Omit empty sections and preserve security, media-loss and recovery consequences.
 Describe observable improvements instead of narrating commits or internal classes.

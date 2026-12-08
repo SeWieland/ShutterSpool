@@ -52,7 +52,7 @@ An empty result means no available photographs match these filters; it does not 
 
 ## Move existing photographs
 
-As a Curator, Administrator or Owner, choose an existing Collection. For a new Collection, ask a workspace Owner or Administrator to [prepare it](../../../collections.md#prepare-a-collection-before-shooting).
+As a Curator, Administrator or Owner, choose an existing Collection. For a new Collection, ask a workspace Owner or Administrator to [prepare it](../admin/collections.md#prepare-a-collection-before-shooting).
 
 1. In Curation, find **Collection** below the tags, or open the shot’s detail in Gallery. To move several active photographs, select them in the grid (up to 100).
 2. In **Search collections**, choose the target, then **Move photograph** or **Move … photographs** for a selection.

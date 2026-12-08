@@ -44,7 +44,7 @@ Every availability or ETag check requires current workspace access. Specify `sou
 
 ## Private Capture downloads
 
-[Download admission](Api/Captures/CaptureDownloadEndpoint.cs) checks current permission and Active Capture availability after waiting for capacity or the original-file lock. Viewer JPEG downloads require workspace permission. Arbitrary Asset selection requires Owner or Administrator. A full slot returns 429 with `Retry-After`. [Download choices](../../docs/gallery.md#download-photographs)
+[Download admission](Api/Captures/CaptureDownloadEndpoint.cs) checks current permission and Active Capture availability after waiting for capacity or the original-file lock. Viewer JPEG downloads require workspace permission. Arbitrary Asset selection requires Owner or Administrator. A full slot returns 429 with `Retry-After`. [Download choices](../../docs/site/content/use/gallery.md#download-photographs)
 
 ## Capture inbox and live updates
 
@@ -54,11 +54,11 @@ The authorized `/live/changes` SignalR hub closes at token expiry and rechecks a
 
 ## Collections API
 
-[Collection endpoints](Api/Collections/CollectionEndpoints.cs) and [Capture move endpoints](Api/Captures/CaptureCollectionEndpoints.cs) separate Collection management from permitted curation moves. A valid bulk request can partially commit. Reread affected Captures and retry only unresolved items at reviewed revisions. [Collection workflow](../../docs/collections.md)
+[Collection endpoints](Api/Collections/CollectionEndpoints.cs) and [Capture move endpoints](Api/Captures/CaptureCollectionEndpoints.cs) separate Collection management from permitted curation moves. A valid bulk request can partially commit. Reread affected Captures and retry only unresolved items at reviewed revisions. [Collection workflow](../../docs/site/content/admin/collections.md)
 
 ## Retention API
 
-Use the [retention guide](../../docs/retention.md) for lifetimes and action consequences. [Capture retention endpoints](Api/Captures/CaptureRetentionEndpoints.cs) distinguish Trash Restore from curation Restore. [Settings preview](Api/Captures/RetentionSettingsEndpoints.cs) checks saved and proposed limits. Unknown accounting cannot prove headroom. [Privacy erasure endpoints](Api/Retention/PrivacyErasureEndpoints.cs) report separately confirmed progress per local surface.
+Use the [retention guide](../../docs/site/content/admin/retention.md) for lifetimes and action consequences. [Capture retention endpoints](Api/Captures/CaptureRetentionEndpoints.cs) distinguish Trash Restore from curation Restore. [Settings preview](Api/Captures/RetentionSettingsEndpoints.cs) checks saved and proposed limits. Unknown accounting cannot prove headroom. [Privacy erasure endpoints](Api/Retention/PrivacyErasureEndpoints.cs) report separately confirmed progress per local surface.
 
 ## Delivery work
 
