@@ -18,9 +18,7 @@ Shoot one RAW+JPEG photograph. Transfer **both** camera files using the supplied
 1. In **Curation**, open the shot and check for both originals. Choose a rating, for example four stars. Enter the routing tag (here, `send-to-studio`) in **Add a tag…** and tap the plus button. If the files appear as separate photographs, rate and tag each one.
 2. Wait for the edits to save, then choose **Release now** for each waiting photograph. An [Immediate Source](../admin/index.md#choose-when-photographs-release) releases automatically. Use a new shot from a Manual Source if you need to edit before release.
 
-[![Curation shows the orange mug, RAW and JPEG held together, four stars and the send-to-studio tag.](../../public/media/curation-rating.webp)](../../public/media/curation-rating.webp)
-
-The example uses a generated photograph sent over FTPS by a test client.
+[![Curation shows DSC09162.ARW paired with its JPEG, rated four stars and tagged send-to-studio.](../../public/media/curation-rating.webp)](../../public/media/curation-rating.webp)
 
 ## Check each original in Gallery
 
