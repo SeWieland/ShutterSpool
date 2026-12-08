@@ -20,7 +20,7 @@ Refreshing capacity preserves unsaved edits. You can refresh if saved settings a
 
 Clocks and delivery evidence belong to individual Assets. Automatic cleanup moves the whole Capture to Trash once every available original qualifies and protections allow it. A younger or protected JPEG can keep its older RAW sibling. The deadline marks the earliest possible selection.
 
-Unknown and quarantined bytes still occupy space and stay outside automatic selection. Unexpectedly missing originals are recovery incidents. An empty delivery list, lost cache, missing telemetry or Capture COMPLETE supplies no deletion authority. An enabled finite policy can eventually select an original even if delivery failed. [Architecture decisions for retention and erasure](../develop/architecture.md#retention-and-erasure)
+Unknown and quarantined bytes still occupy space and stay outside automatic selection. Unexpectedly missing originals are recovery incidents. An empty delivery list, lost cache, missing telemetry or Capture COMPLETE supplies no deletion authority. An enabled finite policy can eventually select an original even if delivery failed. [Architecture decisions for retention and erasure](../develop/architecture.md#when-may-a-worker-remove-an-original)
 
 Entry into Trash records the originals in scope, the reason, policy revision, delivery evidence and recovery deadline. If the photograph is still recoverable, [check its deadline and restore it](../use/trash.md#recover-a-photograph).
 
@@ -87,7 +87,7 @@ Incoming uploads reserve space before acknowledgement. Acknowledgement requires 
 
 Administrator privacy erasure can revoke Gallery promises and stop future work. An unresolved preservation hold keeps the request visibly pending. Removal must account for active readers, exports, previews, delivery or resync work, and writes. A worker lease expiring supplies no proof that I/O stopped. Uncertain remote delivery stays uncertain.
 
-If storage is unavailable, removal remains pending. Only verified absence of an object already authorized for removal can establish that it is gone. After interruption, the worker uses the recorded authorization and verified progress. [Removal and recovery view](../develop/architecture.md#retention-and-erasure)
+If storage is unavailable, removal remains pending. Only verified absence of an object already authorized for removal can establish that it is gone. After interruption, the worker uses the recorded authorization and verified progress. [Removal and recovery view](../develop/architecture.md#when-may-a-worker-remove-an-original)
 
 Erasure removes known temporary copies and prevents stale jobs or recovery from recreating erased identities. It redacts private metadata, matching and history. Minimal suppression identities remain while old backups could recreate erased media. A genuine new upload is still possible. Erasure does not securely overwrite storage or remove backups, downloads or delivered copies. Disconnected Android devices can keep offline previews until they confirm loss of access. People can also [clear the offline copies](../use/android.md#browse-saved-photos-offline-on-android).
 

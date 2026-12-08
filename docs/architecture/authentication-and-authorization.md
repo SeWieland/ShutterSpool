@@ -2,7 +2,7 @@
 
 ## The short version
 
-[Workspace access](../site/content/develop/architecture.md#workspace-access) shows when Server may return private data. A signed-in person still needs current local authority in the selected workspace.
+[Workspace access](../site/content/develop/architecture.md#when-may-a-protected-read-return-media) shows when Server may return private data. A signed-in person still needs current local authority in the selected workspace.
 
 ## Why there are two decisions
 
@@ -32,13 +32,13 @@ Native account creation, local offer persistence and setup-mail submission may s
 
 ## Workspace selection
 
-Only complete discovery of one accessible workspace permits automatic selection. Invalid explicit selections fail closed. Selection belongs to the page and each request. Changing it reloads private state. SignalR negotiation tokens bind to the selected workspace. Camera callbacks resolve a private routing handle before Source authorization. [Camera and management requests](../site/content/develop/architecture.md#camera-and-management-requests)
+Only complete discovery of one accessible workspace permits automatic selection. Invalid explicit selections fail closed. Selection belongs to the page and each request. Changing it reloads private state. SignalR negotiation tokens bind to the selected workspace. Camera callbacks resolve a private routing handle before Source authorization. [Camera and management requests](../site/content/develop/architecture.md#where-do-camera-and-management-requests-enter)
 
 ## Credentials and encryption
 
 ### Source credentials: verify, never recover
 
-Use [credential handling](../site/content/develop/architecture.md#credential-handling) to distinguish generated, custom and stored credentials. When the original Source password is lost, explicitly replace it. A previously admitted upload may finish.
+Use [credential handling](../site/content/develop/architecture.md#which-secret-can-be-recovered) to distinguish generated, custom and stored credentials. When the original Source password is lost, explicitly replace it. A previously admitted upload may finish.
 
 ### Destination credentials: encrypt, recover only for delivery
 

@@ -218,7 +218,8 @@ browserTest('a deep link and camera reload stay readable when the search data fa
 })
 
 browserTest('a contributor explores project dependencies and returns to the article', async (page) => {
-  await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
+  await page.goto(new URL('/develop/architecture#where-may-server-reference-infrastructure', origin).href)
+  await page.locator('h2:target').filter({ hasText: 'Where may Server reference Infrastructure?' }).waitFor()
   const view = page.locator('likec4-view[view-id="dependencies"]')
   const opener = view.getByRole('button', { name: 'Explore diagram' })
   await opener.press('Enter')
@@ -227,7 +228,7 @@ browserTest('a contributor explores project dependencies and returns to the arti
   await page.keyboard.press('Escape')
   await explorer.waitFor({ state: 'hidden' })
   assert.ok(await opener.evaluate(button => button.matches(':focus')))
-  assert.equal(new URL(page.url()).hash, '#project-dependencies')
+  assert.equal(new URL(page.url()).hash, '#where-may-server-reference-infrastructure')
 })
 browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
   await page.route('**/*', route => route.request().resourceType() === 'image' ? route.abort() : route.continue())

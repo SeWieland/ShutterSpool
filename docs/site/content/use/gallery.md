@@ -13,7 +13,7 @@ A RAW-only shot can show **Preview unavailable**. When the JPEG is present, reco
 
 ## Download photographs
 
-For one JPEG, follow [Save a camera photo to your phone](./index.md#download-the-jpeg-on-your-phone). In the browser, Curators, Administrators and Owners can also select up to 100 loaded photographs and choose **Download selected**.
+For one JPEG, follow [Save a camera photo to your phone](./index.md#in-your-browser). In the browser, Curators, Administrators and Owners can also select up to 100 loaded photographs and choose **Download selected**.
 
 | File | What you get |
 | --- | --- |
@@ -72,7 +72,5 @@ Playback loops through the current results. Changing the filters or order ends t
 ## Resume after an interruption
 
 Switching tabs or losing the connection pauses playback. Wait for the workspace to reconnect. If a preview or the sequence fails to load, choose **Retry** when offered. Choose **Play** to resume.
-
-<a id="viewing-does-not-change-your-photographs"></a>
 
 Viewing a photograph or playing a slideshow does not extend its storage lifetime. [How Favorites affect retention](#keep-a-favorite).

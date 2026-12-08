@@ -27,6 +27,4 @@ While online as a Curator, Administrator or Owner, double-tap the photograph in 
 
 Removing a Favorite restores ordinary cleanup eligibility immediately. [How Favorites affect retention](./gallery.md#keep-a-favorite)
 
-<a id="save-or-share-a-jpeg-on-android"></a>
-
-To keep a file outside the app or send it to someone, [save or share a JPEG](./index.md#save-or-share-a-jpeg-on-android) while connected.
+To keep a file outside the app or send it to someone, [save or share a JPEG](./index.md#in-the-android-app) while connected.

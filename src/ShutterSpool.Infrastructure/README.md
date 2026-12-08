@@ -1,6 +1,6 @@
 # ShutterSpool.Infrastructure
 
-Infrastructure implements Application ports for PostgreSQL, the spool, media tools, caches and destination providers. EF entities, contexts and provider clients stay internal. Use the [project dependency view](../../docs/site/content/develop/architecture.md#project-dependencies) and the [Integration test commands](../../tests/README.md#net-suites) when changing an adapter.
+Infrastructure implements Application ports for PostgreSQL, the spool, media tools, caches and destination providers. EF entities, contexts and provider clients stay internal. Use the [project dependency view](../../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) and the [Integration test commands](../../tests/README.md#net-suites) when changing an adapter.
 
 ## Service registration and startup
 
@@ -8,15 +8,15 @@ Infrastructure implements Application ports for PostgreSQL, the spool, media too
 
 ## Workspace authority
 
-`EfAccessGrantStore` owns authoritative grants, Viewer visibility and audit. Membership and Viewer-policy changes recheck authority under the tenant access-change lock and commit with safeguards and audit together. Media queries apply Viewer policy before filters, counts and paging. The [workspace access view](../../docs/site/content/develop/architecture.md#workspace-access) traces the request boundary. For invitation email and native privileges follow [operator enrollment setup](../../deploy/operations/README.md#configure-the-enrollment-service).
+`EfAccessGrantStore` owns authoritative grants, Viewer visibility and audit. Membership and Viewer-policy changes recheck authority under the tenant access-change lock and commit with safeguards and audit together. Media queries apply Viewer policy before filters, counts and paging. The [workspace access view](../../docs/site/content/develop/architecture.md#when-may-a-protected-read-return-media) traces the request boundary. For invitation email and native privileges follow [operator enrollment setup](../../deploy/operations/README.md#configure-the-enrollment-service).
 
 ## Retention persistence and cleanup
 
-Cleanup uses a bounded PostgreSQL lease and rechecks candidates under the workflow locks. Trash is a recoverable state and does not reclaim physical bytes. Removal acquires the exact original-use fence, validates filesystem custody and records physical progress. An expired lease cannot establish completed I/O. See [retention and erasure](../../docs/site/content/develop/architecture.md#retention-and-erasure) and [maintenance and recovery](../../deploy/operations/README.md#supported-recovery-boundary).
+Cleanup uses a bounded PostgreSQL lease and rechecks candidates under the workflow locks. Trash is a recoverable state and does not reclaim physical bytes. Removal acquires the exact original-use fence, validates filesystem custody and records physical progress. An expired lease cannot establish completed I/O. See [retention and erasure](../../docs/site/content/develop/architecture.md#when-may-a-worker-remove-an-original) and [maintenance and recovery](../../deploy/operations/README.md#supported-recovery-boundary).
 
 ## Durable ingest
 
-Use the [acceptance and recovery view](../../docs/site/content/develop/architecture.md#acceptance-and-recovery) for the camera-facing sequence. PostgreSQL owns acceptance; a file's location alone does not establish it.
+Use the [acceptance and recovery view](../../docs/site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) for the camera-facing sequence. PostgreSQL owns acceptance; a file's location alone does not establish it.
 
 | Operation state | Meaning |
 | --- | --- |
@@ -47,7 +47,7 @@ Preview adapters resolve the current primary JPEG and derive into disposable cac
 
 ## Destination delivery boundaries
 
-PostgreSQL owns claims and completion. Provider adapters publish and report exactly what they proved. Use [release and delivery](../../docs/site/content/develop/architecture.md#release-and-delivery) for the worker and retry boundary.
+PostgreSQL owns claims and completion. Provider adapters publish and report exactly what they proved. Use [release and delivery](../../docs/site/content/develop/architecture.md#what-survives-an-uncertain-destination-write) for the worker and retry boundary.
 
 Keep local delivery within the pre-existing workspace `destinations` root and reject traversal, links and reparse escapes. WebDAV requires HTTPS with normal certificate validation, no redirect/proxy fallback and destination address validation on each connection. Private addresses require an explicit deployment-controlled egress exception. Retain the recorded collection/account identity and encrypted write-only credentials.
 

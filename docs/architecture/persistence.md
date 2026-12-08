@@ -33,7 +33,7 @@ Each Source selects one explicit `ConnectionProfile`; a camera login records the
 Changing the Source profile increments credential generation without changing the secret. Login and admission require the recorded profile to match the Source's current selection.
 Publication requires durable successful source correlation, not EOF or a file listing.
 Generic recovery skips camera receive-only operations; the [Infrastructure reference](../../src/ShutterSpool.Infrastructure/README.md#camera-ingress-receive-and-recovery) owns their exact custody/recovery states.
-The [acceptance sequence](../site/content/develop/architecture.md#acceptance-and-recovery) explains why this differs from byte receipt.
+The [acceptance sequence](../site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) explains why this differs from byte receipt.
 SFTPGo has no spool mount; virtual directory operations never own media payloads.
 
 An internal, size-bounded spool continuation lets the admitted Application workflow finish without repeating the reserve decision; actual filesystem failures still propagate. Application grants Infrastructure access to this internal adapter port, while ordinary ingest callers retain admission checks.

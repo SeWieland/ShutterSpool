@@ -11,7 +11,7 @@ A failed delivery does not hide an otherwise eligible shot. Personal filters can
 
 ## Let Viewers save JPEGs on Android
 
-In the same panel, turn on **Allow Viewer JPEG downloads and sharing** if Viewers should be able to save or share photos they can already see. This switch saves separately and starts off. It includes the full **Original JPEG**, which may contain camera and location metadata. [Save or share a JPEG on Android](../use/index.md#save-or-share-a-jpeg-on-android)
+In the same panel, turn on **Allow Viewer JPEG downloads and sharing** if Viewers should be able to save or share photos they can already see. This switch saves separately and starts off. It includes the full **Original JPEG**, which may contain camera and location metadata. [Save or share a JPEG on Android](../use/index.md#in-the-android-app)
 
 Turning the switch off stops new exports and retries. An admitted transfer may finish, and people keep files they already saved. Other original files remain restricted to Owners and Administrators. Viewers can still check focus [in the browser](../use/gallery.md#check-focus-in-the-browser) or [on Android](../use/android.md#check-focus-at-11).
 

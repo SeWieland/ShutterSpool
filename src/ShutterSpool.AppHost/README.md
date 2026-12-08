@@ -1,6 +1,6 @@
 # ShutterSpool.AppHost
 
-AppHost wires the local Server, Web, PostgreSQL, Valkey, Keycloak, Imaginary and opt-in camera edges. Publish mode builds the Compose resource graph. Use the [project dependency view](../../docs/site/content/develop/architecture.md#project-dependencies) to locate each owner.
+AppHost wires the local Server, Web, PostgreSQL, Valkey, Keycloak, Imaginary and opt-in camera edges. Publish mode builds the Compose resource graph. Use the [project dependency view](../../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) to locate each owner.
 
 ## Build a Compose package
 
