@@ -66,12 +66,9 @@ internal static class CameraIngressEndpoints
         if (!settings.Enabled) return;
         RouteGroupBuilder group = app.MapGroup("/internal/camera")
             .ExcludeFromDescription();
-        group.MapPost("/auth", (SftpGoAuthRequest request, CameraIngressService ingress, CameraIngressSettings options, ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace,
-            CancellationToken token) => AuthenticateAsync(request, ingress, options, logger, quota, workspace, SourceConnectionProfile.ModernFtps, token));
-        group.MapPost("/legacy-auth", (SftpGoAuthRequest request, CameraIngressService ingress, CameraIngressSettings options, ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace,
-            CancellationToken token) => AuthenticateAsync(request, ingress, options, logger, quota, workspace, SourceConnectionProfile.LegacyFtps, token));
-        group.MapPost("/plain-auth", (SftpGoAuthRequest request, CameraIngressService ingress, CameraIngressSettings options, ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace,
-            CancellationToken token) => AuthenticateAsync(request, ingress, options, logger, quota, workspace, SourceConnectionProfile.PlainFtpLan, token));
+        MapAuth("/auth", SourceConnectionProfile.ModernFtps);
+        MapAuth("/legacy-auth", SourceConnectionProfile.LegacyFtps);
+        MapAuth("/plain-auth", SourceConnectionProfile.PlainFtpLan);
         group.MapPost("/hook", HookAsync).WithMetadata(new CameraHookEndpointMetadata());
         group.MapMethods("/fs/{loginId:guid}/{operation}/{**path}", ["GET", "POST", "DELETE", PatchMethod], FileSystemAsync);
 
@@ -80,33 +77,38 @@ internal static class CameraIngressEndpoints
                     new CameraTransferStatusResponse(item.Id, item.State.ToString(), item.AssetId, item.FailureReason))))
             .RequireAuthorization(Security.WorkspacePolicies.Administer)
             .WithSummary("Read redacted camera ingress transfer status");
+
+        void MapAuth(string path, SourceConnectionProfile profile) =>
+            group.MapPost(path, new CameraAuthEndpoint(settings, profile).AuthenticateAsync);
     }
 
-    private static async Task<IResult> AuthenticateAsync(SftpGoAuthRequest request, CameraIngressService ingress,
-        CameraIngressSettings settings, ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace,
-        SourceConnectionProfile profile, CancellationToken cancellationToken)
+    private sealed class CameraAuthEndpoint(CameraIngressSettings settings, SourceConnectionProfile profile)
     {
-        if (!settings.IsEnabled(profile)) return Results.StatusCode(403);
-        if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password)) return Results.StatusCode(403);
-        CameraLogin? login;
-        try { login = await ingress.AuthenticateAsync(request.Username, request.Password, profile, cancellationToken); }
-        catch (CameraSourceRootInitializationException exception)
+        public async Task<IResult> AuthenticateAsync(SftpGoAuthRequest request, CameraIngressService ingress,
+            ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace, CancellationToken cancellationToken)
         {
-            logger.LogWarning("Camera source root initialization failed for SourceId {SourceId}.", exception.SourceId);
-            return Results.Problem(statusCode: StatusCodes.Status500InternalServerError,
-                title: "Camera source storage is unavailable.",
-                extensions: new Dictionary<string, object?> { ["errorCode"] = "CAMERA_ROOT_UNAVAILABLE" });
-        }
-        catch (Exception) { return Results.StatusCode(500); }
-        if (login is null) return Results.StatusCode(403);
+            if (!settings.IsEnabled(profile)) return Results.StatusCode(403);
+            if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password)) return Results.StatusCode(403);
+            CameraLogin? login;
+            try { login = await ingress.AuthenticateAsync(request.Username, request.Password, profile, cancellationToken); }
+            catch (CameraSourceRootInitializationException exception)
+            {
+                logger.LogWarning("Camera source root initialization failed for SourceId {SourceId}.", exception.SourceId);
+                return Results.Problem(statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Camera source storage is unavailable.",
+                    extensions: new Dictionary<string, object?> { ["errorCode"] = "CAMERA_ROOT_UNAVAILABLE" });
+            }
+            catch (Exception) { return Results.StatusCode(500); }
+            if (login is null) return Results.StatusCode(403);
 
-        var selected = settings.Resolve(await quota.GetSettingsAsync(cancellationToken), workspace.Required.AllocatedBytes);
-        var permissions = new Dictionary<string, string[]> { ["/"] = ["list", "upload", "overwrite", "create_dirs"] };
-        var response = new SftpGoAuthResponse(login.Username, 1, $"/tmp/shutterspool-{login.Id:N}", permissions,
-            selected.MaximumConcurrentTransfers, settings.UploadBandwidthKiBPerSecond,
-            new(settings.MaximumUploadBytes, 0),
-            new(6, new($"{settings.CallbackBaseUrl.TrimEnd('/')}/fs/{login.Id:N}", new("Plain", settings.CallbackKey))));
-        return Results.Json(response);
+            var selected = settings.Resolve(await quota.GetSettingsAsync(cancellationToken), workspace.Required.AllocatedBytes);
+            var permissions = new Dictionary<string, string[]> { ["/"] = ["list", "upload", "overwrite", "create_dirs"] };
+            var response = new SftpGoAuthResponse(login.Username, 1, $"/tmp/shutterspool-{login.Id:N}", permissions,
+                selected.MaximumConcurrentTransfers, settings.UploadBandwidthKiBPerSecond,
+                new(settings.MaximumUploadBytes, 0),
+                new(6, new($"{settings.CallbackBaseUrl.TrimEnd('/')}/fs/{login.Id:N}", new("Plain", settings.CallbackKey))));
+            return Results.Json(response);
+        }
     }
 
     private static async Task<IResult> HookAsync(SftpGoEvent request, CameraIngressService ingress, CameraIngressSettings settings,

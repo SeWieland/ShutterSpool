@@ -61,17 +61,7 @@ internal sealed class EfSpoolQuotaStore(
             && (settingsEntity.StorageMarkerAdoptionAuthorized || !await database.Assets.AsNoTracking().AnyAsync(cancellationToken));
         SpoolQuotaInventory inventory = await accounting.ObserveAsync(reservedKeys, observation.StorageMarker,
             canEstablishMarker, cancellationToken);
-        if (inventory.IsKnown && observation.StorageMarker is not null && unopened.Count != 0)
-        {
-            var present = inventory.Files.Select(file => file.Key).ToHashSet(KeyComparer);
-            reservations.RemoveAll(row =>
-            {
-                if (!unopened.TryGetValue(row.OperationId, out string? key) || key is null || row.SpoolKeys.Length != 1
-                    || !KeyComparer.Equals(key, row.SpoolKeys[0]) || present.Contains(key)) return false;
-                database.SpoolQuotaReservations.Remove(row);
-                return true;
-            });
-        }
+        ReleaseAbsentUnopenedReservations(reservations, unopened, inventory, observation.StorageMarker);
         ReconcilePreviewReservations(reservations, inventory);
         SpoolQuotaSnapshot snapshot = await BuildSnapshotAsync(settings, reservations, inventory, cancellationToken);
         snapshot = await EstablishStorageIdentityAsync(settings, observation, inventory, snapshot, cancellationToken);
@@ -85,6 +75,21 @@ internal sealed class EfSpoolQuotaStore(
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return BuildCachedSnapshot(settings, observation,
             ToTotals(reservations.Where(item => item.State == ActiveReservation).ToArray()), timeProvider.GetUtcNow());
+    }
+
+    private void ReleaseAbsentUnopenedReservations(List<SpoolQuotaReservationEntity> reservations,
+        IReadOnlyDictionary<Guid, string> unopened, SpoolQuotaInventory inventory, string? storageMarker)
+    {
+        if (!inventory.IsKnown || storageMarker is null || unopened.Count == 0) return;
+
+        var present = inventory.Files.Select(file => file.Key).ToHashSet(KeyComparer);
+        reservations.RemoveAll(row =>
+        {
+            if (!unopened.TryGetValue(row.OperationId, out string? key) || key is null || row.SpoolKeys.Length != 1
+                || !KeyComparer.Equals(key, row.SpoolKeys[0]) || present.Contains(key)) return false;
+            database.SpoolQuotaReservations.Remove(row);
+            return true;
+        });
     }
 
     private static void ReconcilePreviewReservations(IEnumerable<SpoolQuotaReservationEntity> reservations,
@@ -240,12 +245,14 @@ internal sealed class EfSpoolQuotaStore(
                 entry.State = EntityState.Detached;
 
             // A competing request may have acquired the quota lock since rollback. Respect its committed state.
-            await using var verify = await database.Database.BeginTransactionAsync(CancellationToken.None);
-            await LockSettingsAsync(CancellationToken.None);
-            var durable = await database.SpoolQuotaReservations.AsNoTracking().SingleOrDefaultAsync(
-                row => row.OperationId == operationId && row.State == ActiveReservation, CancellationToken.None);
-            if (durable is null) filesystem.Remove(WorkspaceId, operationId);
-            else ObserveFilesystem(durable);
+            await using (await database.Database.BeginTransactionAsync(CancellationToken.None))
+            {
+                await LockSettingsAsync(CancellationToken.None);
+                var durable = await database.SpoolQuotaReservations.AsNoTracking().SingleOrDefaultAsync(
+                    row => row.OperationId == operationId && row.State == ActiveReservation, CancellationToken.None);
+                if (durable is null) filesystem.Remove(WorkspaceId, operationId);
+                else ObserveFilesystem(durable);
+            }
             throw;
         }
     }

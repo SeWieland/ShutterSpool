@@ -55,8 +55,8 @@ const cameraLimits = computed(() => {
     const fileStep = Math.min(MiB, Math.ceil(fileCeiling / 512));
     const fileOffset = fileStep === 1 ? 1 : 0;
     const fileTicks = Math.ceil((fileCeiling - fileOffset) / fileStep);
-    const fileTick = maximumUploadBytes === fileCeiling ? fileTicks
-        : maximumUploadBytes === 1 ? 0 : Math.round((maximumUploadBytes - fileOffset) / fileStep);
+    const roundedTick = maximumUploadBytes === 1 ? 0 : Math.round((maximumUploadBytes - fileOffset) / fileStep);
+    const fileTick = maximumUploadBytes === fileCeiling ? fileTicks : roundedTick;
     return { fileCeiling, slotCeiling, maximumUploadBytes, maximumConcurrentTransfers, initialBytes, fileStep, fileOffset, fileTicks, fileTick };
 });
 function selectFileLimit(event: Event) {
@@ -144,7 +144,7 @@ function displaySetting(value: unknown, format: SettingFormat) {
     if (format === 'boolean') return value ? 'On' : 'Off';
     if (format === 'bytes') return formatFileSize(Number(value));
     if (format === 'camera-bytes') return formatFileSize(Number(value), 3);
-    if (format === 'count') return String(value);
+    if (format === 'count') return typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en') : 'Not confirmed';
     if (format === 'cache') return value === 'Memory' ? 'Memory only' : 'Disk';
     const hours = typeof value === 'string' ? durationHours(value) : undefined;
     if (hours === undefined) return 'Not confirmed';
@@ -361,18 +361,18 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                     <div class="storage-field-grid storage-two-fields">
                         <label class="camera-upload-slider">
                             <span class="camera-upload-label">Maximum file size <strong aria-hidden="true">{{ formatFileSize(cameraLimits.maximumUploadBytes, 3) }}</strong></span>
-                            <input type="range" min="0" :max="cameraLimits.fileTicks" :value="cameraLimits.fileTick"
+                            <input id="camera-upload-file-size" type="range" min="0" :max="cameraLimits.fileTicks" :value="cameraLimits.fileTick"
                                 :aria-valuetext="formatFileSize(cameraLimits.maximumUploadBytes, 3)" aria-describedby="camera-upload-reservation"
                                 :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.fileTicks === 0" @input="selectFileLimit" />
                         </label>
                         <label class="camera-upload-slider">
                             <span class="camera-upload-label">Simultaneous uploads <strong aria-hidden="true">{{ cameraLimits.maximumConcurrentTransfers }}</strong></span>
-                            <input type="range" min="1" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
+                            <input id="camera-upload-slot-count" type="range" min="1" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
                                 aria-describedby="camera-upload-slots camera-upload-reservation"
                                 :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.slotCeiling === 1" @input="selectUploadSlots" />
                         </label>
                     </div>
-                    <p id="camera-upload-reservation" class="muted" role="status">Each upload starts by reserving up to <span class="whitespace-nowrap">{{ formatFileSize(cameraLimits.initialBytes) }}</span> and can grow as space is available.</p>
+                    <output id="camera-upload-reservation" for="camera-upload-file-size camera-upload-slot-count" class="block muted">Each upload starts by reserving up to <span class="whitespace-nowrap">{{ formatFileSize(cameraLimits.initialBytes) }}</span> and can grow as space is available.</output>
                 </section>
                 <section class="storage-policy-section" aria-labelledby="storage-preview-heading">
                     <h3 id="storage-preview-heading">Preview storage</h3><p class="muted">Changes take effect after a server restart. Choosing Memory does not remove existing disk previews.</p>

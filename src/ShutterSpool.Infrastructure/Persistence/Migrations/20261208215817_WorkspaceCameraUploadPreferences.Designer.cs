@@ -13,7 +13,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(ShutterSpoolDbContext))]
 [Migration("20261208215817_WorkspaceCameraUploadPreferences")]
-partial class _20261208215817_WorkspaceCameraUploadPreferences
+partial class WorkspaceCameraUploadPreferences
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

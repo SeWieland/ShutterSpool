@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ShutterSpool.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261208215817_WorkspaceCameraUploadPreferences : Migration
+public partial class WorkspaceCameraUploadPreferences : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

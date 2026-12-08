@@ -18,6 +18,13 @@ public sealed class FileSystemCapacityTests : IDisposable
     }
 
     [Fact]
+    public void Parent_and_child_share_the_same_capacity_device()
+    {
+        string child = Directory.CreateDirectory(Path.Combine(_parent, "child")).FullName;
+        Assert.Equal(FileSystemCapacity.DeviceForPath(_parent), FileSystemCapacity.DeviceForPath(child));
+    }
+
+    [Fact]
     public void Capacity_lookup_uses_a_distinct_linux_mount_when_available()
     {
         if (!OperatingSystem.IsLinux() || !Directory.Exists("/dev/shm")) Assert.Skip("A distinct Linux /dev/shm mount is unavailable.");
@@ -32,6 +39,8 @@ public sealed class FileSystemCapacityTests : IDisposable
         {
             var actual = FileSystemCapacity.GetDriveForPath(Path.Combine(root, "not-created", "spool"));
             Assert.Equal(sharedMemory.TotalSize, actual.TotalSize);
+            Assert.Equal(FileSystemCapacity.DeviceForPath("/dev/shm"), FileSystemCapacity.DeviceForPath(root));
+            Assert.NotEqual(FileSystemCapacity.DeviceForPath("/"), FileSystemCapacity.DeviceForPath(root));
         }
         finally
         {
