@@ -8,6 +8,8 @@ internal sealed class SpoolQuotaSettingsEntity
     public long? QuotaBytes { get; set; }
     public long? HighWatermarkBytes { get; set; }
     public long? RecoveryTargetBytes { get; set; }
+    public long? CameraMaximumUploadBytes { get; set; }
+    public int? CameraMaximumConcurrentTransfers { get; set; }
     public bool StorageMarkerAdoptionAuthorized { get; set; }
 }
 

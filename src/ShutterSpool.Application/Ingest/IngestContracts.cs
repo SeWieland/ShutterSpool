@@ -54,12 +54,15 @@ public interface ISpool
     Task QuarantineUntrackedAsync(IReadOnlySet<string> knownKeys, CancellationToken cancellationToken);
 }
 
+internal sealed record CameraWriteGrant(long Bytes, Func<long, CancellationToken, Task<long>> Grow, Action<long> RecordWritten);
+
 // Only application use cases that validated a persisted upload admission may use this continuation path.
 internal interface IAdmittedSpool : ISpool
 {
     Task CheckAdmittedAdmissionAsync(long requiredFreeBytes, CancellationToken cancellationToken);
     string GetReceiveKey(Guid assetId);
-    Task<SpoolWrite> ReceiveAdmittedAsync(string receiveKey, string partialKey, Stream content, long maximumUploadBytes, CancellationToken cancellationToken);
+    Task<SpoolWrite> ReceiveAdmittedAsync(string receiveKey, string partialKey, Stream content, long maximumUploadBytes,
+        CameraWriteGrant? grant, CancellationToken cancellationToken);
     Task<SpoolWrite?> VerifyReceivedAsync(IngestOperation operation, long expectedSize, CancellationToken cancellationToken);
 }
 

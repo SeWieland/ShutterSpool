@@ -344,6 +344,52 @@ public sealed partial class ConfigurationApiTests
     }
 
     [Fact]
+    public async Task Camera_settings_validate_proposed_capacity_preserve_clamped_preferences_and_reject_stale_writes()
+    {
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        var token = TestContext.Current.CancellationToken;
+        const string url = "/management/retention/settings";
+        async Task<JsonObject> Request(long quota, long? cap, int slots = 2)
+        {
+            var current = JsonNode.Parse(await fixture.Client.GetStringAsync(url, token))!;
+            var request = new JsonObject
+            {
+                ["expectedSettingsRevision"] = current["settings"]!["revision"]!.DeepClone(),
+                ["expectedQuotaRevision"] = current["quota"]!["revision"]!.DeepClone(),
+                ["settings"] = current["settings"]!.DeepClone(), ["quota"] = current["quota"]!.DeepClone(),
+                ["previewCache"] = current["previewCache"]!.DeepClone(),
+            };
+            request["quota"]!["quotaBytes"] = quota;
+            request["quota"]!["highWatermarkBytes"] = quota - 1;
+            request["quota"]!["recoveryTargetBytes"] = quota - 2;
+            if (cap.HasValue) request["cameraUploads"] = new JsonObject { ["maximumUploadBytes"] = cap.Value, ["maximumConcurrentTransfers"] = slots };
+            return request;
+        }
+
+        var tooLarge = await Request(50, 51);
+        using var rejected = await fixture.Client.PostAsJsonAsync(url + "/preview", tooLarge, token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        using var tooMany = await fixture.Client.PutAsJsonAsync(url, await Request(100, 80, 129), token);
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        var original = await Request(100, 80);
+        using var saved = await fixture.Client.PutAsJsonAsync(url, original, token);
+        saved.EnsureSuccessStatusCode();
+        using var stale = await fixture.Client.PutAsJsonAsync(url, original, token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var clamped = await fixture.Client.PutAsJsonAsync(url, await Request(50, 50, 4), token);
+        clamped.EnsureSuccessStatusCode();
+        JsonNode whileClamped = JsonNode.Parse(await clamped.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!;
+        Assert.Equal(50, whileClamped["maximumUploadBytes"]!.GetValue<long>());
+        Assert.Equal(80, whileClamped["preferredMaximumUploadBytes"]!.GetValue<long>());
+        using var restored = await fixture.Client.PutAsJsonAsync(url, await Request(100, null), token);
+        restored.EnsureSuccessStatusCode();
+        JsonNode camera = JsonNode.Parse(await fixture.Client.GetStringAsync(url, token))!["cameraUploads"]!;
+        Assert.Equal(80, camera["maximumUploadBytes"]!.GetValue<long>());
+        Assert.Equal(100, camera["maximumUploadBytesCeiling"]!.GetValue<long>());
+        Assert.Equal(4, camera["maximumConcurrentTransfers"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Workspace_quota_cannot_be_disabled_even_with_impact_acknowledgement()
     {
         await using var fixture = await ConfigurationApiFixture.CreateAsync();

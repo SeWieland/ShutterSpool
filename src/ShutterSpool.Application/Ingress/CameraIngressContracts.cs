@@ -8,9 +8,13 @@ public sealed record CameraLogin(Guid Id, Guid SourceId, string Username, string
 
 public sealed record CameraUploadCorrelation(Guid LoginId, string Username, string SessionId, string VirtualPath, long Timestamp);
 
-public sealed record CameraAdmissionLimits(long MaximumUploadBytes, int MaximumConcurrentTransfers, int TransferTimeoutSeconds);
+public sealed record CameraAdmissionLimits(long MaximumUploadBytes, int MaximumConcurrentTransfers, int TransferTimeoutSeconds)
+{
+    public int? QuotaRevision { get; init; }
+    public long? CapacityBytes { get; init; }
+}
 
-public sealed record CameraAdmissionReservation(Guid AdmissionId, Guid AssetId, string ReceiveKey);
+public sealed record CameraAdmissionReservation(Guid AdmissionId, Guid AssetId, string ReceiveKey, long StartingGrant);
 
 public enum CameraTransferState
 {

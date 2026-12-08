@@ -10,6 +10,7 @@ description: Use the profile from your workspace Owner or Administrator to send 
 3. Select one new shot and transfer its JPEG, or choose both RAW and JPEG. When the transfer finishes, open **Gallery** in the same workspace, choose **Photos** if shown and check the filenames against the camera. [Save the JPEG on your phone](./index.md#in-your-browser) or [rate and release the pair](./delivery.md).
 
 If you cannot sign in to the Source, have the Owner or Administrator check its enabled state, saved profile and credentials. Ask the deployment operator to check the hostname, port and certificate trust if the secure connection fails. [Find a missing photograph or preview](./gallery.md#find-a-missing-photograph).
+If a transfer starts but fails, ask a workspace Owner or Administrator to [check the file size, storage and slot limits](../admin/storage.md#set-camera-upload-limits).
 
 ## Which cameras have been tested?
 

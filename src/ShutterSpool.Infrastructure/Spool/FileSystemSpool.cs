@@ -67,10 +67,10 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
         WriteCoreAsync(sourceId, assetId, content, maximumUploadBytes, null, cancellationToken);
 
     async Task<SpoolWrite> IAdmittedSpool.ReceiveAdmittedAsync(string receiveKey, string partialKey, Stream content,
-        long maximumUploadBytes, CancellationToken cancellationToken)
+        long maximumUploadBytes, CameraWriteGrant? grant, CancellationToken cancellationToken)
     {
         if (maximumUploadBytes <= 0) throw new InvalidOperationException("An admitted receive requires a positive size limit.");
-        long reservation = ReserveAdmittedReceive(maximumUploadBytes);
+        long reservation = ReserveAdmittedReceive(grant?.Bytes ?? maximumUploadBytes);
         try
         {
             string path = Resolve(receiveKey);
@@ -80,10 +80,18 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
 
             (long size, string sha256) receipt;
             await using (var output = options.ReceiveOutputFactory?.Invoke(path)
-                ?? new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, options.BufferSize,
+                ?? new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
                     FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                receipt = await WriteAndFingerprintAsync(content, output, maximumUploadBytes, cancellationToken);
+                receipt = await WriteAndFingerprintAsync(content, output, maximumUploadBytes,
+                    grant is null ? null : grant with { Grow = async (written, token) =>
+                    {
+                        long next = await grant.Grow(written, token);
+                        if (next <= reservation) throw new IOException("The spool has no further upload capacity.");
+                        ReserveAdmittedReceive(next - reservation);
+                        reservation = next;
+                        return next;
+                    } }, cancellationToken);
             }
 
             return new SpoolWrite(partialKey, receiveKey, receipt.size, receipt.sha256);
@@ -128,7 +136,7 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
             (long size, string sha256) receipt;
             await using (var output = new FileStream(partialPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, options.BufferSize, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                receipt = await WriteAndFingerprintAsync(content, output, maximumUploadBytes, cancellationToken);
+                receipt = await WriteAndFingerprintAsync(content, output, maximumUploadBytes, null, cancellationToken);
             }
 
             CopyAndFlush(partialPath, finalPath);
@@ -220,7 +228,7 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
         if (maximumUploadBytes < 0) throw new ArgumentOutOfRangeException(nameof(maximumUploadBytes));
         if (options.ReservedBytes < 0 || options.ReservedPercent is { } percent && (!double.IsFinite(percent) || percent < 0 || percent > 100)) throw new InvalidOperationException("The spool reserve is invalid.");
         if (options.ReservedBytes is null && options.ReservedPercent is null) throw new InvalidOperationException("A spool reserve must be configured before accepting uploads.");
-        DriveInfo drive = FileSystemCapacity.GetDriveForPath(_root);
+        var drive = FileSystemCapacity.GetDriveForPath(_root);
         long reserve = options.ReservedBytes ?? (long)(drive.TotalSize * options.ReservedPercent!.Value / 100);
         if (maximumUploadBytes > long.MaxValue / 2) throw new IOException("The spool reserve would be breached.");
         long required = maximumUploadBytes is null ? 0 : maximumUploadBytes.Value * 2;
@@ -233,7 +241,7 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
         {
             EnsureAdmission(maximumUploadBytes);
             long reservation = maximumUploadBytes is null ? 0 : maximumUploadBytes.Value * 2;
-            DriveInfo drive = FileSystemCapacity.GetDriveForPath(_root);
+            var drive = FileSystemCapacity.GetDriveForPath(_root);
             long reserve = options.ReservedBytes ?? (long)(drive.TotalSize * options.ReservedPercent!.Value / 100);
             if (drive.AvailableFreeSpace - _inFlightReservation - reservation <= reserve)
                 throw new IOException("The spool reserve would be breached by concurrent uploads.");
@@ -243,8 +251,9 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
     }
 
     private async Task<(long Size, string Sha256)> WriteAndFingerprintAsync(Stream content, FileStream output,
-        long? maximumUploadBytes, CancellationToken cancellationToken)
+        long? maximumUploadBytes, CameraWriteGrant? writeGrant, CancellationToken cancellationToken)
     {
+        long grant = writeGrant?.Bytes ?? long.MaxValue;
         long size = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = GC.AllocateUninitializedArray<byte>(options.BufferSize);
@@ -253,9 +262,15 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
         {
             if (maximumUploadBytes is not null && size > maximumUploadBytes.Value - read)
                 throw new IOException("The upload exceeds its declared maximum size.");
+            if (size > grant - read)
+            {
+                grant = writeGrant is null ? 0 : await writeGrant.Grow(size, cancellationToken);
+                if (size > grant - read) throw new IOException("The spool has no further upload capacity.");
+            }
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             hash.AppendData(buffer, 0, read);
             size += read;
+            writeGrant?.RecordWritten(size);
         }
         await output.FlushAsync(cancellationToken);
         output.Flush(flushToDisk: true);
@@ -269,14 +284,15 @@ internal sealed class FileSystemSpool(FileSystemSpoolOptions options) : IAdmitte
             throw new InvalidOperationException("The spool reserve is invalid.");
         if (options.ReservedBytes is null && options.ReservedPercent is null)
             throw new InvalidOperationException("A spool reserve must be configured before accepting uploads.");
-        DriveInfo drive = FileSystemCapacity.GetDriveForPath(_root);
+        if (AvailableForCameraReceive() < requiredFreeBytes) throw new IOException("The spool reserve would be breached.");
+    }
+
+    private long AvailableForCameraReceive()
+    {
+        var drive = FileSystemCapacity.GetDriveForPath(_root);
         long reserve = options.ReservedBytes ?? (long)(drive.TotalSize * options.ReservedPercent!.Value / 100);
         lock (_admissionGate)
-        {
-            long otherInFlight = _inFlightReservation - _cameraReceiveReservation;
-            if (drive.AvailableFreeSpace <= reserve || drive.AvailableFreeSpace - otherInFlight - requiredFreeBytes <= reserve)
-                throw new IOException("The spool reserve would be breached.");
-        }
+            return Math.Max(0, Math.Max(0, drive.AvailableFreeSpace - reserve - 1) - (_inFlightReservation - _cameraReceiveReservation));
     }
 
     private long ReserveAdmittedReceive(long maximumUploadBytes)

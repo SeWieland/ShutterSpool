@@ -1,4 +1,6 @@
 using ShutterSpool.Server.Security;
+using ShutterSpool.Server.Hosting;
+using ShutterSpool.Application.Workspaces;
 using Microsoft.AspNetCore.Mvc;
 using ShutterSpool.Application.Preview;
 using ShutterSpool.Application.Retention;
@@ -62,16 +64,51 @@ public sealed record PreviewCacheSettingsDto(string CacheMode, long MemoryCacheB
 
 public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int ExpectedQuotaRevision,
     RetentionPolicyDto Settings, SpoolQuotaSettingsDto Quota, PreviewCacheSettingsDto PreviewCache,
-    bool AcknowledgeImpact = false);
+    bool AcknowledgeImpact = false, CameraUploadPreferencesDto? CameraUploads = null)
+{
+    internal async Task<SpoolQuotaSettings> ProposedQuotaAsync(CameraIngressSettings deployment, long allocation,
+        ISpoolQuotaStore store, CancellationToken token)
+    {
+        SpoolQuotaSettings quota = Quota.ToApplication();
+        if (CameraUploads is null) return quota;
+        var proposed = new CameraUploadPreferences(CameraUploads.MaximumUploadBytes, CameraUploads.MaximumConcurrentTransfers);
+        var ceiling = CameraUploadPreferences.Ceiling(deployment.MaximumUploadBytes, deployment.TransferCeiling, quota.QuotaBytes, allocation);
+        if (proposed.MaximumUploadBytes < 1 || proposed.MaximumConcurrentTransfers < 1 || proposed.Clamp(ceiling) != proposed)
+            throw new ArgumentException("Camera upload limits must be positive and within the workspace and deployment ceilings.");
+        var previous = (await store.GetSettingsAsync(token)).CameraUploads
+            ?? new CameraUploadPreferences(deployment.DefaultUploadBytes, CameraUploadPreferences.DefaultTransfers);
+        var effective = previous.Clamp(ceiling);
+        return quota with { CameraUploads = new(
+            effective.MaximumUploadBytes == proposed.MaximumUploadBytes ? previous.MaximumUploadBytes : proposed.MaximumUploadBytes,
+            effective.MaximumConcurrentTransfers == proposed.MaximumConcurrentTransfers ? previous.MaximumConcurrentTransfers : proposed.MaximumConcurrentTransfers) };
+    }
+}
+
+public sealed record CameraUploadPreferencesDto(long MaximumUploadBytes, int MaximumConcurrentTransfers);
+public sealed record CameraUploadSettingsResponse(long MaximumUploadBytes, int MaximumConcurrentTransfers,
+    long MaximumUploadBytesCeiling, int MaximumConcurrentTransfersCeiling,
+    long DeploymentMaximumUploadBytes, int DeploymentMaximumConcurrentTransfers,
+    long PreferredMaximumUploadBytes, int PreferredMaximumConcurrentTransfers)
+{
+    internal static CameraUploadSettingsResponse From(CameraIngressSettings deployment, SpoolQuotaSettings quota, long allocation)
+    {
+        var ceiling = CameraUploadPreferences.Ceiling(deployment.MaximumUploadBytes, deployment.TransferCeiling, quota.QuotaBytes, allocation);
+        var selected = deployment.Resolve(quota, allocation);
+        return new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, ceiling.MaximumUploadBytes,
+            ceiling.MaximumConcurrentTransfers, deployment.MaximumUploadBytes, deployment.TransferCeiling,
+            quota.CameraUploads?.MaximumUploadBytes ?? deployment.DefaultUploadBytes,
+            quota.CameraUploads?.MaximumConcurrentTransfers ?? CameraUploadPreferences.DefaultTransfers);
+    }
+}
 
 public sealed record RetentionSettingsDocumentResponse(RetentionPolicyDto Settings, SpoolQuotaSettingsDto Quota,
     PreviewCacheSettingsDto PreviewCache, PreviewCacheSettingsDto EffectivePreviewCache, bool RestartRequired,
-    long? WorkspaceAllocatedBytes = null)
+    long? WorkspaceAllocatedBytes, CameraUploadSettingsResponse CameraUploads)
 {
-    internal static RetentionSettingsDocumentResponse From(RetentionSettingsDocument value, long? allocation = null) => new(
+    internal static RetentionSettingsDocumentResponse From(RetentionSettingsDocument value, long allocation, CameraIngressSettings deployment) => new(
         RetentionPolicyDto.From(value.Settings), SpoolQuotaSettingsDto.From(value.Quota),
         PreviewCacheSettingsDto.From(value.PreviewCache), PreviewCacheSettingsDto.From(value.EffectivePreviewCache),
-        value.RestartRequired, allocation);
+        value.RestartRequired, allocation, CameraUploadSettingsResponse.From(deployment, value.Quota, allocation));
 }
 
 public sealed record RetentionSettingsImpactResponse(DateTimeOffset AsOf, bool Complete, bool AccountingKnown,
@@ -91,8 +128,8 @@ public sealed record RetentionSettingsImpactResponse(DateTimeOffset AsOf, bool C
 public sealed record RetentionSettingsUpdateResponse(bool Succeeded, RetentionSettingsDocumentResponse? Current,
     RetentionSettingsImpactResponse? Impact, string? ErrorCode)
 {
-    internal static RetentionSettingsUpdateResponse From(RetentionSettingsUpdateResult value, long? allocation = null) => new(value.Succeeded,
-        value.Current is null ? null : RetentionSettingsDocumentResponse.From(value.Current, allocation),
+    internal static RetentionSettingsUpdateResponse From(RetentionSettingsUpdateResult value, long allocation, CameraIngressSettings deployment) => new(value.Succeeded,
+        value.Current is null ? null : RetentionSettingsDocumentResponse.From(value.Current, allocation, deployment),
         value.Impact is null ? null : RetentionSettingsImpactResponse.From(value.Impact), value.ErrorCode);
 }
 
@@ -112,33 +149,35 @@ public static class RetentionSettingsEndpoints
     }
 
     private static async Task<RetentionSettingsDocumentResponse> GetAsync([FromServices] RetentionSettingsService service,
-        ShutterSpool.Application.Workspaces.WorkspaceContext workspace, CancellationToken cancellationToken) =>
-        RetentionSettingsDocumentResponse.From(await service.GetAsync(cancellationToken), workspace.Required.AllocatedBytes);
+        WorkspaceContext workspace, CameraIngressSettings deployment, CancellationToken cancellationToken) =>
+        RetentionSettingsDocumentResponse.From(await service.GetAsync(cancellationToken), workspace.Required.AllocatedBytes, deployment);
 
     private static async Task<IResult> PreviewAsync(RetentionSettingsRequest request,
-        [FromServices] RetentionSettingsService service, CancellationToken cancellationToken)
+        [FromServices] RetentionSettingsService service, WorkspaceContext workspace, CameraIngressSettings deployment,
+        ISpoolQuotaStore quotaStore, CancellationToken cancellationToken)
     {
         try
         {
             RetentionSettingsImpact impact = await service.PreviewAsync(request.Settings.ToDomain(),
-                request.Quota.ToApplication(), request.PreviewCache.ToApplication(), cancellationToken);
+                await request.ProposedQuotaAsync(deployment, workspace.Required.AllocatedBytes, quotaStore, cancellationToken), request.PreviewCache.ToApplication(), cancellationToken);
             return Results.Ok(RetentionSettingsImpactResponse.From(impact));
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
     }
 
     private static async Task<IResult> UpdateAsync(RetentionSettingsRequest request,
-        [FromServices] RetentionSettingsService service, ShutterSpool.Application.Workspaces.WorkspaceContext workspace, CancellationToken cancellationToken)
+        [FromServices] RetentionSettingsService service, WorkspaceContext workspace, CameraIngressSettings deployment,
+        ISpoolQuotaStore quotaStore, CancellationToken cancellationToken)
     {
         RetentionSettingsUpdateResult result;
         try
         {
             result = await service.UpdateAsync(request.ExpectedSettingsRevision, request.ExpectedQuotaRevision,
-                request.Settings.ToDomain(), request.Quota.ToApplication(), request.PreviewCache.ToApplication(),
+                request.Settings.ToDomain(), await request.ProposedQuotaAsync(deployment, workspace.Required.AllocatedBytes, quotaStore, cancellationToken), request.PreviewCache.ToApplication(),
                 request.AcknowledgeImpact, cancellationToken);
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
-        RetentionSettingsUpdateResponse response = RetentionSettingsUpdateResponse.From(result, workspace.Required.AllocatedBytes);
+        RetentionSettingsUpdateResponse response = RetentionSettingsUpdateResponse.From(result, workspace.Required.AllocatedBytes, deployment);
         return result.Succeeded ? Results.Ok(response) : Results.Conflict(response);
     }
 

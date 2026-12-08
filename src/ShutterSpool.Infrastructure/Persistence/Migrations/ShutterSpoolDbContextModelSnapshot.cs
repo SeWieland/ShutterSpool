@@ -13,7 +13,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261204231951_WorkspaceRecoveryAndInvitationTerms";
+        public override string LastMigrationId => "20261208215817_WorkspaceCameraUploadPreferences";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1980,6 +1980,12 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CameraMaximumConcurrentTransfers")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("CameraMaximumUploadBytes")
+                        .HasColumnType("bigint");
 
                     b.Property<long?>("HighWatermarkBytes")
                         .HasColumnType("bigint");

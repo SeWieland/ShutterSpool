@@ -70,7 +70,11 @@ Test each local destination against its actual mount. Keep its root marker and p
 
 Set `ShutterSpool:CameraIngress:Enabled` and at least one profile. Use a separate `CallbackKey` of at least 32 characters. The default `ApplicationHttps` transport requires a private HTTPS callback base URL ending in `/internal/camera` and a dedicated Server PEM bundle. The main listener rejects internal callbacks. Keep the private port unpublished. Never include callback bodies, filenames, credentials or private paths in telemetry.
 
-Configure finite transfer size, concurrency, timeout and reserve on the deployment. `MaximumConcurrentTransfers` is shared across edges through PostgreSQL. Per-Source session limits are per enabled edge. Suspension or credential replacement blocks new work from previous sessions. Inspect transfer status and preserve uncertain bytes. [Camera edge configuration](../ShutterSpool.AppHost/README.md#camera-ingress) · [Receive and recovery states](../ShutterSpool.Infrastructure/README.md#camera-ingress-receive-and-recovery)
+Set deployment limits under `ShutterSpool:CameraIngress`. `MaximumUploadBytes` caps the selectable file size (2 GiB by default). `DefaultUploadBytes` selects the initial value (2 GiB, or 512 MiB in Development).
+
+`MaximumConcurrentTransfers` bounds active uploads per workspace across edges. AppHost supplies an `EdgeTransferCeiling` based on the per-host connection ceiling and the smallest enabled passive range, including in the generated Compose package. The edge ceiling applies even when you set an explicit transfer limit. If both values are unset, Server uses a ceiling of 16. `MaximumSessionsPerSource` also bounds the selectable count. The concurrency settings accept 1–128. The initial workspace selection is 16 slots within these limits and configured capacity.
+
+Workspace administrators can change both selections under **Settings → Storage**. Each enabled edge applies the selected slot count as the session ceiling for a Source. Idle sessions take no upload slot. Server reserves quota in increments of up to 64 MiB before writing. Suspension or credential replacement blocks new work from previous sessions. Inspect transfer status and preserve uncertain bytes. [Camera edge configuration](../ShutterSpool.AppHost/README.md#camera-ingress) · [Receive and recovery states](../ShutterSpool.Infrastructure/README.md#camera-ingress-receive-and-recovery)
 
 ### Mesh-managed camera callbacks
 

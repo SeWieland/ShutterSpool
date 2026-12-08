@@ -269,7 +269,8 @@ public sealed partial class CameraIngressIntegrationTests
         Guid sourceId = await fixture.CreateSourceAsync("empty-quota", "camera-secret");
         var journal = new EfIngestJournal(fixture.Database, quota);
         CameraIngressService ingress = fixture.CreateIngress(fixture.Database,
-            new IngestService(recover ? new FailingCommitJournal(journal) : journal, fixture.Spool, TimeProvider.System, quota));
+            new IngestService(recover ? new FailingCommitJournal(journal) : journal, fixture.Spool, TimeProvider.System, quota),
+            quota: quota);
         CameraLogin login = Assert.IsType<CameraLogin>(await ingress.AuthenticateAsync(
             "cam_empty-quota", "camera-secret", cancellationToken: Token));
         const string path = "/empty.JPG";
@@ -433,10 +434,9 @@ public sealed partial class CameraIngressIntegrationTests
         await Assert.ThrowsAsync<IOException>(() => interrupted.ReceiveAsync(login.Id, path, new MemoryStream(bytes), 1_024, Token));
         IngestOperation operation = (await new EfIngestJournal(fixture.Database).FindOperationAsync(
             Assert.Single(await fixture.Store.GetRecoverableAsync(Token)).Id, Token))!;
-        Assert.Equal(IngestOperationState.AwaitingSource, operation.State);
+        Assert.Equal(IngestOperationState.Quarantined, operation.State);
         Assert.Empty(await fixture.Database.Assets.AsNoTracking().ToListAsync(Token));
-        string candidate = Path.Combine(fixture.SpoolRoot, operation.FinalKey!.Replace('/', Path.DirectorySeparatorChar));
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(candidate, Token));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Assert.Single(EnumeratePayloads(fixture.SpoolRoot)), Token));
 
         await using var restarted = new ShutterSpoolDbContext(fixture.DatabaseOptions);
         var recoveredIngest = new IngestService(new EfIngestJournal(restarted), fixture.Spool, TimeProvider.System);
@@ -672,7 +672,7 @@ public sealed partial class CameraIngressIntegrationTests
         {
             Guid assetId = Guid.NewGuid();
             return store.AdmitAsync(new(login.Id, login.Username, "FTP_session", "/camera.jpg", timestamp),
-                new(1_024, 1, 600), new(Guid.NewGuid(), assetId, $"spool/{assetId:N}"), token);
+                new(1_024, 1, 600), new(Guid.NewGuid(), assetId, $"spool/{assetId:N}", 1_024), token);
         }
 
         await using var gate = new ShutterSpoolDbContext(fixture.DatabaseOptions);
@@ -763,9 +763,9 @@ public sealed partial class CameraIngressIntegrationTests
         }
 
         public CameraIngressService CreateIngress(ShutterSpoolDbContext database, IngestService? ingestOverride = null,
-            ICameraIngressDirectories? directoriesOverride = null)
+            ICameraIngressDirectories? directoriesOverride = null, EfSpoolQuotaStore? quota = null)
         {
-            var store = ReferenceEquals(database, Database) ? Store : new EfCameraIngressStore(database, TimeProvider.System);
+            var store = ReferenceEquals(database, Database) && quota is null ? Store : new EfCameraIngressStore(database, TimeProvider.System, quota: quota);
             var verifier = new SourceCredentialVerifier(new EfSourceConfigurationStore(database), protector,
                 new SourceAccessAudit(NullLogger<SourceAccessAudit>.Instance));
             IngestService ingest = ingestOverride ?? (ReferenceEquals(database, Database)
@@ -834,9 +834,10 @@ public sealed partial class CameraIngressIntegrationTests
         public Task QuarantineUntrackedAsync(IReadOnlySet<string> knownKeys, CancellationToken cancellationToken) => inner.QuarantineUntrackedAsync(knownKeys, cancellationToken);
         public Task CheckAdmittedAdmissionAsync(long requiredFreeBytes, CancellationToken cancellationToken) => admitted.CheckAdmittedAdmissionAsync(requiredFreeBytes, cancellationToken);
         public string GetReceiveKey(Guid assetId) => admitted.GetReceiveKey(assetId);
-        public async Task<SpoolWrite> ReceiveAdmittedAsync(string receiveKey, string partialKey, Stream content, long maximumUploadBytes, CancellationToken cancellationToken)
+        public async Task<SpoolWrite> ReceiveAdmittedAsync(string receiveKey, string partialKey, Stream content, long maximumUploadBytes,
+            CameraWriteGrant? grant, CancellationToken cancellationToken)
         {
-            await admitted.ReceiveAdmittedAsync(receiveKey, partialKey, content, maximumUploadBytes, cancellationToken);
+            await admitted.ReceiveAdmittedAsync(receiveKey, partialKey, content, maximumUploadBytes, grant, cancellationToken);
             throw new IOException("Injected receipt failure after writing the complete candidate.");
         }
         public Task<SpoolWrite?> VerifyReceivedAsync(IngestOperation operation, long expectedSize, CancellationToken cancellationToken) =>

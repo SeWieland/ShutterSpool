@@ -36,7 +36,7 @@ Generic recovery skips camera receive-only operations; the [Infrastructure refer
 The [acceptance sequence](../site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) explains why this differs from byte receipt.
 SFTPGo has no spool mount; virtual directory operations never own media payloads.
 
-An internal, size-bounded spool continuation lets the admitted Application workflow finish without repeating the reserve decision; actual filesystem failures still propagate. Application grants Infrastructure access to this internal adapter port, while ordinary ingest callers retain admission checks.
+An internal, size-bounded spool continuation reuses the camera transfer’s initial grant and secures additional grants at receive boundaries before writing more bytes. Filesystem failures still propagate. Application grants Infrastructure access to this internal adapter port, while ordinary ingest callers retain admission checks.
 
 The initial migration baseline requires a fresh application database and empty spool at separately selected locations when moving from an incompatible older installation.
 Incompatible existing state is rejected before schema or data changes. This does not authorize deleting or reusing the original database/spool.

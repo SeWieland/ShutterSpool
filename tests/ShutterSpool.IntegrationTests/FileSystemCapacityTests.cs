@@ -11,7 +11,7 @@ public sealed class FileSystemCapacityTests : IDisposable
     {
         Directory.CreateDirectory(_parent);
         string configuredRoot = Path.Combine(_parent, "not-created", "spool");
-        DriveInfo actual = FileSystemCapacity.GetDriveForPath(configuredRoot);
+        var actual = FileSystemCapacity.GetDriveForPath(configuredRoot);
         DriveInfo expected = new(_parent);
 
         Assert.Equal(expected.TotalSize, actual.TotalSize);
@@ -30,7 +30,7 @@ public sealed class FileSystemCapacityTests : IDisposable
         Directory.CreateDirectory(root);
         try
         {
-            DriveInfo actual = FileSystemCapacity.GetDriveForPath(Path.Combine(root, "not-created", "spool"));
+            var actual = FileSystemCapacity.GetDriveForPath(Path.Combine(root, "not-created", "spool"));
             Assert.Equal(sharedMemory.TotalSize, actual.TotalSize);
         }
         finally

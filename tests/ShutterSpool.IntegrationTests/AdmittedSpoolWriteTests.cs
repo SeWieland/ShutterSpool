@@ -26,7 +26,7 @@ public sealed class AdmittedSpoolWriteTests : IDisposable
 
         string receiveKey = admitted.GetReceiveKey(assetId);
         string partialKey = spool.GetPartialKey(sourceId, assetId);
-        SpoolWrite receipt = await admitted.ReceiveAdmittedAsync(receiveKey, partialKey, new MemoryStream([1, 3, 5]), 3,
+        SpoolWrite receipt = await admitted.ReceiveAdmittedAsync(receiveKey, partialKey, new MemoryStream([1, 3, 5]), 3, null,
             TestContext.Current.CancellationToken);
         Assert.Equal(3, receipt.Size);
         Assert.Equal(new byte[] { 1, 3, 5 }, await File.ReadAllBytesAsync(Path.Combine(_root, receiveKey.Replace('/', Path.DirectorySeparatorChar)),
@@ -35,7 +35,7 @@ public sealed class AdmittedSpoolWriteTests : IDisposable
         Guid failedAssetId = Guid.NewGuid();
         string failedReceiveKey = admitted.GetReceiveKey(failedAssetId);
         await Assert.ThrowsAsync<IOException>(() => admitted.ReceiveAdmittedAsync(failedReceiveKey,
-            spool.GetPartialKey(sourceId, failedAssetId), new FailingStream(), 3, TestContext.Current.CancellationToken));
+            spool.GetPartialKey(sourceId, failedAssetId), new FailingStream(), 3, null, TestContext.Current.CancellationToken));
         Assert.True(File.Exists(Path.Combine(_root, failedReceiveKey.Replace('/', Path.DirectorySeparatorChar))));
     }
 

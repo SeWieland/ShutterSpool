@@ -31,6 +31,124 @@ public sealed class SpoolQuotaAdmissionPostgresTests
     }
 
     [Fact]
+    public async Task Camera_growth_consumes_only_remaining_live_headroom_and_preserves_another_grant()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var db = new ShutterSpoolDbContext(fixture.Options);
+        await db.Database.MigrateAsync(token);
+        var accounting = new FixedAccounting(new(DateTimeOffset.UtcNow, true, [], 2000, 1000, 100, StorageMarker: new('b', 32)));
+        var quota = new EfSpoolQuotaStore(db, accounting, TimeProvider.System);
+        var initial = await quota.GetSnapshotAsync(token);
+        Assert.NotNull(await quota.UpdateSettingsAsync(initial.Settings.Revision, new(0, true, 1000, 900, 750), token));
+        var a = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 10, 0, ["spool/a"], 10);
+        var b = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 20, 0, ["spool/b"], 20);
+        Assert.True(await quota.TryReserveCameraAsync(a, null, token));
+        Assert.True(await quota.TryReserveCameraAsync(b, null, token));
+        accounting.LiveHeadroom = 35;
+        Assert.Equal(25, await quota.GrowCameraGrantAsync(a.OperationId, 10, 50, token));
+        accounting.LiveHeadroom = 20;
+        Assert.Equal(0, await quota.GrowCameraGrantAsync(a.OperationId, 25, 50, token));
+        Assert.Equal(20, await quota.GetCameraGrantAsync(b.OperationId, token));
+        await quota.ReleaseUnadmittedReservationAsync(b.OperationId, token);
+        Assert.Equal(45, await quota.GrowCameraGrantAsync(a.OperationId, 25, 50, token));
+    }
+
+    [Fact]
+    public async Task Independent_workspaces_share_device_headroom_and_refresh_stale_growth_evidence()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var first = await ArchitectureTestDatabase.CreateAsync();
+        await using var second = await ArchitectureTestDatabase.CreateAsync();
+        await using var firstDb = new ShutterSpoolDbContext(first.Options);
+        await using var secondDb = new ShutterSpoolDbContext(second.Options);
+        var shared = new FileSystemCommitments();
+        var inventory = new SpoolQuotaInventory(DateTimeOffset.UtcNow, true, [], 1000, 161, 0, StorageMarker: new('b', 32));
+        var accounting = new FixedAccounting(inventory);
+        var a = await InitializeWorkspaceQuotaAsync(firstDb, first.SpoolRoot, accounting, shared, token);
+        var b = await InitializeWorkspaceQuotaAsync(secondDb, second.SpoolRoot, accounting, shared, token);
+        var firstGrant = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 64, 0, ["spool/a"], 64);
+        var secondGrant = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 64, 0, ["spool/b"], 64);
+        Assert.All(await Task.WhenAll(a.TryReserveCameraAsync(firstGrant, 1, token), b.TryReserveCameraAsync(secondGrant, 1, token)), Assert.True);
+        Assert.False(await b.TryReserveCameraAsync(secondGrant with { OperationId = Guid.NewGuid() }, 1, token));
+        a.GetCameraWriteProgress(firstGrant.OperationId)(60);
+        b.GetCameraWriteProgress(secondGrant.OperationId)(64);
+        accounting.LiveHeadroom = 160 - 60 - 64;
+        await secondDb.SpoolQuotaObservations.ExecuteUpdateAsync(update => update.SetProperty(row => row.ObservedAt, DateTimeOffset.UtcNow.AddMinutes(-3)), token);
+        Assert.Equal(96, await b.GrowCameraGrantAsync(secondGrant.OperationId, 64, 128, token));
+        Assert.Equal(0, await a.GrowCameraGrantAsync(firstGrant.OperationId, 60, 128, token));
+        var current = await a.GetSettingsAsync(token);
+        Assert.NotNull(await a.UpdateSettingsAsync(current.Revision, current with { CameraUploads = new(40, 1) }, token));
+        await a.ReleaseUnadmittedReservationAsync(firstGrant.OperationId, token);
+        await b.ReleaseUnadmittedReservationAsync(secondGrant.OperationId, token);
+        Assert.False(await a.TryReserveCameraAsync(firstGrant with { ReservedBytes = 5, FilesystemReservedBytes = 5 }, current.Revision, token));
+        Assert.True(await a.TryReserveCameraAsync(firstGrant with { ReservedBytes = 5, FilesystemReservedBytes = 5 }, current.Revision + 1, token));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Confirmed_rollback_restores_only_the_failed_filesystem_grant(bool growth)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var first = await ArchitectureTestDatabase.CreateAsync();
+        await using var second = await ArchitectureTestDatabase.CreateAsync();
+        await using var firstDb = new ShutterSpoolDbContext(first.Options);
+        await using var secondDb = new ShutterSpoolDbContext(second.Options);
+        var shared = new FileSystemCommitments();
+        var accounting = new FixedAccounting(new(DateTimeOffset.UtcNow, true, [], 1000, 97, 0, StorageMarker: new('b', 32)));
+        var a = await InitializeWorkspaceQuotaAsync(firstDb, first.SpoolRoot, accounting, shared, token);
+        var b = await InitializeWorkspaceQuotaAsync(secondDb, second.SpoolRoot, accounting, shared, token);
+        await firstDb.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE spool_quota_reservations ADD CONSTRAINT test_reject_large_grant CHECK ("ReservedBytes" <= 64)
+            """, token);
+        var initial = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 64, 0, ["spool/a"], 64);
+        var sibling = initial with { OperationId = Guid.NewGuid(), SpoolKeys = ["spool/b"] };
+        if (growth)
+        {
+            Assert.True(await a.TryReserveCameraAsync(initial, 1, token));
+            accounting.LiveHeadroom = 64;
+            await Assert.ThrowsAsync<DbUpdateException>(() => a.GrowCameraGrantAsync(initial.OperationId, 32, 96, token));
+            Assert.Equal(64, await a.GetCameraGrantAsync(initial.OperationId, token));
+            Assert.False(await b.TryReserveCameraAsync(sibling with { ReservedBytes = 33, FilesystemReservedBytes = 33 }, 1, token));
+            Assert.True(await b.TryReserveCameraAsync(sibling with { ReservedBytes = 32, FilesystemReservedBytes = 32 }, 1, token));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => a.TryReserveCameraAsync(
+                initial with { ReservedBytes = 96, FilesystemReservedBytes = 96 }, 1, token));
+            Assert.Equal(0, await a.GetCameraGrantAsync(initial.OperationId, token));
+            Assert.True(await b.TryReserveCameraAsync(sibling with { ReservedBytes = 96, FilesystemReservedBytes = 96 }, 1, token));
+        }
+    }
+
+    [Fact]
+    public async Task Reused_observer_scope_cannot_shrink_a_grant_committed_by_an_independent_writer()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var readerDb = new ShutterSpoolDbContext(fixture.Options);
+        await using var writerDb = new ShutterSpoolDbContext(fixture.Options);
+        await readerDb.Database.MigrateAsync(token);
+        var shared = new FileSystemCommitments();
+        var accounting = new FixedAccounting(new(DateTimeOffset.UtcNow, true, [], 1000, 161, 0, StorageMarker: new('b', 32)));
+        var reader = new EfSpoolQuotaStore(readerDb, accounting, TimeProvider.System, commitments: shared);
+        var writer = new EfSpoolQuotaStore(writerDb, accounting, TimeProvider.System, commitments: shared);
+        Assert.NotNull(await reader.UpdateSettingsAsync(0, new(0, true, 1000, 900, 750), token));
+        var active = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 64, 0, ["spool/a"], 64);
+        Assert.True(await writer.TryReserveCameraAsync(active, 1, token));
+        Assert.Equal(64, (await reader.GetSnapshotAsync(token)).ReservedBytes);
+        accounting.LiveHeadroom = 96;
+        Assert.Equal(128, await writer.GrowCameraGrantAsync(active.OperationId, 64, 128, token));
+        var latest = await reader.GetSnapshotAsync(token);
+        Assert.Equal(64, latest.ReservedBytes);
+        Assert.Equal(64, latest.PartialBytes);
+        var contender = new SpoolQuotaReservation(Guid.NewGuid(), Guid.NewGuid(), 33, 0, ["spool/b"], 33);
+        Assert.False(await reader.TryReserveCameraAsync(contender, 1, token));
+        Assert.True(await reader.TryReserveCameraAsync(contender with { ReservedBytes = 32, FilesystemReservedBytes = 32 }, 1, token));
+    }
+
+    [Fact]
     public async Task Inactive_quota_keeps_a_bounded_reservation_when_inventory_is_unknown()
     {
         await using var fixture = await ArchitectureTestDatabase.CreateAsync();
@@ -231,8 +349,24 @@ public sealed class SpoolQuotaAdmissionPostgresTests
         Assert.False(await quota.TryReserveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 91, 0, [], 1), TestContext.Current.CancellationToken));
     }
 
+    private static async Task<EfSpoolQuotaStore> InitializeWorkspaceQuotaAsync(ShutterSpoolDbContext db, string root,
+        FixedAccounting accounting, FileSystemCommitments shared, CancellationToken token)
+    {
+        await db.Database.MigrateAsync(token);
+        var bootstrap = new EfSpoolQuotaStore(db, accounting, TimeProvider.System);
+        Assert.NotNull(await bootstrap.UpdateSettingsAsync(0, new(0, true, 1000, 900, 750), token));
+        var context = new ShutterSpool.Application.Workspaces.WorkspaceContext();
+        context.Bind(new(Guid.NewGuid(), "synthetic", "synthetic", root, 1000));
+        var quota = new EfSpoolQuotaStore(db, accounting, TimeProvider.System, context, shared);
+        Assert.True((await quota.GetSnapshotAsync(token)).IsKnown);
+        return quota;
+    }
+
     private sealed class FixedAccounting(SpoolQuotaInventory inventory) : ISpoolAccounting
     {
+        internal long? LiveHeadroom { get; set; }
+        public string GetCapacityDevice(SpoolQuotaReservationCategory category) => "synthetic-device";
+        public long GetFilesystemHeadroom(SpoolQuotaReservationCategory category) => LiveHeadroom ?? Math.Max(0, (inventory.DriveAvailableBytes ?? 0) - (inventory.FilesystemReserveBytes ?? 0) - 1);
         public Task<SpoolQuotaInventory> ObserveAsync(IReadOnlySet<string> reservedSpoolKeys, string? expectedStorageMarker,
             bool allowInitializeStorageMarker, CancellationToken cancellationToken) => Task.FromResult(inventory);
 
