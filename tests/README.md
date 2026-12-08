@@ -4,7 +4,7 @@ Use the smallest suite that exercises the boundary you changed. Use synthetic me
 
 ## CI frequency
 
-The [CI workflow](../.github/workflows/ci.yml) owns the required build and test matrix, PostgreSQL coverage, generated-client consistency and static analysis. See [Contributing](../CONTRIBUTING.md) for review and the separate SonarQube gate. The [release workflow](../docs/release-policy.md#publish-from-a-version-tag) owns release artifact and registry checks.
+The [CI workflow](../.github/workflows/ci.yml) owns the required build and test matrix, PostgreSQL coverage, generated-client consistency and static analysis. See [Contributing](../CONTRIBUTING.md) for review and the separate SonarQube gate. The [release workflow](../docs/contributing/release-policy.md#publish-from-a-version-tag) owns release artifact and registry checks.
 
 ## .NET suites
 

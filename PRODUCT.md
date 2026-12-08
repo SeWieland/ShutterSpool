@@ -4,7 +4,7 @@
 
 ShutterSpool is a self-hosted camera ingest, transient curation and reliable delivery product.
 This brief records the implemented product's purpose and durable design constraints.
-Use the [user and operator guides](docs/README.md) for tasks, [architecture](docs/architecture/system-boundaries.md) for boundaries, and [UI guidance](docs/ui.md) with [DESIGN.md](DESIGN.md) for interface changes.
+Use the [user and operator guides](docs/README.md) for tasks, [architecture](docs/architecture/system-boundaries.md) for boundaries, and [UI guidance](docs/contributing/ui.md) with [DESIGN.md](DESIGN.md) for interface changes.
 
 ## Platform
 
@@ -53,8 +53,8 @@ Settings separates personal Workspace preferences from shared Storage policy.
 - Lists, media, mutations and live status are server-authorized. Camera credentials grant upload access only; generated passwords appear once and custom passwords are never returned.
 - Previews are authorized, disposable derivatives. Grid browsing never fetches originals or RAW files, and a preview failure cannot block release or delivery.
 
-The [retention guide](docs/retention.md) owns user-visible lifetimes, Favorites, Trash, removal and privacy-erasure limits.
-The [camera guide](docs/camera-compatibility.md) distinguishes physical-camera observations from manufacturer documentation and synthetic checks.
+The [retention guide](docs/site/content/admin/retention.md) owns user-visible lifetimes, Favorites, Trash, removal and privacy-erasure limits.
+The [camera guide](docs/site/content/use/camera.md#which-cameras-have-been-tested) distinguishes physical-camera observations from manufacturer documentation and synthetic checks.
 The [maintenance guide](deploy/operations/README.md) explains matching database/spool/key custody and the supported restore boundary.
 
 ## Brand Commitments

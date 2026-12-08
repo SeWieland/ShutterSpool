@@ -1,9 +1,9 @@
 # Working on ShutterSpool
 
 ShutterSpool receives camera media, keeps accepted originals recoverable, supports optional curation, and delivers originals to configured destinations.
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [code style](docs/style.md), and the relevant component guide before changing code.
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [code style](docs/contributing/style.md), and the relevant component guide before changing code.
 Use the [Develop manual](docs/site/content/develop/index.md) for checkout setup and the first check.
-For interface work, also read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [UI guidance](docs/ui.md).
+For interface work, also read [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [UI guidance](docs/contributing/ui.md).
 
 ## Preserve the product boundaries
 

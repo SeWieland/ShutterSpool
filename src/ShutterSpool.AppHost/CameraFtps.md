@@ -56,7 +56,7 @@ Skip the wait for each disabled edge. AppHost validates the new files when it re
 
 ## Older cameras with legacy ciphers
 
-Check the latest firmware and retry standard FTPS first. Consult the [observed camera results](../../docs/camera-compatibility.md) before enabling the separate compatibility edge. Allow TCP 2138 and 2139–2154 only from the camera LAN. Use the same stop and start procedure to apply the new profile.
+Check the latest firmware and retry standard FTPS first. Consult the [observed camera results](../../docs/site/content/use/camera.md#which-cameras-have-been-tested) before enabling the separate compatibility edge. Allow TCP 2138 and 2139–2154 only from the camera LAN. Use the same stop and start procedure to apply the new profile.
 
 ```powershell
 aspire secret set ShutterSpool:CameraIngress:Profiles:LegacyFtps:Enabled true --non-interactive

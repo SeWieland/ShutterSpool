@@ -1,6 +1,6 @@
 # ShutterSpool.Web
 
-The Nuxt/Vue browser client owns Sources, Curation, Gallery and Delivery presentation. Server serves the production static app and remains authoritative for access, workflow state and preview/download requests. Use [PRODUCT](../../PRODUCT.md), [DESIGN](../../DESIGN.md) and [UI guidance](../../docs/ui.md) for visible changes, and the [workspace access view](../../docs/site/content/develop/architecture.md#workspace-access) for request scope.
+The Nuxt/Vue browser client owns Sources, Curation, Gallery and Delivery presentation. Server serves the production static app and remains authoritative for access, workflow state and preview/download requests. Use [PRODUCT](../../PRODUCT.md), [DESIGN](../../DESIGN.md) and [UI guidance](../../docs/contributing/ui.md) for visible changes, and the [workspace access view](../../docs/site/content/develop/architecture.md#workspace-access) for request scope.
 
 ## Build and check
 

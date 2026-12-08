@@ -25,7 +25,7 @@ Camera edges are opt-in and require their documented ports and certificate setup
 
 Find the code you need in the [source map](src/README.md). The [architecture views](docs/site/content/develop/architecture.md) show how the components work together.
 Explain the observable problem and intended result. Preserve durable acceptance, original identity, privacy and recovery boundaries.
-Follow [code style](docs/style.md) and, for visible changes, the [UI guidance](docs/ui.md).
+Follow [code style](docs/contributing/style.md), [structured logging conventions](docs/contributing/logging.md) for log events, and [UI guidance](docs/contributing/ui.md) for visible changes.
 Add meaningful regression checks for changed behavior and choose the relevant real PostgreSQL/filesystem checks when persistence or concurrency changes.
 The [test guide](tests/README.md) explains required dependencies, explicit skips and the limits of synthetic evidence.
 
@@ -34,7 +34,7 @@ If an HTTP contract changes, build Server's OpenAPI output and regenerate the cl
 ## Update the documentation
 
 The [documentation index](docs/README.md) points to guides for photographers, workspace administrators, installation operators and developers.
-Update the [owning task](docs/style.md#documentation-ownership) in the same change as the behavior. Link to that task from other guides, including when a reader needs someone with additional authorization to continue. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
+Update the [owning task](docs/contributing/style.md#documentation-ownership) in the same change as the behavior. Link to that task from other guides, including when a reader needs someone with additional authorization to continue. Use the affected screenshot, architecture view or compatibility evidence where the reader depends on it.
 
 | Change | Update and check |
 | --- | --- |
@@ -57,11 +57,11 @@ CI reports a separate `SonarQube Quality Gate` check on pull requests to `main`.
 After accepting an issue in SonarQube Cloud, a maintainer can open the Actions run with the latest successful SonarQube analysis for the current PR head and rerun only `SonarQube Quality Gate`. If analysis or its coverage handoff failed, recover the analysis first.
 Force-pushing or deleting `main` is blocked. There is no required approval count while the project has one maintainer; this does not replace the review expectations below.
 Workflows from external contributors require maintainer approval before running. Keep actions pinned to full commit SHAs and request only the token permissions each job needs.
-Review substantive changes for behavior, code quality and documentation. Inspect visible changes with the keyboard and on the devices used for the task. The [manual style guide](docs/style.md#documentation-ownership) identifies the reading context for each audience.
+Review substantive changes for behavior, code quality and documentation. Inspect visible changes with the keyboard and on the devices used for the task. The [manual style guide](docs/contributing/style.md#documentation-ownership) identifies the reading context for each audience.
 Use synthetic photographs and controlled endpoints in review evidence.
 Do not publish packages, deploy, modify production data or contact external recipients as part of an ordinary contribution.
 
-The [release conventions](docs/release-policy.md) describe shared versions, artifact identity, compatibility and published notes.
+The [release conventions](docs/contributing/release-policy.md) describe shared versions, artifact identity, compatibility and published notes.
 Report vulnerabilities using the [security policy](SECURITY.md), rather than a public issue.
 
 ## Contribution rights

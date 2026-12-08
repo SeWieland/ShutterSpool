@@ -1,8 +1,8 @@
 # Designing ShutterSpool interfaces
 
 The photographic workspace is transient, responsive and usable by keyboard and touch.
-Read [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), the request and relevant components before changing it.
-The running interface, shared tokens and supplied [shutter artwork](../assets/icons/README.md) establish its visual identity.
+Read [PRODUCT.md](../../PRODUCT.md), [DESIGN.md](../../DESIGN.md), the request and relevant components before changing it.
+The running interface, shared tokens and supplied [shutter artwork](../../assets/icons/README.md) establish its visual identity.
 
 ## Work within the implemented design
 
@@ -14,7 +14,7 @@ Do not invent missing context or silently repair unrelated design metadata drift
 
 The current stack is Nuxt 4 / Vue 3 / TypeScript with tailored Nuxt UI and native controls.
 Reuse its dark-neutral tokens, Manrope typography, proportions and accessible component behavior.
-The [build preference](../.impeccable/config.json) is design-first; a small refinement within the established design does not require a new mockup set.
+The [build preference](../../.impeccable/config.json) is design-first; a small refinement within the established design does not require a new mockup set.
 Ask about material product or visual-direction changes, while resolving routine implementation details within the request.
 Keep reusable design decisions in DESIGN.md and its sidecar; do not put internal design narration in delivered markup or bundles.
 
@@ -29,7 +29,7 @@ Never imply that a preview proves durability, a camera acknowledgement proves de
 Use clear stars, tags, color and independent Favorite controls with RAW/JPEG variant identity available.
 Show real release/retention intervals from server facts rather than invented countdowns or stale animated progress.
 Settings separates personal Workspace preferences from shared Storage policy; Gallery provides recovery access without becoming an administration screen.
-Deletion and privacy erasure retain their distinct server previews, authority and confirmation requirements in the [retention guide](retention.md).
+Deletion and privacy erasure retain their distinct server previews, authority and confirmation requirements in the [retention guide](../site/content/admin/retention.md).
 
 ## Required qualities
 

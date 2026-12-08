@@ -24,11 +24,11 @@ Use a registered upload key for Play. Keep the keystore and credentials outside 
 
 Enter the test instance's exact HTTPS origin. The app and issuer need trusted HTTPS, and the callback host must associate `com.shutterspool.mobile` with the installed APK's signing certificate. A Play build uses the Play app-signing certificate fingerprint. Follow [AppHost's Android setup](../ShutterSpool.AppHost/README.md#prepare-a-local-android-sign-in-test) or [the operator's callback setup](../../deploy/README.md#android-sign-in-with-bundled-keycloak).
 
-If mobile sign-in is unavailable, check for `mobile.clientId` in the instance's `/auth/config`. If browser return stops on the retry page, confirm the Android association and signing fingerprint. The [Gallery guide](../../docs/gallery.md#inspect-a-photograph-on-android) describes actual use after signing in.
+If mobile sign-in is unavailable, check for `mobile.clientId` in the instance's `/auth/config`. If browser return stops on the retry page, confirm the Android association and signing fingerprint. The [Gallery guide](../../docs/site/content/use/android.md#inspect-a-photograph-on-android) describes actual use after signing in.
 
 ### Stay signed in or switch accounts
 
-Keep session and offline media bound to instance and account. Sign-out clears local access and that account's offline copies for the instance, even offline, and requests revocation when possible. For the limits of saved sign-in and offline preview access, see the [bundled Keycloak policy](../../deploy/README.md#bundled-keycloak-session-policy) and [offline Gallery guide](../../docs/gallery.md#browse-saved-photos-offline-on-android).
+Keep session and offline media bound to instance and account. Sign-out clears local access and that account's offline copies for the instance, even offline, and requests revocation when possible. For the limits of saved sign-in and offline preview access, see the [bundled Keycloak policy](../../deploy/README.md#bundled-keycloak-session-policy) and [offline Gallery guide](../../docs/site/content/use/android.md#browse-saved-photos-offline-on-android).
 
 ## Verification boundaries
 
