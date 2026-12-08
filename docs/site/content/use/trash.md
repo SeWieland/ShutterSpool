@@ -15,7 +15,7 @@ The shot leaves Gallery and Curation. Its originals still count toward quota, an
 
 1. In **Gallery**, open **Trash** and find the photograph. Owners can preview recoverable photographs there.
 2. Choose **Restore photograph**. If a purge has already claimed any original, Restore is unavailable, even when the file is still on disk. A partial or failed purge remains visible, and the remaining bytes still count toward quota.
-3. In **Gallery**, choose **Photos** to find the restored Capture. The Capture keeps its identity, Favorite, curation, original release decision and delivery history. You can now [download a retained original](./gallery.md#download-photographs).
+3. In **Gallery**, choose **Photos** to find the restored Capture. The Capture keeps its identity, Favorite, curation, original release decision and delivery history. Use the [Gallery download options for your role](./gallery.md#download-photographs). Curators can download an available JPEG. Owners and Administrators can also choose any retained original, including RAW.
 
 Release and unfinished deliveries stay paused after Restore. To continue paused work, ask a workspace Owner or Administrator to open the photograph and choose **Resume delivery**. To retry one delivery to its recorded target, open **Delivery details** and choose **Retry now** when offered.
 
