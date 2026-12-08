@@ -116,6 +116,7 @@ public static class InfrastructureServices
         services.AddScoped<IIngestJournal, EfIngestJournal>();
         services.AddScoped<ISpoolAccounting>(provider =>
             new FileSystemSpoolAccounting(TenantConfiguration(provider), provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<FileSystemCommitments>();
         services.AddScoped<EfSpoolQuotaStore>();
         services.AddScoped<ISpoolQuotaStore>(provider => provider.GetRequiredService<EfSpoolQuotaStore>());
         services.AddScoped<IQuotaReservationCommitter>(provider => provider.GetRequiredService<EfSpoolQuotaStore>());

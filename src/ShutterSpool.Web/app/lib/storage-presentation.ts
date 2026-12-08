@@ -27,7 +27,8 @@ const quotaEffect = 'The saved limit controls admission immediately. New uploads
 const ageEffect = 'Applies to future arrivals. Existing photographs retain their saved cleanup schedules.';
 const recoveryEffect = 'Applies to subsequent actions. Existing recovery and protection commitments stay unchanged.';
 const previewEffect = 'A server restart is required. Memory mode does not remove existing disk previews.';
-export type SettingFormat = 'boolean' | 'bytes' | 'duration' | 'cache';
+const cameraEffect = 'Applies to new camera uploads. Each upload reserves more space as it needs it.';
+export type SettingFormat = 'boolean' | 'bytes' | 'camera-bytes' | 'count' | 'duration' | 'cache';
 type SettingField = readonly [path: string, label: string, format: SettingFormat, effect: string];
 const fields: readonly SettingField[] = [
     ['quota.isActive', 'Storage limit', 'boolean', quotaEffect], ['quota.quotaBytes', 'Storage limit size', 'bytes', quotaEffect],
@@ -36,6 +37,8 @@ const fields: readonly SettingField[] = [
     ['settings.automaticRemovalEnabled', 'Automatic cleanup', 'boolean', 'Allows eligible photographs to move to Trash. Moving to Trash does not immediately release space.'],
     ['settings.trashRecoveryWindow', 'Trash recovery', 'duration', recoveryEffect], ['settings.restoreProtection', 'Protection after Restore', 'duration', recoveryEffect],
     ['settings.galleryMaximum', 'Maximum gallery protection', 'duration', recoveryEffect],
+    ['cameraUploads.maximumUploadBytes', 'Maximum file size', 'camera-bytes', cameraEffect],
+    ['cameraUploads.maximumConcurrentTransfers', 'Simultaneous uploads', 'count', cameraEffect],
     ['previewCache.cacheMode', 'Preview storage', 'cache', previewEffect], ['previewCache.memoryCacheBytes', 'Preview memory budget', 'bytes', previewEffect],
     ...([['confirmed', 'Confirmed deliveries'], ['noDelivery', 'No delivery intended'], ['waiting', 'Waiting or unmatched'], ['heldOrUnfinished', 'Held or unfinished']] as const).flatMap<SettingField>(([key, label]) => [
         [`settings.${key}.pressureAge`, `${label} · space-saving age`, 'duration', ageEffect],

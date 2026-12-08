@@ -139,7 +139,7 @@ public sealed class FileSystemExactOriginalRemovalTests
             IAdmittedSpool admitted = spool;
             string receiveKey = admitted.GetReceiveKey(receivedAssetId);
             SpoolWrite received = await admitted.ReceiveAdmittedAsync(receiveKey, spool.GetPartialKey(sourceId, receivedAssetId),
-                new MemoryStream([4, 5, 6, 7]), 4, TestContext.Current.CancellationToken);
+                new MemoryStream([4, 5, 6, 7]), 4, null, TestContext.Current.CancellationToken);
             Assert.Equal(4, received.FinalKey.Split('/').Length);
 
             ExactOriginalRemovalResult receivedResult = await removal.RemoveAsync(

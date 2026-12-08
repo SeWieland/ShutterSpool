@@ -54,7 +54,9 @@ For a fresh workspace, [configure the bundled installation](#configure-and-start
 
 ## Confirm a transfer
 
-Open **Settings → Storage** for the selected workspace. Check the required storage limit, adjust it within the allocation if needed and leave **Allow automatic cleanup** off. Review and save any changes, then choose **Refresh capacity**. Even for a small JPEG, the workspace needs room to reserve `MaximumUploadBytes`. On disk, allow `MaximumUploadBytes × MaximumConcurrentTransfers` beyond the configured reserve. If admission pauses, inspect usage and reservations. Moving originals to Trash frees no space.
+Open **Settings → Storage** for the selected workspace. Check the required storage limit, adjust it within the allocation if needed and leave **Allow automatic cleanup** off. Under **Camera uploads**, check the maximum file size and simultaneous uploads for the cameras sharing this workspace. Choose **Review changes** and **Save settings** after editing, then choose **Refresh capacity**.
+
+Each new upload starts with at most 64 MiB, limited by the file cap and its share of configured capacity. It can reserve more as bytes arrive while quota and filesystem headroom permit. Idle slots consume no space. If admission pauses, inspect usage and reservations. Trash still occupies space until files are removed.
 
 1. In **Delivery**, create a **Local** destination. In **Settings**, choose the workspace's writable `destinations` folder, then **Save and test folder**. Under **Rules**, save a rule with no conditions and filename `{suppliedName}` for this new test workspace. Ensure the destination is enabled. Keep its storage identity across restores for delivery reconciliation.
 2. In **Sources**, create an enabled camera Source with **Immediate** release and standard FTPS. Save the displayed credentials privately. In **Connection** use its hostname, port and credentials. Configure a passive explicit FTPS client with normal hostname/chain validation. If needed, obtain the public root under **Security → Download CA root**, verify its fingerprint independently, then import it.
@@ -150,6 +152,10 @@ For this nested core, use `docker compose --project-directory .` for every comma
 An enabled edge may exist before any Source; Source changes never create services.
 Modern defaults: control 2121, passive 2122–2137; legacy: 2138 and 2139–2154; plaintext: 2155 and 2156–2171.
 Match published control/passive ports to the graph and advertised camera-reachable IPv4 address.
+
+The packaged graph supports up to 16 simultaneous camera uploads per workspace. The initial file cap is 2 GiB within the workspace's allowance. Under `ShutterSpool:CameraIngress` in `config/appsettings.Production.json`, set `DefaultUploadBytes` to change the initial cap and `MaximumUploadBytes` to change the deployment ceiling.
+
+To offer more slots, size the total connections, per-host connections and passive range on each enabled edge. Match the published ports to those ranges. In a Compose override, set Server's `ShutterSpool__CameraIngress__EdgeTransferCeiling` to the smallest effective edge limit, up to 128. Set `MaximumConcurrentTransfers` and `MaximumSessionsPerSource` in the Server configuration if you need lower ceilings. Check the effective values after Compose environment overrides.
 HTTP reverse proxies do not provide FTPS routing. Only explicitly selected paths belong in firewall/NAT rules.
 Invalid certificates never enable plaintext fallback.
 Drain before profile withdrawal using the [maintenance procedure](operations/README.md#stop-writers-before-capture); retain Source settings and recovery custody on timeout.

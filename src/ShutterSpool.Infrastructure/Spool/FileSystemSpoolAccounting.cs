@@ -73,7 +73,7 @@ internal sealed class FileSystemSpoolAccounting : ISpoolAccounting
 
             (string? storageMarker, bool needsCommit) = ObserveStorageMarker(expectedStorageMarker, allowInitializeStorageMarker);
 
-            DriveInfo drive = GetMostConstrainedDrive();
+            var drive = GetMostConstrainedDrive();
             long? filesystemReserve = GetReserve(drive);
             return Task.FromResult(new SpoolQuotaInventory(timeProvider.GetUtcNow(), true, files,
                 drive.TotalSize, drive.AvailableFreeSpace, filesystemReserve, StorageMarker: storageMarker,
@@ -86,13 +86,23 @@ internal sealed class FileSystemSpoolAccounting : ISpoolAccounting
         }
     }
 
-    private DriveInfo GetMostConstrainedDrive()
+    private string RootFor(SpoolQuotaReservationCategory category) => category == SpoolQuotaReservationCategory.DiskPreview ? previewRoot : spoolRoot;
+
+    public string GetCapacityDevice(SpoolQuotaReservationCategory category) => FileSystemCapacity.DeviceForPath(RootFor(category));
+
+    public long GetFilesystemHeadroom(SpoolQuotaReservationCategory category)
     {
-        DriveInfo[] drives = [.. new[] { spoolRoot, previewRoot }.Select(FileSystemCapacity.GetDriveForPath)];
+        var drive = FileSystemCapacity.GetDriveForPath(RootFor(category));
+        return GetReserve(drive) is long reserve ? Math.Max(0, drive.AvailableFreeSpace - reserve - 1) : 0;
+    }
+
+    private FileSystemCapacity GetMostConstrainedDrive()
+    {
+        FileSystemCapacity[] drives = [.. new[] { spoolRoot, previewRoot }.Select(FileSystemCapacity.GetDriveForPath)];
         return drives.OrderBy(drive => checked(drive.AvailableFreeSpace - (GetReserve(drive) ?? 0))).First();
     }
 
-    private long? GetReserve(DriveInfo drive) => reserveBytes ?? (reservePercent is double percent
+    private long? GetReserve(FileSystemCapacity drive) => reserveBytes ?? (reservePercent is double percent
         ? checked((long)(drive.TotalSize * percent / 100))
         : null);
 

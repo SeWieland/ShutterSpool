@@ -85,6 +85,7 @@ public sealed partial class ConfigurationApiTests
                 {
                     ModernFtps = new() { Enabled = true, ControlPort = 2121 },
                     LegacyFtps = new() { Enabled = true, ControlPort = 2138 },
+                    PlainFtpLan = new() { Enabled = true, ControlPort = 2155 },
                 },
             });
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -182,6 +183,18 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal(admission.AssetId, reservation.AssetId);
         Assert.Equal(admission.ReceiveKey, Assert.Single(reservation.SpoolKeys));
         Assert.Equal(admission.MaximumUploadBytes, reservation.ReservedBytes);
+
+        var credentials = new { username = "cam_protocol", password = "synthetic-camera-secret" };
+        using HttpResponseMessage wrongPlainProfile = await callbackClient.PostAsJsonAsync("/internal/camera/plain-auth", credentials, token);
+        Assert.Equal(HttpStatusCode.Forbidden, wrongPlainProfile.StatusCode);
+
+        SourceEntity plainSource = await verify.Sources.SingleAsync(item => item.Id == sourceId, token);
+        plainSource.ConnectionProfile = SourceConnectionProfile.PlainFtpLan;
+        await verify.SaveChangesAsync(token);
+        using HttpResponseMessage plainAuth = await callbackClient.PostAsJsonAsync("/internal/camera/plain-auth", credentials, token);
+        Assert.Equal(HttpStatusCode.OK, plainAuth.StatusCode);
+        Assert.True(await verify.CameraLogins.AsNoTracking().AnyAsync(login =>
+            login.SourceId == sourceId && login.ConnectionProfile == SourceConnectionProfile.PlainFtpLan, token));
     }
 
     [Fact]

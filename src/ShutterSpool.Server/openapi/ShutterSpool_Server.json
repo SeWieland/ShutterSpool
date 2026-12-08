@@ -9397,6 +9397,112 @@
         },
         "additionalProperties": false
       },
+      "CameraUploadPreferencesDto": {
+        "required": [
+          "maximumUploadBytes",
+          "maximumConcurrentTransfers"
+        ],
+        "type": "object",
+        "properties": {
+          "maximumUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maximumConcurrentTransfers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CameraUploadSettingsResponse": {
+        "required": [
+          "maximumUploadBytes",
+          "maximumConcurrentTransfers",
+          "maximumUploadBytesCeiling",
+          "maximumConcurrentTransfersCeiling",
+          "deploymentMaximumUploadBytes",
+          "deploymentMaximumConcurrentTransfers",
+          "preferredMaximumUploadBytes",
+          "preferredMaximumConcurrentTransfers"
+        ],
+        "type": "object",
+        "properties": {
+          "maximumUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maximumConcurrentTransfers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maximumUploadBytesCeiling": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maximumConcurrentTransfersCeiling": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deploymentMaximumUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "deploymentMaximumConcurrentTransfers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "preferredMaximumUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "preferredMaximumConcurrentTransfers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "CaptureBulkCurationItemRequest": {
         "required": [
           "id",
@@ -12549,7 +12655,9 @@
           "quota",
           "previewCache",
           "effectivePreviewCache",
-          "restartRequired"
+          "restartRequired",
+          "workspaceAllocatedBytes",
+          "cameraUploads"
         ],
         "type": "object",
         "properties": {
@@ -12576,6 +12684,9 @@
               "string"
             ],
             "format": "int64"
+          },
+          "cameraUploads": {
+            "$ref": "#/components/schemas/CameraUploadSettingsResponse"
           }
         },
         "additionalProperties": false
@@ -12729,6 +12840,16 @@
           "acknowledgeImpact": {
             "type": "boolean",
             "default": false
+          },
+          "cameraUploads": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CameraUploadPreferencesDto"
+              }
+            ]
           }
         },
         "additionalProperties": false

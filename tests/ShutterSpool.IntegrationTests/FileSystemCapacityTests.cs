@@ -11,10 +11,17 @@ public sealed class FileSystemCapacityTests : IDisposable
     {
         Directory.CreateDirectory(_parent);
         string configuredRoot = Path.Combine(_parent, "not-created", "spool");
-        DriveInfo actual = FileSystemCapacity.GetDriveForPath(configuredRoot);
+        var actual = FileSystemCapacity.GetDriveForPath(configuredRoot);
         DriveInfo expected = new(_parent);
 
         Assert.Equal(expected.TotalSize, actual.TotalSize);
+    }
+
+    [Fact]
+    public void Parent_and_child_share_the_same_capacity_device()
+    {
+        string child = Directory.CreateDirectory(Path.Combine(_parent, "child")).FullName;
+        Assert.Equal(FileSystemCapacity.DeviceForPath(_parent), FileSystemCapacity.DeviceForPath(child));
     }
 
     [Fact]
@@ -30,8 +37,10 @@ public sealed class FileSystemCapacityTests : IDisposable
         Directory.CreateDirectory(root);
         try
         {
-            DriveInfo actual = FileSystemCapacity.GetDriveForPath(Path.Combine(root, "not-created", "spool"));
+            var actual = FileSystemCapacity.GetDriveForPath(Path.Combine(root, "not-created", "spool"));
             Assert.Equal(sharedMemory.TotalSize, actual.TotalSize);
+            Assert.Equal(FileSystemCapacity.DeviceForPath("/dev/shm"), FileSystemCapacity.DeviceForPath(root));
+            Assert.NotEqual(FileSystemCapacity.DeviceForPath("/"), FileSystemCapacity.DeviceForPath(root));
         }
         finally
         {

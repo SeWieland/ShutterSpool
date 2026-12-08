@@ -15,12 +15,14 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from contextlib import ExitStack
 from pathlib import Path
 from image_pins import load_image_pins
 
 IMAGE = load_image_pins()['camera-edge']
 KEY = secrets.token_hex(32)
 PASSWORD = secrets.token_hex(16)
+SESSION_LIMIT = 16
 AUTH_PATH = '/auth'
 events, files, dirs, flags_seen = [], {}, {'/'}, []
 auth_key_checks = []
@@ -61,6 +63,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.body())
             if body.get('username') != 'cam_probe' or body.get('password') != PASSWORD: return self.reply(403)
             return self.reply(200, {'username':'cam_probe', 'status':1,'home_dir':'/tmp/cam_probe',
+                'max_sessions': SESSION_LIMIT,
                 'permissions':{'/':['list','upload','overwrite','create_dirs']},
                 'filesystem':{'provider':6,'httpconfig':{'endpoint': BASE+'/fs', 'api_key':{'status':'Plain','payload':KEY}}}})
         if self.path == '/hook':
@@ -225,6 +228,15 @@ try:
     login(ftp)
     assert auth_key_checks[-1], 'The retry did not reach the HTTPS auth callback with its valid key'
     print('PASS: untrusted CA, hostname mismatch and wrong key each refused; verified HTTPS login then succeeded')
+    with ExitStack() as active_sessions:
+        for _ in range(SESSION_LIMIT - 1):
+            idle = active_sessions.enter_context(connect(control))
+            login(idle)
+        assert_login_rejected(control)
+        idle.quit()
+        with connect(control) as freed:
+            login(freed)
+    print('PASS: one Source can open 16 sessions, a seventeenth is refused while they are idle, and closing one frees a session')
     assert ftp.storbinary('STOR DSC0001.JPG',io.BytesIO(b'first')).startswith('226')
     assert files['/DSC0001.JPG'] == b'first'
     assert ftp.storbinary('STOR DSC0001.JPG',io.BytesIO(b'second')).startswith('226')

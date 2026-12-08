@@ -285,3 +285,115 @@ test('capacity refresh follows authoritative activation and deactivation without
         wrapper.unmount();
     }
 });
+
+test('camera slots share the workspace and leave the selected file limit unchanged', async () => {
+    const MiB = 1024 ** 2;
+    const saved = {
+        ...storageDocument(), workspaceAllocatedBytes: 512 * MiB,
+        quota: { revision: 6, quotaBytes: 512 * MiB, highWatermarkBytes: 400 * MiB, recoveryTargetBytes: 320 * MiB, isActive: true },
+        cameraUploads: {
+            maximumUploadBytes: 512 * MiB, maximumUploadBytesCeiling: 512 * MiB, deploymentMaximumUploadBytes: 2 * GiB,
+            maximumConcurrentTransfers: 16, maximumConcurrentTransfersCeiling: 128, deploymentMaximumConcurrentTransfers: 128,
+        },
+    };
+    const preview = vi.fn(() => ({ complete: true }));
+    const put = vi.fn(() => ({ succeeded: true }));
+    const get = vi.fn<() => typeof saved | Promise<typeof saved>>(() => saved);
+    const wrapper = await storage({ get, preview, put });
+
+    const size = input(wrapper, 'Maximum file size');
+    const slots = input(wrapper, 'Simultaneous uploads');
+    expect(size.attributes('aria-valuetext')).toBe('512 MiB');
+    expect(slots.attributes('max')).toBe('128');
+    const reservation = wrapper.get('output#camera-upload-reservation');
+    expect(reservation.attributes('for')).toBe(`${size.attributes('id')} ${slots.attributes('id')}`);
+    expect(size.attributes('aria-describedby')).toBe('camera-upload-reservation');
+    expect(slots.attributes('aria-describedby')).toContain('camera-upload-reservation');
+    expect(reservation.text()).toContain('32 MiB');
+
+    await slots.setValue(128);
+    expect(size.attributes('aria-valuetext')).toBe('512 MiB');
+    expect(reservation.text()).toContain('4 MiB');
+    const refreshing = Promise.withResolvers<typeof saved>();
+    get.mockReturnValueOnce(refreshing.promise);
+    await click(wrapper, 'Refresh capacity');
+    expect(slots.element.disabled).toBe(false);
+    refreshing.resolve(saved);
+    await flushPromises();
+    expect(slots.element.value).toBe('128');
+
+    const reloading = Promise.withResolvers<typeof saved>();
+    get.mockReturnValueOnce(reloading.promise);
+    await click(wrapper, 'Reload saved settings');
+    expect(slots.element.disabled).toBe(true);
+    reloading.resolve(saved);
+    await flushPromises();
+    expect(slots.element.value).toBe('16');
+    await slots.setValue(128);
+
+    await review(wrapper);
+    expect(wrapper.get('.storage-change-list').text()).toContain('Simultaneous uploads');
+    expect(wrapper.get('.storage-change-list').text()).not.toContain('Maximum file size');
+    expect(wrapper.get('.storage-change-list .change-before').text()).toContain('16');
+    expect(wrapper.get('.storage-change-list dd strong').text()).toContain('128');
+    const cameraUploads = { maximumUploadBytes: 512 * MiB, maximumConcurrentTransfers: 128 };
+    expect(preview.mock.lastCall?.[0]).toMatchObject({ cameraUploads });
+    await click(wrapper, 'Save settings');
+    expect(put.mock.lastCall?.[0]).toMatchObject({ cameraUploads });
+});
+
+test('a quota-only change projects the saved preference without submitting a new one', async () => {
+    const MiB = 1024 ** 2;
+    const saved = {
+        ...storageDocument(),
+        quota: { revision: 6, quotaBytes: 512 * MiB, highWatermarkBytes: 400 * MiB, recoveryTargetBytes: 320 * MiB, isActive: true },
+        cameraUploads: {
+            maximumUploadBytes: 512 * MiB, maximumUploadBytesCeiling: 512 * MiB,
+            preferredMaximumUploadBytes: 2 * GiB, deploymentMaximumUploadBytes: 2 * GiB,
+            maximumConcurrentTransfers: 16, maximumConcurrentTransfersCeiling: 128,
+            preferredMaximumConcurrentTransfers: 16, deploymentMaximumConcurrentTransfers: 128,
+        },
+    };
+    const preview = vi.fn(() => ({ complete: true }));
+    const wrapper = await storage({ get: () => saved, preview });
+
+    await quota(wrapper).setValue(1);
+    const size = input(wrapper, 'Maximum file size');
+    expect(size.attributes('aria-valuetext')).toBe('1 GiB');
+    await review(wrapper);
+    expect(wrapper.get('.storage-change-list').text()).toContain('Maximum file size');
+    expect(preview.mock.lastCall?.[0]).not.toHaveProperty('cameraUploads');
+
+    await click(wrapper, 'Back to editing');
+    await input(wrapper, 'Maximum file size').setValue(256);
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({
+        cameraUploads: { maximumUploadBytes: 256 * MiB, maximumConcurrentTransfers: 16 },
+    });
+});
+
+test('the file size slider preserves both endpoints and rounds intermediate ticks', async () => {
+    const saved = {
+        ...storageDocument(),
+        cameraUploads: {
+            maximumUploadBytes: 512, maximumUploadBytesCeiling: 513, deploymentMaximumUploadBytes: 513,
+            maximumConcurrentTransfers: 16, maximumConcurrentTransfersCeiling: 16, deploymentMaximumConcurrentTransfers: 16,
+        },
+    };
+    const preview = vi.fn(() => ({ complete: true }));
+    const wrapper = await storage({ get: () => saved, preview });
+    const size = input(wrapper, 'Maximum file size');
+    expect(size.element.value).toBe('256');
+
+    await size.setValue(0);
+    expect(size.attributes('aria-valuetext')).toBe('1 B');
+    await size.setValue(85);
+    expect(size.attributes('aria-valuetext')).toBe('170 B');
+    await size.setValue(257);
+    expect(size.attributes('aria-valuetext')).toBe('513 B');
+
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({
+        cameraUploads: { maximumUploadBytes: 513, maximumConcurrentTransfers: 16 },
+    });
+});

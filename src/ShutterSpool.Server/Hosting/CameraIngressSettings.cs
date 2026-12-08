@@ -1,3 +1,4 @@
+using ShutterSpool.Application.Retention;
 using ShutterSpool.Domain.Sources;
 
 namespace ShutterSpool.Server.Hosting;
@@ -17,9 +18,17 @@ public sealed class CameraIngressSettings
     public string CallbackCertificatePath { get; init; } = "";
     public int InternalPort { get; init; } = 8081;
     public bool InternalListenOnAllInterfaces { get; init; }
-    public long MaximumUploadBytes { get; init; } = 512L * 1024 * 1024;
-    public int MaximumConcurrentTransfers { get; init; } = 16;
-    public int MaximumSessionsPerSource { get; init; } = 2;
+    public long MaximumUploadBytes { get; init; } = CameraUploadPreferences.DefaultUploadBytes;
+    public long DefaultUploadBytes { get; init; } = CameraUploadPreferences.DefaultUploadBytes;
+    public int? MaximumConcurrentTransfers { get; init; }
+    public int? EdgeTransferCeiling { get; init; }
+    public int MaximumSessionsPerSource { get; init; } = 128;
+    public int TransferCeiling => Math.Min(MaximumSessionsPerSource,
+        Math.Min(MaximumConcurrentTransfers ?? EdgeTransferCeiling ?? CameraUploadPreferences.DefaultTransfers, EdgeTransferCeiling ?? 128));
+
+    public CameraUploadPreferences Resolve(SpoolQuotaSettings quota, long? allocation) =>
+        (quota.CameraUploads ?? new(DefaultUploadBytes, CameraUploadPreferences.DefaultTransfers)).Clamp(
+            CameraUploadPreferences.Ceiling(MaximumUploadBytes, TransferCeiling, quota.QuotaBytes, allocation));
     public int UploadBandwidthKiBPerSecond { get; init; } = 8_192;
     public int TransferTimeoutSeconds { get; init; } = 600;
     public CameraIngressProfiles Profiles { get; init; } = new();
@@ -37,9 +46,9 @@ public sealed class CameraIngressSettings
 
     public void Validate()
     {
+        ValidateLimits();
         if (!Enabled) return;
         ValidateCallback();
-        ValidateLimits();
         ValidateProfiles();
     }
 
@@ -69,9 +78,9 @@ public sealed class CameraIngressSettings
     private void ValidateLimits()
     {
         if (InternalPort is < 1 or > 65_535 || MaximumUploadBytes <= 0
-            || MaximumConcurrentTransfers is < 1 or > 64 || MaximumSessionsPerSource is < 1 or > 16
-            || UploadBandwidthKiBPerSecond <= 0 || TransferTimeoutSeconds is < 30 or > 3_600
-            || MaximumUploadBytes > long.MaxValue / (MaximumConcurrentTransfers * 2L))
+            || DefaultUploadBytes <= 0 || MaximumConcurrentTransfers is < 1 or > 128
+            || EdgeTransferCeiling is < 1 or > 128 || MaximumSessionsPerSource is < 1 or > 128
+            || UploadBandwidthKiBPerSecond <= 0 || TransferTimeoutSeconds is < 30 or > 3_600)
             throw new InvalidOperationException("Camera ingress limits are invalid.");
     }
 

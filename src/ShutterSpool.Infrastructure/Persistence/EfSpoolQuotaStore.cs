@@ -3,6 +3,7 @@ using ShutterSpool.Application.Ingest;
 using ShutterSpool.Application.Ingress;
 using ShutterSpool.Application.Retention;
 using ShutterSpool.Application.Workspaces;
+using ShutterSpool.Infrastructure.Spool;
 using System.Diagnostics.Metrics;
 
 namespace ShutterSpool.Infrastructure.Persistence;
@@ -10,8 +11,10 @@ namespace ShutterSpool.Infrastructure.Persistence;
 internal sealed class EfSpoolQuotaStore(
     ShutterSpoolDbContext database,
     ISpoolAccounting accounting,
-    TimeProvider timeProvider, WorkspaceContext? workspace = null) : ISpoolQuotaStore, IQuotaReservationCommitter
+    TimeProvider timeProvider, WorkspaceContext? workspace = null, FileSystemCommitments? commitments = null) : ISpoolQuotaStore, IQuotaReservationCommitter
 {
+    private readonly FileSystemCommitments filesystem = commitments ?? new();
+    private Guid WorkspaceId => workspace?.Required.Id ?? Guid.Empty;
     private const int MaximumReconciledRows = 100_000;
     private const string ActiveReservation = "Active";
     private const string CommittedReservation = "Committed";
@@ -32,7 +35,8 @@ internal sealed class EfSpoolQuotaStore(
 
     public async Task<SpoolQuotaSnapshot> GetSnapshotAsync(CancellationToken cancellationToken)
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = database.Database.CurrentTransaction is null
+            ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
         await LockSettingsAsync(cancellationToken);
         SpoolQuotaSettingsEntity settingsEntity = await database.SpoolQuotaSettings.SingleAsync(item => item.Id == 1, cancellationToken);
         SpoolQuotaSettings settings = ToContract(settingsEntity);
@@ -40,17 +44,24 @@ internal sealed class EfSpoolQuotaStore(
         if (reservations.Count > MaximumReconciledRows)
         {
             await PersistUnknownAsync(AccountingIncomplete, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return UnknownSnapshot(settings, AccountingIncomplete, timeProvider.GetUtcNow(), long.MaxValue);
         }
 
-        HashSet<string> reservedKeys = reservations.Where(item => item.State == ActiveReservation)
+        // Include expired pre-upload candidates in the inventory so their absence can release the initial grant.
+        var unopened = await (from admission in database.CameraUploadAdmissions.AsNoTracking()
+            join reservation in database.SpoolQuotaReservations.AsNoTracking() on admission.Id equals reservation.OperationId
+            where (admission.State == CameraTransferState.Failed || admission.State == CameraTransferState.Quarantined)
+                && reservation.State == ActiveReservation && !database.Operations.Any(operation => operation.Id == admission.Id)
+            select new { admission.Id, admission.ReceiveKey }).ToDictionaryAsync(row => row.Id, row => row.ReceiveKey, cancellationToken);
+        HashSet<string> reservedKeys = reservations.Where(item => item.State == ActiveReservation && !unopened.ContainsKey(item.OperationId))
             .SelectMany(item => item.SpoolKeys).ToHashSet(KeyComparer);
         SpoolQuotaObservationEntity observation = await database.SpoolQuotaObservations.SingleAsync(item => item.Id == 1, cancellationToken);
         bool canEstablishMarker = observation.StorageMarker is null
             && (settingsEntity.StorageMarkerAdoptionAuthorized || !await database.Assets.AsNoTracking().AnyAsync(cancellationToken));
         SpoolQuotaInventory inventory = await accounting.ObserveAsync(reservedKeys, observation.StorageMarker,
             canEstablishMarker, cancellationToken);
+        ReleaseAbsentUnopenedReservations(reservations, unopened, inventory, observation.StorageMarker);
         ReconcilePreviewReservations(reservations, inventory);
         SpoolQuotaSnapshot snapshot = await BuildSnapshotAsync(settings, reservations, inventory, cancellationToken);
         snapshot = await EstablishStorageIdentityAsync(settings, observation, inventory, snapshot, cancellationToken);
@@ -58,9 +69,27 @@ internal sealed class EfSpoolQuotaStore(
         if (snapshot.IsKnown)
             RetireCommittedReservations(reservations);
         await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        var active = reservations.Where(row => row.State == ActiveReservation).ToArray();
+        foreach (var row in active) ObserveFilesystem(row);
+        filesystem.RemoveMissing(WorkspaceId, active.Select(row => row.OperationId).ToHashSet());
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return BuildCachedSnapshot(settings, observation,
             ToTotals(reservations.Where(item => item.State == ActiveReservation).ToArray()), timeProvider.GetUtcNow());
+    }
+
+    private void ReleaseAbsentUnopenedReservations(List<SpoolQuotaReservationEntity> reservations,
+        Dictionary<Guid, string> unopened, SpoolQuotaInventory inventory, string? storageMarker)
+    {
+        if (!inventory.IsKnown || storageMarker is null || unopened.Count == 0) return;
+
+        var present = inventory.Files.Select(file => file.Key).ToHashSet(KeyComparer);
+        reservations.RemoveAll(row =>
+        {
+            if (!unopened.TryGetValue(row.OperationId, out string? key) || key is null || row.SpoolKeys.Length != 1
+                || !KeyComparer.Equals(key, row.SpoolKeys[0]) || present.Contains(key)) return false;
+            database.SpoolQuotaReservations.Remove(row);
+            return true;
+        });
     }
 
     private static void ReconcilePreviewReservations(IEnumerable<SpoolQuotaReservationEntity> reservations,
@@ -111,6 +140,11 @@ internal sealed class EfSpoolQuotaStore(
         await LockSettingsAsync(cancellationToken);
         SpoolQuotaSettingsEntity current = await database.SpoolQuotaSettings.SingleAsync(item => item.Id == 1, cancellationToken);
         if (current.Revision != expectedRevision) return null;
+        if (settings.CameraUploads is { } uploads)
+        {
+            current.CameraMaximumUploadBytes = uploads.MaximumUploadBytes;
+            current.CameraMaximumConcurrentTransfers = uploads.MaximumConcurrentTransfers;
+        }
         current.IsActive = settings.IsActive;
         current.QuotaBytes = settings.QuotaBytes;
         current.HighWatermarkBytes = settings.HighWatermarkBytes;
@@ -134,7 +168,13 @@ internal sealed class EfSpoolQuotaStore(
         return updated;
     }
 
-    public async Task<bool> TryReserveAsync(SpoolQuotaReservation reservation, CancellationToken cancellationToken)
+    public Task<bool> TryReserveAsync(SpoolQuotaReservation reservation, CancellationToken cancellationToken) =>
+        TryReserveAsync(reservation, cameraUpload: false, null, cancellationToken);
+
+    internal Task<bool> TryReserveCameraAsync(SpoolQuotaReservation reservation, int? expectedRevision, CancellationToken cancellationToken) =>
+        TryReserveAsync(reservation, cameraUpload: true, expectedRevision, cancellationToken);
+
+    private async Task<bool> TryReserveAsync(SpoolQuotaReservation reservation, bool cameraUpload, int? expectedRevision, CancellationToken cancellationToken)
     {
         if (!IsValid(reservation))
         {
@@ -142,7 +182,8 @@ internal sealed class EfSpoolQuotaStore(
             return false;
         }
 
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = database.Database.CurrentTransaction is null
+            ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
         await LockSettingsAsync(cancellationToken);
         SpoolQuotaReservationEntity? existing = await database.SpoolQuotaReservations
             .SingleOrDefaultAsync(item => item.OperationId == reservation.OperationId, cancellationToken);
@@ -156,16 +197,22 @@ internal sealed class EfSpoolQuotaStore(
             Reject(UnknownAccounting);
             return false;
         }
-        SpoolQuotaSettings settings = ToContract(await database.SpoolQuotaSettings.SingleAsync(item => item.Id == 1, cancellationToken));
-        SpoolQuotaObservationEntity observation = await database.SpoolQuotaObservations.AsNoTracking().SingleAsync(item => item.Id == 1, cancellationToken);
-        SpoolQuotaSnapshot snapshot = BuildCachedSnapshot(settings, observation, totals, timeProvider.GetUtcNow());
-        string? rejection = GetReservationRejection(settings, snapshot, totals, reservation);
+        SpoolQuotaSettings settings = await GetSettingsAsync(cancellationToken);
+        if (expectedRevision.HasValue && expectedRevision.Value != settings.Revision) return false;
+        SpoolQuotaSnapshot snapshot = await AdmissionSnapshotAsync(settings, totals, cancellationToken);
+        string? rejection = GetReservationRejection(settings, snapshot, totals, reservation, cameraUpload);
         if (rejection is not null)
         {
             Reject(rejection);
             return false;
         }
 
+        if (reservation.FilesystemReservedBytes > 0 && filesystem.Grant(WorkspaceId, reservation.OperationId, accounting,
+            reservation.Category, reservation.FilesystemReservedBytes, allowPartial: false) == 0)
+        {
+            Reject(FilesystemReserve);
+            return false;
+        }
         database.SpoolQuotaReservations.Add(new SpoolQuotaReservationEntity
         {
             OperationId = reservation.OperationId,
@@ -177,17 +224,45 @@ internal sealed class EfSpoolQuotaStore(
             Category = reservation.Category.ToString(),
             CreatedAt = timeProvider.GetUtcNow(),
         });
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await SaveGrantAsync(reservation.OperationId, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
+    // Only the save is recoverable here. Once commit starts its outcome may be unknown.
+    internal async Task SaveGrantAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            await database.Database.RollbackTransactionAsync(CancellationToken.None);
+            foreach (var entry in database.ChangeTracker.Entries().Where(entry =>
+                entry.Entity is SpoolQuotaReservationEntity reservation && reservation.OperationId == operationId
+                || entry.Entity is CameraUploadAdmissionEntity admission && admission.Id == operationId).ToArray())
+                entry.State = EntityState.Detached;
+
+            // A competing request may have acquired the quota lock since rollback. Respect its committed state.
+            await using (await database.Database.BeginTransactionAsync(CancellationToken.None))
+            {
+                await LockSettingsAsync(CancellationToken.None);
+                var durable = await database.SpoolQuotaReservations.AsNoTracking().SingleOrDefaultAsync(
+                    row => row.OperationId == operationId && row.State == ActiveReservation, CancellationToken.None);
+                if (durable is null) filesystem.Remove(WorkspaceId, operationId);
+                else ObserveFilesystem(durable);
+            }
+            throw;
+        }
+    }
+
     private static string? GetReservationRejection(SpoolQuotaSettings settings, SpoolQuotaSnapshot snapshot,
-        ReservationTotals totals, SpoolQuotaReservation reservation)
+        ReservationTotals totals, SpoolQuotaReservation reservation, bool cameraUpload)
     {
         // A bounded admission made before quota activation still needs a durable reservation.
         if (!snapshot.IsKnown) return settings.IsActive ? UnknownAccounting : null;
-        if (!HasFilesystemHeadroom(snapshot.FilesystemReserveBytes, snapshot.DriveAvailableBytes,
+        if (!cameraUpload && !HasFilesystemHeadroom(snapshot.FilesystemReserveBytes, snapshot.DriveAvailableBytes,
                 totals.FilesystemReservedBytes, reservation.FilesystemReservedBytes))
             return FilesystemReserve;
         if (settings.IsActive && (settings.QuotaBytes is not long quota
@@ -202,6 +277,58 @@ internal sealed class EfSpoolQuotaStore(
         if (reserveBytes is not long reserve || availableBytes is not long available || available <= reserve) return false;
         long headroom = available - reserve;
         return existing < headroom && requested < headroom - existing;
+    }
+
+    private async Task<SpoolQuotaSnapshot> AdmissionSnapshotAsync(SpoolQuotaSettings settings, ReservationTotals totals, CancellationToken token)
+    {
+        var observation = await database.SpoolQuotaObservations.AsNoTracking().SingleAsync(item => item.Id == 1, token);
+        var now = timeProvider.GetUtcNow();
+        if (now - observation.ObservedAt > MaximumObservationAge)
+            return await GetSnapshotAsync(token);
+        return BuildCachedSnapshot(settings, observation, totals, now);
+    }
+
+    private void ObserveFilesystem(SpoolQuotaReservationEntity row)
+    {
+        var category = row.Category == PreviewCategory ? SpoolQuotaReservationCategory.DiskPreview : SpoolQuotaReservationCategory.Spool;
+        filesystem.Observe(WorkspaceId, row.OperationId, accounting.GetCapacityDevice(category), row.FilesystemReservedBytes, row.WrittenBytes);
+    }
+
+    public Action<long> GetCameraWriteProgress(Guid operationId) => filesystem.Writer(WorkspaceId, operationId);
+
+    public Task<long> GetCameraGrantAsync(Guid operationId, CancellationToken cancellationToken) =>
+        database.SpoolQuotaReservations.AsNoTracking().Where(item => item.OperationId == operationId
+            && item.State == ActiveReservation && item.Category == SpoolCategory)
+            .Select(item => item.ReservedBytes).SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<long> GrowCameraGrantAsync(Guid operationId, long writtenBytes, long maximumBytes,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await LockSettingsAsync(cancellationToken);
+        ReservationTotals totals = await GetReservationTotalsAsync(cancellationToken);
+        SpoolQuotaSettings settings = await GetSettingsAsync(cancellationToken);
+        SpoolQuotaSnapshot snapshot = await AdmissionSnapshotAsync(settings, totals, cancellationToken);
+        SpoolQuotaReservationEntity? reservation = await database.SpoolQuotaReservations
+            .SingleOrDefaultAsync(item => item.OperationId == operationId, cancellationToken);
+        if (reservation is null || reservation.State != ActiveReservation || reservation.Category != SpoolCategory
+            || writtenBytes < reservation.WrittenBytes || writtenBytes > reservation.ReservedBytes || reservation.ReservedBytes >= maximumBytes) return 0;
+
+        if (totals.Count > MaximumReconciledRows || !snapshot.IsKnown && (settings.IsActive || settings.QuotaBytes.HasValue)) return 0;
+        long requested = Math.Min(CameraUploadPreferences.GrantIncrement, maximumBytes - reservation.ReservedBytes);
+        if (settings.QuotaBytes is long quota)
+            requested = Math.Min(requested, Math.Max(0, quota - snapshot.UsedBytes) - snapshot.ReservedBytes);
+        if (requested <= 0) return 0;
+        GetCameraWriteProgress(operationId)(writtenBytes);
+        long increment = filesystem.Grant(WorkspaceId, operationId, accounting, SpoolQuotaReservationCategory.Spool,
+            requested, allowPartial: true);
+        if (increment == 0) return 0;
+        reservation.ReservedBytes += increment;
+        reservation.FilesystemReservedBytes += increment;
+        reservation.WrittenBytes = writtenBytes;
+        await SaveGrantAsync(operationId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return reservation.ReservedBytes;
     }
 
     public async Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys,
@@ -225,6 +352,7 @@ internal sealed class EfSpoolQuotaStore(
         reservation.WrittenBytes = writtenBytes;
         reservation.FilesystemReservedBytes = filesystemReservedBytes;
         await database.SaveChangesAsync(cancellationToken);
+        ObserveFilesystem(reservation);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
@@ -247,6 +375,7 @@ internal sealed class EfSpoolQuotaStore(
         reservation.FilesystemReservedBytes = actualBytes;
         reservation.State = CommittedReservation;
         await database.SaveChangesAsync(cancellationToken);
+        filesystem.Remove(WorkspaceId, operationId);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
@@ -279,6 +408,7 @@ internal sealed class EfSpoolQuotaStore(
             database.SpoolQuotaReservations.Remove(committed);
         database.SpoolQuotaReservations.Remove(reservation);
         await database.SaveChangesAsync(cancellationToken);
+        filesystem.Remove(WorkspaceId, operationId);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -297,6 +427,7 @@ internal sealed class EfSpoolQuotaStore(
 
         database.SpoolQuotaReservations.Remove(reservation);
         await database.SaveChangesAsync(cancellationToken);
+        filesystem.Remove(WorkspaceId, operationId);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -325,7 +456,11 @@ internal sealed class EfSpoolQuotaStore(
         await LockSettingsAsync(cancellationToken);
         SpoolQuotaReservationEntity? reservation = await database.SpoolQuotaReservations
             .SingleOrDefaultAsync(item => item.OperationId == operationId, cancellationToken);
-        if (reservation is not null) reservation.State = CommittedReservation;
+        if (reservation is not null)
+        {
+            reservation.State = CommittedReservation;
+            filesystem.Remove(WorkspaceId, operationId);
+        }
     }
 
     private async Task<SpoolQuotaSnapshot> BuildSnapshotAsync(SpoolQuotaSettings settings,
@@ -497,7 +632,11 @@ internal sealed class EfSpoolQuotaStore(
     private async Task LockSettingsAsync(CancellationToken cancellationToken)
     {
         _ = await database.SpoolQuotaSettings.FromSqlRaw("SELECT * FROM spool_quota_settings WHERE \"Id\" = 1 FOR UPDATE")
-            .SingleAsync(cancellationToken);
+            .AsNoTracking().SingleAsync(cancellationToken);
+        // Long-lived worker scopes must materialize the rows committed by other scopes since their last transaction.
+        foreach (var entry in database.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Unchanged
+            && entry.Entity is SpoolQuotaObservationEntity or SpoolQuotaReservationEntity or SpoolQuotaSettingsEntity).ToArray())
+            entry.State = EntityState.Detached;
     }
 
     private async Task<List<SpoolQuotaReservationEntity>> GetReservationsAsync(CancellationToken cancellationToken) =>
@@ -656,7 +795,9 @@ internal sealed class EfSpoolQuotaStore(
         if (workspace is not null && (!entity.IsActive || entity.QuotaBytes is not long quota
             || quota > workspace.Required.AllocatedBytes))
             throw new InvalidOperationException("Saved workspace quota settings exceed or disable the operator allocation.");
-        return new(entity.Revision, entity.IsActive, entity.QuotaBytes, entity.HighWatermarkBytes, entity.RecoveryTargetBytes);
+        return new(entity.Revision, entity.IsActive, entity.QuotaBytes, entity.HighWatermarkBytes, entity.RecoveryTargetBytes,
+            entity.CameraMaximumUploadBytes is long bytes && entity.CameraMaximumConcurrentTransfers is int slots
+                ? new CameraUploadPreferences(bytes, slots) : null);
     }
 
     private static SpoolQuotaSnapshot UnknownSnapshot(SpoolQuotaSettings settings, string reason, DateTimeOffset? observedAt = null,

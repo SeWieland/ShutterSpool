@@ -34,6 +34,41 @@ const workspaceAllocationBytes = computed(() => settings.value?.workspaceAllocat
 const workspaceAllocationGiB = computed(() => workspaceAllocationBytes.value === undefined ? undefined : workspaceAllocationBytes.value / 1024 ** 3);
 const automatic = ref(false);
 const quotaActive = ref(false);
+const cameraDraft = ref<{ maximumUploadBytes: number; maximumConcurrentTransfers: number }>();
+const MiB = 1024 ** 2;
+const cameraLimits = computed(() => {
+    const saved = settings.value?.cameraUploads;
+    const draft = cameraDraft.value;
+    if (!saved || !draft) return;
+
+    const quotaBytes = Math.round(quotaGiB.value * 1024 ** 3);
+    const capacity = Math.min(workspaceAllocationBytes.value ?? Infinity, quotaActive.value && quotaBytes > 0 ? quotaBytes : Infinity);
+    const savedQuota = settings.value?.quota;
+    const sameQuota = quotaActive.value === (savedQuota?.isActive === true) && (!quotaActive.value || quotaBytes === savedQuota?.quotaBytes);
+    const fileCeiling = sameQuota ? saved.maximumUploadBytesCeiling : Math.min(saved.deploymentMaximumUploadBytes ?? 0, capacity);
+    const slotCeiling = sameQuota ? saved.maximumConcurrentTransfersCeiling : Math.min(saved.deploymentMaximumConcurrentTransfers ?? 0, capacity);
+    if (!fileCeiling || !slotCeiling) return;
+
+    const maximumUploadBytes = Math.min(draft.maximumUploadBytes, fileCeiling);
+    const maximumConcurrentTransfers = Math.min(draft.maximumConcurrentTransfers, slotCeiling);
+    const initialBytes = Math.min(64 * MiB, maximumUploadBytes, Math.floor(capacity / maximumConcurrentTransfers));
+    const fileStep = Math.min(MiB, Math.ceil(fileCeiling / 512));
+    const fileOffset = fileStep === 1 ? 1 : 0;
+    const fileTicks = Math.ceil((fileCeiling - fileOffset) / fileStep);
+    const roundedTick = maximumUploadBytes === 1 ? 0 : Math.round((maximumUploadBytes - fileOffset) / fileStep);
+    const fileTick = maximumUploadBytes === fileCeiling ? fileTicks : roundedTick;
+    return { fileCeiling, slotCeiling, maximumUploadBytes, maximumConcurrentTransfers, initialBytes, fileStep, fileOffset, fileTicks, fileTick };
+});
+function selectFileLimit(event: Event) {
+    const limits = cameraLimits.value;
+    const draft = cameraDraft.value;
+    if (!limits || !draft) return;
+    const tick = (event.target as HTMLInputElement).valueAsNumber;
+    draft.maximumUploadBytes = Math.max(1, Math.min(tick * limits.fileStep + limits.fileOffset, limits.fileCeiling));
+}
+function selectUploadSlots(event: Event) {
+    if (cameraDraft.value) cameraDraft.value.maximumConcurrentTransfers = (event.target as HTMLInputElement).valueAsNumber;
+}
 const cacheMode = ref<'Disk' | 'Memory'>('Disk');
 const memoryMiB = ref(64);
 const trashHours = ref(0);
@@ -46,6 +81,7 @@ const lifetimeNames = { confirmed: 'All intended deliveries confirmed', noDelive
 const acknowledge = ref(false);
 const busy = ref(false);
 const refreshing = ref(false);
+const replacingDraft = ref(false);
 const stale = ref(false);
 const policyChanged = ref(false);
 const feedback = ref('');
@@ -63,7 +99,15 @@ function body() {
         trashRecoveryWindow: durationFromHours(trashHours.value), restoreProtection: durationFromHours(restoreHours.value), galleryMaximum: durationFromHours(galleryDays.value * 24),
     };
     for (const key of lifetimeKeys) policy[key] = { pressureAge: durationFromHours(lifetimes[key].pressureHours), ordinaryAge: durationFromHours(lifetimes[key].ordinaryDays * 24) };
+    const saved = settings.value?.cameraUploads;
+    const draft = cameraDraft.value;
+    const limits = cameraLimits.value;
+    const cameraUploads = limits && draft && (draft.maximumUploadBytes !== (saved?.preferredMaximumUploadBytes ?? saved?.maximumUploadBytes)
+        || draft.maximumConcurrentTransfers !== (saved?.preferredMaximumConcurrentTransfers ?? saved?.maximumConcurrentTransfers))
+        ? { maximumUploadBytes: limits.maximumUploadBytes, maximumConcurrentTransfers: limits.maximumConcurrentTransfers }
+        : undefined;
     return { expectedSettingsRevision: settings.value?.settings?.revision, expectedQuotaRevision: settings.value?.quota?.revision,
+        ...(cameraUploads ? { cameraUploads } : {}),
         previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: Math.round(memoryMiB.value * 1024 ** 2) }, settings: policy, quota: { ...settings.value?.quota, quotaBytes: Math.round(quotaGiB.value * 1024 ** 3), highWatermarkBytes: Math.round(highGiB.value * 1024 ** 3), recoveryTargetBytes: Math.round(recoveryGiB.value * 1024 ** 3), isActive: quotaActive.value } };
 }
 const positive = (value: number) => Number.isFinite(value) && value > 0;
@@ -90,14 +134,21 @@ const valid = computed(() => !validationErrors.value.quota && !validationErrors.
 const impactBlocked = computed(() => !impact.value || automatic.value && impact.value.complete !== true
     || (impact.value.impactAcknowledgementRequired === true || impact.value.quotaActivationAcknowledgementRequired === true || automatic.value && settings.value?.settings?.automaticRemovalEnabled !== true)
     && (!acknowledge.value || impact.value.complete !== true && !(impact.value.quotaActivationAcknowledgementRequired === true && !automatic.value)));
-const changes = computed(() => valid.value && baseline.value ? settingsChanges(baseline.value, reviewDraft.value ?? body()) : []);
+const changes = computed(() => valid.value && baseline.value
+    ? settingsChanges(baseline.value, { ...(reviewDraft.value ?? body()), cameraUploads: cameraLimits.value })
+    : []);
 const effects = computed(() => [...new Set(changes.value.map(change => change.effect))]);
 const hasChanges = computed(() => changes.value.length > 0);
 function displaySetting(value: unknown, format: SettingFormat) {
     if (value === null || value === undefined) return 'Not set';
-    if (format === 'boolean') return value ? 'On' : 'Off';
-    if (format === 'bytes') return formatFileSize(Number(value));
-    if (format === 'cache') return value === 'Memory' ? 'Memory only' : 'Disk';
+    switch (format) {
+        case 'boolean': return value ? 'On' : 'Off';
+        case 'bytes': return formatFileSize(Number(value));
+        case 'camera-bytes': return formatFileSize(Number(value), 3);
+        case 'count': return typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en') : 'Not confirmed';
+        case 'cache': return value === 'Memory' ? 'Memory only' : 'Disk';
+        case 'duration': break;
+    }
     const hours = typeof value === 'string' ? durationHours(value) : undefined;
     if (hours === undefined) return 'Not confirmed';
     return hours >= 24 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
@@ -117,9 +168,13 @@ function freezeDraft(value: ReturnType<typeof body>) {
     }
     return Object.freeze(value);
 }
-watch([quotaGiB, highGiB, recoveryGiB, automatic, quotaActive, cacheMode, memoryMiB, trashHours, restoreHours, galleryDays, lifetimes], () => { invalidateReview(); emit('dirty', !valid.value || !baseline.value || hasChanges.value); }, { deep: true });
+watch([quotaGiB, highGiB, recoveryGiB, automatic, quotaActive, cacheMode, memoryMiB, trashHours, restoreHours, galleryDays, lifetimes, cameraDraft], () => { invalidateReview(); emit('dirty', !valid.value || !baseline.value || hasChanges.value); }, { deep: true });
 function applySavedSettings(saved: Settings, initial: boolean) {
-    policyChanged.value = !initial && !!settings.value && (saved.settings?.revision !== settings.value.settings?.revision || saved.quota?.revision !== settings.value.quota?.revision);
+    const previous = settings.value;
+    policyChanged.value = !initial && !!previous && (saved.settings?.revision !== previous.settings?.revision
+        || saved.quota?.revision !== previous.quota?.revision || saved.workspaceAllocatedBytes !== previous.workspaceAllocatedBytes
+        || saved.cameraUploads?.deploymentMaximumUploadBytes !== previous.cameraUploads?.deploymentMaximumUploadBytes
+        || saved.cameraUploads?.deploymentMaximumConcurrentTransfers !== previous.cameraUploads?.deploymentMaximumConcurrentTransfers);
     if (policyChanged.value) {
         invalidateReview();
         feedback.value = 'Settings changed elsewhere. Your edits are kept. Reload the saved settings before reviewing them.';
@@ -135,6 +190,11 @@ function applySavedSettings(saved: Settings, initial: boolean) {
     recoveryGiB.value = (saved.quota?.recoveryTargetBytes ?? 0) / 1024 ** 3;
     const savedQuotaActive = saved.quota?.isActive === true;
     quotaActive.value = savedQuotaActive || saved.workspaceAllocatedBytes != null;
+    const camera = saved.cameraUploads;
+    cameraDraft.value = camera?.maximumUploadBytes && camera.maximumConcurrentTransfers
+        ? { maximumUploadBytes: camera.preferredMaximumUploadBytes ?? camera.maximumUploadBytes,
+            maximumConcurrentTransfers: camera.preferredMaximumConcurrentTransfers ?? camera.maximumConcurrentTransfers }
+        : undefined;
     automatic.value = saved.settings?.automaticRemovalEnabled === true;
     trashHours.value = durationHours(saved.settings?.trashRecoveryWindow) ?? 0;
     restoreHours.value = durationHours(saved.settings?.restoreProtection) ?? 0;
@@ -146,6 +206,7 @@ function applySavedSettings(saved: Settings, initial: boolean) {
     baseline.value = {
         settings: { ...saved.settings, automaticRemovalEnabled: automatic.value },
         quota: { ...saved.quota, isActive: savedQuotaActive },
+        cameraUploads: saved.cameraUploads,
         previewCache: { cacheMode: cacheMode.value, memoryCacheBytes },
     };
     return true;
@@ -175,6 +236,7 @@ function applyRefreshFailure(failure: unknown, isCurrentLoad: () => boolean) {
 }
 async function load(initial = false, clearFeedbackOnSuccess = true) {
     if (initial) invalidateReview();
+    replacingDraft.value = initial;
     cancelLoad();
     const access = accessGeneration(), request = ++sequence, controller = new AbortController(); loadController = controller; busy.value = true; refreshing.value = true;
     const isCurrentLoad = () => !disposed && !controller.signal.aborted && access === accessGeneration() && request === sequence;
@@ -202,6 +264,7 @@ async function load(initial = false, clearFeedbackOnSuccess = true) {
         if (request === sequence) {
             busy.value = false;
             refreshing.value = false;
+            replacingDraft.value = false;
         }
     }
 }
@@ -253,8 +316,10 @@ async function save() {
     } finally { if (!disposed && access === accessGeneration()) busy.value = false; }
 }
 onMounted(() => void load(true));
-watch(() => props.generation, () => { if (loadController || !busy.value && !reviewing.value) void load(); });
-const stopOnAccessLost = onAccessLost(() => { sequence++; historySequence++; cancelLoad(); cancelHistory(); invalidateReview(); busy.value = false; refreshing.value = false; baseline.value = undefined; settings.value = undefined; capacity.value = undefined; history.value = undefined; impact.value = undefined; feedback.value = ''; });
+watch(() => props.generation, () => {
+    if (!replacingDraft.value && (loadController || !busy.value && !reviewing.value)) void load();
+});
+const stopOnAccessLost = onAccessLost(() => { sequence++; historySequence++; cancelLoad(); cancelHistory(); invalidateReview(); busy.value = false; refreshing.value = false; replacingDraft.value = false; baseline.value = undefined; settings.value = undefined; cameraDraft.value = undefined; capacity.value = undefined; history.value = undefined; impact.value = undefined; feedback.value = ''; });
 onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad(); cancelHistory(); invalidateReview(); stopOnAccessLost(); });
 </script>
 
@@ -292,6 +357,25 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                         <label>Protection after Restore (hours)<input v-model.number="restoreHours" type="number" min="0" step="any" required :disabled="busy" :aria-invalid="!!validationErrors.restore" :aria-describedby="validationErrors.restore ? 'retention-restore-error' : undefined" /><span v-if="validationErrors.restore" id="retention-restore-error" class="field-error">{{ validationErrors.restore }}</span></label>
                         <label>Maximum gallery protection (days)<input v-model.number="galleryDays" type="number" min="0" step="any" required :disabled="busy" :aria-invalid="!!validationErrors.gallery" :aria-describedby="validationErrors.gallery ? 'retention-gallery-error' : undefined" /><span v-if="validationErrors.gallery" id="retention-gallery-error" class="field-error">{{ validationErrors.gallery }}</span></label>
                     </div>
+                </section>
+                <section v-if="cameraLimits" class="storage-policy-section" aria-labelledby="storage-camera-heading">
+                    <h3 id="storage-camera-heading">Camera uploads</h3>
+                    <p class="muted" id="camera-upload-slots">All Sources share the upload slots. Each FTP or FTPS endpoint also uses this number to cap open sessions per Source.</p>
+                    <div class="storage-field-grid storage-two-fields">
+                        <label class="camera-upload-slider">
+                            <span class="camera-upload-label">Maximum file size <strong aria-hidden="true">{{ formatFileSize(cameraLimits.maximumUploadBytes, 3) }}</strong></span>
+                            <input id="camera-upload-file-size" type="range" min="0" :max="cameraLimits.fileTicks" :value="cameraLimits.fileTick"
+                                :aria-valuetext="formatFileSize(cameraLimits.maximumUploadBytes, 3)" aria-describedby="camera-upload-reservation"
+                                :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.fileTicks === 0" @input="selectFileLimit" />
+                        </label>
+                        <label class="camera-upload-slider">
+                            <span class="camera-upload-label">Simultaneous uploads <strong aria-hidden="true">{{ cameraLimits.maximumConcurrentTransfers }}</strong></span>
+                            <input id="camera-upload-slot-count" type="range" min="1" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
+                                aria-describedby="camera-upload-slots camera-upload-reservation"
+                                :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.slotCeiling === 1" @input="selectUploadSlots" />
+                        </label>
+                    </div>
+                    <output id="camera-upload-reservation" for="camera-upload-file-size camera-upload-slot-count" class="block muted">Each upload starts by reserving up to <span class="whitespace-nowrap">{{ formatFileSize(cameraLimits.initialBytes) }}</span> and can grow as space is available.</output>
                 </section>
                 <section class="storage-policy-section" aria-labelledby="storage-preview-heading">
                     <h3 id="storage-preview-heading">Preview storage</h3><p class="muted">Changes take effect after a server restart. Choosing Memory does not remove existing disk previews.</p>

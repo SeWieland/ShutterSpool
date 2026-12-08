@@ -610,6 +610,9 @@ body:has(.fullscreen-viewer) { overflow:hidden; }
 .storage-redesign .storage-field-grid label { margin:0; align-self:start; }
 .storage-redesign .storage-two-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .storage-field-grid input, .storage-field-grid select { width:100%; }
+.camera-upload-label { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 12px; }
+.camera-upload-label strong { color:var(--text); font-variant-numeric:tabular-nums; }
+.operational-workspace .camera-upload-slider input { min-height:44px; margin:0; padding:0; accent-color:var(--accent); }
 .storage-redesign .settings-checkbox { margin-block:16px 8px; }
 .storage-redesign .settings-checkbox > span { align-items:flex-start; line-height:1.6; }
 .settings-checkbox input { flex:none; margin-top:2px; }

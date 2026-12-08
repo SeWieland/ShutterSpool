@@ -1,5 +1,6 @@
 using ShutterSpool.Application.Ingest;
 using ShutterSpool.Application.Sources;
+using ShutterSpool.Application.Retention;
 using ShutterSpool.Domain.Sources;
 
 namespace ShutterSpool.Application.Ingress;
@@ -54,37 +55,13 @@ public sealed class CameraIngressService(
         var (maximumUploadBytes, maximumConcurrentTransfers, transferTimeoutSeconds) = limits;
         if (maximumUploadBytes <= 0 || maximumConcurrentTransfers <= 0 || transferTimeoutSeconds <= 0)
             throw new ArgumentOutOfRangeException(nameof(limits), "Camera upload limits and timeout must be positive.");
-        long requiredFreeBytes = checked(maximumUploadBytes * maximumConcurrentTransfers);
-        await ingest.CheckAdmittedAdmissionAsync(requiredFreeBytes, cancellationToken);
+        long startingGrant = new CameraUploadPreferences(maximumUploadBytes, maximumConcurrentTransfers).StartingGrant(limits.CapacityBytes);
+        await ingest.CheckAdmittedAdmissionAsync(startingGrant, cancellationToken);
         Guid admissionId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
-        var reservation = new CameraAdmissionReservation(admissionId, assetId, ingest.GetAdmittedReceiveKey(assetId));
-        if (!await ingest.ReserveCameraAdmissionAsync(admissionId, assetId, maximumUploadBytes, reservation.ReceiveKey, cancellationToken))
-            throw new CameraIngressRejectedException("Upload capacity is unavailable.");
-
-        CameraUploadAdmission? admission = await store.AdmitAsync(correlation, limits, reservation, cancellationToken);
-        if (admission is null)
-        {
-            await ingest.ReleaseUnadmittedQuotaReservationAsync(admissionId, cancellationToken);
+        var reservation = new CameraAdmissionReservation(admissionId, assetId, ingest.GetAdmittedReceiveKey(assetId), startingGrant);
+        if (await store.AdmitAsync(correlation, limits, reservation, cancellationToken) is null)
             throw new CameraIngressRejectedException("Upload admission is unavailable.");
-        }
-
-        await ReconcileAdmissionReservationAsync(admission, admissionId, cancellationToken);
-    }
-
-    private async Task ReconcileAdmissionReservationAsync(CameraUploadAdmission admission, Guid requestedAdmissionId,
-        CancellationToken cancellationToken)
-    {
-        if (admission.Id == requestedAdmissionId) return;
-
-        await ingest.ReleaseUnadmittedQuotaReservationAsync(requestedAdmissionId, cancellationToken);
-        if (admission.State is CameraTransferState.Completed or CameraTransferState.Quarantined) return;
-
-        Guid assetId = admission.AssetId ?? admission.Id;
-        string receiveKey = admission.ReceiveKey ?? ingest.GetAdmittedReceiveKey(assetId);
-        if (!await ingest.ReserveCameraAdmissionAsync(admission.Id, assetId, admission.MaximumUploadBytes, receiveKey,
-                cancellationToken))
-            throw new CameraIngressRejectedException("Upload capacity is unavailable.");
     }
 
     public async Task ReceiveAsync(Guid loginId, string virtualPath, Stream content, long maximumBytes, CancellationToken cancellationToken)
@@ -93,13 +70,10 @@ public sealed class CameraIngressService(
         CameraUploadAdmission? admission = await store.ClaimReceiveAsync(loginId, virtualPath, cancellationToken);
         if (admission is null) throw new CameraIngressRejectedException("No matching upload admission is available.");
 
-        if (admission.MaximumUploadBytes <= 0 || maximumBytes != admission.MaximumUploadBytes)
+        if (admission.MaximumUploadBytes <= 0 || maximumBytes < admission.MaximumUploadBytes)
             throw new CameraIngressRejectedException("The upload exceeds its durable admission limit.");
         string receiveKey = admission.ReceiveKey ?? ingest.GetAdmittedReceiveKey(admission.AssetId ?? admission.Id);
         Guid assetId = admission.AssetId ?? admission.Id;
-        if (!await ingest.ReserveCameraAdmissionAsync(admission.Id, assetId,
-                admission.MaximumUploadBytes, receiveKey, cancellationToken))
-            throw new CameraIngressRejectedException("Upload capacity is unavailable.");
 
         PublishReceiving(admission);
         using var heartbeat = new PeriodicTimer(TimeSpan.FromSeconds(30));
@@ -108,13 +82,17 @@ public sealed class CameraIngressService(
         try
         {
             long size = await ingest.ReceiveAdmittedAsync(new(admission.SourceId,
-                virtualPath[(virtualPath.LastIndexOf('/') + 1)..], content, maximumBytes, admission.Id),
+                virtualPath[(virtualPath.LastIndexOf('/') + 1)..], content, admission.MaximumUploadBytes, admission.Id),
                 receiveKey, assetId, cancellationToken);
             await store.MarkReceivedAsync(admission.Id, size, cancellationToken);
         }
         catch
         {
             PublishFailure(admission);
+            const string reason = "The camera receive did not complete.";
+            await store.FailAsync(admission.LoginId, admission.Username, admission.SessionId, admission.VirtualPath,
+                admission.AdmissionTimestamp, reason, CancellationToken.None);
+            await ingest.QuarantineAdmittedAsync(admission.Id, reason, CancellationToken.None);
             throw;
         }
         finally
@@ -272,15 +250,15 @@ public sealed class CameraIngressService(
         await store.QuarantineStaleAsync(staleBefore, cancellationToken);
         foreach (CameraUploadAdmission admission in beforeCleanup)
         {
-            if (admission.State == CameraTransferState.Completed || completedDuringRecovery.Contains(admission.Id)) continue;
-            bool interrupted = admission.State is CameraTransferState.Admitted or CameraTransferState.Receiving or CameraTransferState.Handoff or CameraTransferState.Failed
+            if (completedDuringRecovery.Contains(admission.Id)) continue;
+            bool interrupted = admission.State is CameraTransferState.Admitted or CameraTransferState.Receiving or CameraTransferState.Handoff or CameraTransferState.Failed or CameraTransferState.Quarantined
                 || admission.State == CameraTransferState.Received && admission.CompletionTimestamp is not null;
             bool expiredWithoutCompletion = admission.State == CameraTransferState.Received
                 && admission.CompletionTimestamp is null && admission.AdmissionTimestamp < staleBefore;
             if (interrupted || expiredWithoutCompletion)
             {
-                await ingest.QuarantineAdmittedAsync(admission.Id, "The edge handoff was interrupted before completion was proven.", cancellationToken);
                 await store.QuarantineAsync(admission.Id, "The edge handoff was interrupted before completion was proven.", cancellationToken);
+                await ingest.QuarantineAdmittedAsync(admission.Id, "The edge handoff was interrupted before completion was proven.", cancellationToken);
             }
         }
     }

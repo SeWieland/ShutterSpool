@@ -228,7 +228,7 @@ static void ConfigureCameraIngress(IDistributedApplicationBuilder builder, IReso
             .WithEnvironment("ShutterSpool__CameraIngress__InternalListenOnAllInterfaces", DisabledEnvironmentValue)
             .WithEnvironment("ShutterSpool__CameraIngress__CallbackCertificatePath", settings.CallbackCertificatePath);
     }
-    ConfigureCameraIngressLimits(builder, server);
+    ConfigureCameraIngressLimits(builder, server, settings, profiles);
 
     foreach (var profile in profiles)
     {
@@ -252,9 +252,13 @@ static void ConfigureCameraProfileFlags(IResourceBuilder<DotnetProjectResource> 
         .WithEnvironment("ShutterSpool__CameraIngress__Hostname", configuration["ShutterSpool:CameraIngress:Hostname"] ?? "ingest.shutterspool.com");
 }
 
-static void ConfigureCameraIngressLimits(IDistributedApplicationBuilder builder, IResourceBuilder<DotnetProjectResource> server)
+static void ConfigureCameraIngressLimits(IDistributedApplicationBuilder builder, IResourceBuilder<DotnetProjectResource> server,
+    CameraIngressConfiguration settings, CameraIngressProfile[] profiles)
 {
-    foreach (string option in new[] { "MaximumUploadBytes", "MaximumConcurrentTransfers", "MaximumSessionsPerSource", "UploadBandwidthKiBPerSecond", "TransferTimeoutSeconds" })
+    int edgeLimit = Math.Min(settings.MaxPerHost, profiles.Min(profile => profile.End - profile.Start + 1));
+    server.WithEnvironment(CameraIngressConfiguration.EdgeTransferCeilingVariable, edgeLimit.ToString());
+    foreach (string option in new[] { "MaximumUploadBytes", "DefaultUploadBytes", "MaximumConcurrentTransfers",
+        "MaximumSessionsPerSource", "UploadBandwidthKiBPerSecond", "TransferTimeoutSeconds" })
     {
         string? value = builder.Configuration[$"ShutterSpool:CameraIngress:{option}"];
         if (value is not null) server.WithEnvironment($"ShutterSpool__CameraIngress__{option}", value);

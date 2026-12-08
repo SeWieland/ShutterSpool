@@ -48,6 +48,50 @@ export interface BulkMoveCaptureItemRequest extends Parsable {
      */
     expectedRevision?: number | null;
 }
+export interface CameraUploadPreferencesDto extends Parsable {
+    /**
+     * The maximumConcurrentTransfers property
+     */
+    maximumConcurrentTransfers?: number | null;
+    /**
+     * The maximumUploadBytes property
+     */
+    maximumUploadBytes?: number | null;
+}
+export interface CameraUploadSettingsResponse extends Parsable {
+    /**
+     * The deploymentMaximumConcurrentTransfers property
+     */
+    deploymentMaximumConcurrentTransfers?: number | null;
+    /**
+     * The deploymentMaximumUploadBytes property
+     */
+    deploymentMaximumUploadBytes?: number | null;
+    /**
+     * The maximumConcurrentTransfers property
+     */
+    maximumConcurrentTransfers?: number | null;
+    /**
+     * The maximumConcurrentTransfersCeiling property
+     */
+    maximumConcurrentTransfersCeiling?: number | null;
+    /**
+     * The maximumUploadBytes property
+     */
+    maximumUploadBytes?: number | null;
+    /**
+     * The maximumUploadBytesCeiling property
+     */
+    maximumUploadBytesCeiling?: number | null;
+    /**
+     * The preferredMaximumConcurrentTransfers property
+     */
+    preferredMaximumConcurrentTransfers?: number | null;
+    /**
+     * The preferredMaximumUploadBytes property
+     */
+    preferredMaximumUploadBytes?: number | null;
+}
 export interface CaptureBulkCurationItemRequest extends Parsable {
     /**
      * The expectedRevision property
@@ -821,6 +865,24 @@ export function createBulkMoveCaptureCollectionResponseFromDiscriminatorValue(pa
 // @ts-ignore
 export function createBulkMoveCaptureItemRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoBulkMoveCaptureItemRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {CameraUploadPreferencesDto}
+ */
+// @ts-ignore
+export function createCameraUploadPreferencesDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoCameraUploadPreferencesDto;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {CameraUploadSettingsResponse}
+ */
+// @ts-ignore
+export function createCameraUploadSettingsResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoCameraUploadSettingsResponse;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -2394,6 +2456,36 @@ export function deserializeIntoBulkMoveCaptureItemRequest(bulkMoveCaptureItemReq
 }
 /**
  * The deserialization information for the current model
+ * @param CameraUploadPreferencesDto The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoCameraUploadPreferencesDto(cameraUploadPreferencesDto: Partial<CameraUploadPreferencesDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "maximumConcurrentTransfers": n => { cameraUploadPreferencesDto.maximumConcurrentTransfers = n.getNumberValue(); },
+        "maximumUploadBytes": n => { cameraUploadPreferencesDto.maximumUploadBytes = n.getNumberValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param CameraUploadSettingsResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoCameraUploadSettingsResponse(cameraUploadSettingsResponse: Partial<CameraUploadSettingsResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "deploymentMaximumConcurrentTransfers": n => { cameraUploadSettingsResponse.deploymentMaximumConcurrentTransfers = n.getNumberValue(); },
+        "deploymentMaximumUploadBytes": n => { cameraUploadSettingsResponse.deploymentMaximumUploadBytes = n.getNumberValue(); },
+        "maximumConcurrentTransfers": n => { cameraUploadSettingsResponse.maximumConcurrentTransfers = n.getNumberValue(); },
+        "maximumConcurrentTransfersCeiling": n => { cameraUploadSettingsResponse.maximumConcurrentTransfersCeiling = n.getNumberValue(); },
+        "maximumUploadBytes": n => { cameraUploadSettingsResponse.maximumUploadBytes = n.getNumberValue(); },
+        "maximumUploadBytesCeiling": n => { cameraUploadSettingsResponse.maximumUploadBytesCeiling = n.getNumberValue(); },
+        "preferredMaximumConcurrentTransfers": n => { cameraUploadSettingsResponse.preferredMaximumConcurrentTransfers = n.getNumberValue(); },
+        "preferredMaximumUploadBytes": n => { cameraUploadSettingsResponse.preferredMaximumUploadBytes = n.getNumberValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param CaptureBulkCurationItemRequest The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -3573,6 +3665,7 @@ export function deserializeIntoRetentionRevisionRequest(retentionRevisionRequest
 // @ts-ignore
 export function deserializeIntoRetentionSettingsDocumentResponse(retentionSettingsDocumentResponse: Partial<RetentionSettingsDocumentResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "cameraUploads": n => { retentionSettingsDocumentResponse.cameraUploads = n.getObjectValue<CameraUploadSettingsResponse>(createCameraUploadSettingsResponseFromDiscriminatorValue); },
         "effectivePreviewCache": n => { retentionSettingsDocumentResponse.effectivePreviewCache = n.getObjectValue<PreviewCacheSettingsDto>(createPreviewCacheSettingsDtoFromDiscriminatorValue); },
         "previewCache": n => { retentionSettingsDocumentResponse.previewCache = n.getObjectValue<PreviewCacheSettingsDto>(createPreviewCacheSettingsDtoFromDiscriminatorValue); },
         "quota": n => { retentionSettingsDocumentResponse.quota = n.getObjectValue<SpoolQuotaSettingsDto>(createSpoolQuotaSettingsDtoFromDiscriminatorValue); },
@@ -3615,6 +3708,7 @@ export function deserializeIntoRetentionSettingsImpactResponse(retentionSettings
 export function deserializeIntoRetentionSettingsRequest(retentionSettingsRequest: Partial<RetentionSettingsRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
         "acknowledgeImpact": n => { retentionSettingsRequest.acknowledgeImpact = n.getBooleanValue() ?? false; },
+        "cameraUploads": n => { retentionSettingsRequest.cameraUploads = n.getObjectValue<CameraUploadPreferencesDto>(createCameraUploadPreferencesDtoFromDiscriminatorValue); },
         "expectedQuotaRevision": n => { retentionSettingsRequest.expectedQuotaRevision = n.getNumberValue(); },
         "expectedSettingsRevision": n => { retentionSettingsRequest.expectedSettingsRevision = n.getNumberValue(); },
         "previewCache": n => { retentionSettingsRequest.previewCache = n.getObjectValue<PreviewCacheSettingsDto>(createPreviewCacheSettingsDtoFromDiscriminatorValue); },
@@ -5625,6 +5719,10 @@ export interface RetentionRevisionRequest extends Parsable {
 }
 export interface RetentionSettingsDocumentResponse extends Parsable {
     /**
+     * The cameraUploads property
+     */
+    cameraUploads?: CameraUploadSettingsResponse | null;
+    /**
      * The effectivePreviewCache property
      */
     effectivePreviewCache?: PreviewCacheSettingsDto | null;
@@ -5716,6 +5814,10 @@ export interface RetentionSettingsRequest extends Parsable {
      * The acknowledgeImpact property
      */
     acknowledgeImpact?: boolean | null;
+    /**
+     * The cameraUploads property
+     */
+    cameraUploads?: CameraUploadPreferencesDto | null;
     /**
      * The expectedQuotaRevision property
      */
@@ -6259,6 +6361,36 @@ export function serializeBulkMoveCaptureItemRequest(writer: SerializationWriter,
     if (!bulkMoveCaptureItemRequest || isSerializingDerivedType) { return; }
     writer.writeGuidValue("captureId", bulkMoveCaptureItemRequest.captureId);
     writer.writeNumberValue("expectedRevision", bulkMoveCaptureItemRequest.expectedRevision);
+}
+/**
+ * Serializes information the current object
+ * @param CameraUploadPreferencesDto The instance to serialize from.
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeCameraUploadPreferencesDto(writer: SerializationWriter, cameraUploadPreferencesDto: Partial<CameraUploadPreferencesDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!cameraUploadPreferencesDto || isSerializingDerivedType) { return; }
+    writer.writeNumberValue("maximumConcurrentTransfers", cameraUploadPreferencesDto.maximumConcurrentTransfers);
+    writer.writeNumberValue("maximumUploadBytes", cameraUploadPreferencesDto.maximumUploadBytes);
+}
+/**
+ * Serializes information the current object
+ * @param CameraUploadSettingsResponse The instance to serialize from.
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeCameraUploadSettingsResponse(writer: SerializationWriter, cameraUploadSettingsResponse: Partial<CameraUploadSettingsResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!cameraUploadSettingsResponse || isSerializingDerivedType) { return; }
+    writer.writeNumberValue("deploymentMaximumConcurrentTransfers", cameraUploadSettingsResponse.deploymentMaximumConcurrentTransfers);
+    writer.writeNumberValue("deploymentMaximumUploadBytes", cameraUploadSettingsResponse.deploymentMaximumUploadBytes);
+    writer.writeNumberValue("maximumConcurrentTransfers", cameraUploadSettingsResponse.maximumConcurrentTransfers);
+    writer.writeNumberValue("maximumConcurrentTransfersCeiling", cameraUploadSettingsResponse.maximumConcurrentTransfersCeiling);
+    writer.writeNumberValue("maximumUploadBytes", cameraUploadSettingsResponse.maximumUploadBytes);
+    writer.writeNumberValue("maximumUploadBytesCeiling", cameraUploadSettingsResponse.maximumUploadBytesCeiling);
+    writer.writeNumberValue("preferredMaximumConcurrentTransfers", cameraUploadSettingsResponse.preferredMaximumConcurrentTransfers);
+    writer.writeNumberValue("preferredMaximumUploadBytes", cameraUploadSettingsResponse.preferredMaximumUploadBytes);
 }
 /**
  * Serializes information the current object
@@ -7443,6 +7575,7 @@ export function serializeRetentionRevisionRequest(writer: SerializationWriter, r
 // @ts-ignore
 export function serializeRetentionSettingsDocumentResponse(writer: SerializationWriter, retentionSettingsDocumentResponse: Partial<RetentionSettingsDocumentResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!retentionSettingsDocumentResponse || isSerializingDerivedType) { return; }
+    writer.writeObjectValue<CameraUploadSettingsResponse>("cameraUploads", retentionSettingsDocumentResponse.cameraUploads, serializeCameraUploadSettingsResponse);
     writer.writeObjectValue<PreviewCacheSettingsDto>("effectivePreviewCache", retentionSettingsDocumentResponse.effectivePreviewCache, serializePreviewCacheSettingsDto);
     writer.writeObjectValue<PreviewCacheSettingsDto>("previewCache", retentionSettingsDocumentResponse.previewCache, serializePreviewCacheSettingsDto);
     writer.writeObjectValue<SpoolQuotaSettingsDto>("quota", retentionSettingsDocumentResponse.quota, serializeSpoolQuotaSettingsDto);
@@ -7485,6 +7618,7 @@ export function serializeRetentionSettingsImpactResponse(writer: SerializationWr
 export function serializeRetentionSettingsRequest(writer: SerializationWriter, retentionSettingsRequest: Partial<RetentionSettingsRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!retentionSettingsRequest || isSerializingDerivedType) { return; }
     writer.writeBooleanValue("acknowledgeImpact", retentionSettingsRequest.acknowledgeImpact ?? false);
+    writer.writeObjectValue<CameraUploadPreferencesDto>("cameraUploads", retentionSettingsRequest.cameraUploads, serializeCameraUploadPreferencesDto);
     writer.writeNumberValue("expectedQuotaRevision", retentionSettingsRequest.expectedQuotaRevision);
     writer.writeNumberValue("expectedSettingsRevision", retentionSettingsRequest.expectedSettingsRevision);
     writer.writeObjectValue<PreviewCacheSettingsDto>("previewCache", retentionSettingsRequest.previewCache, serializePreviewCacheSettingsDto);

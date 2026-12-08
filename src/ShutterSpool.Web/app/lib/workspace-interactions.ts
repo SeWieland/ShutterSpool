@@ -76,10 +76,10 @@ export function clampPan(offset: {
 export function effectiveMotion(preference: string, systemReduced: boolean, visible: boolean, online: boolean) {
     return visible && online && (preference === 'full' || preference === 'system' && !systemReduced);
 }
-export function formatFileSize(bytes?: number | null) {
+export function formatFileSize(bytes?: number | null, maximumFractionDigits = 1) {
     if (bytes == null) return 'Unavailable';
     const unit = bytes > 0 ? Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024))) : 0;
-    return `${(bytes / 1024 ** unit).toLocaleString('en', { maximumFractionDigits: 1 })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
+    return `${(bytes / 1024 ** unit).toLocaleString('en', { maximumFractionDigits })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
 }
 export function reconcileCaptures<T extends {
     id?: string | null;

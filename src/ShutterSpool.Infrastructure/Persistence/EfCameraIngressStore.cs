@@ -6,7 +6,8 @@ using ShutterSpool.Application.Workspaces;
 
 namespace ShutterSpool.Infrastructure.Persistence;
 
-internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeProvider timeProvider, IWorkspaceRegistry? registry = null) : ICameraIngressStore
+internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeProvider timeProvider, IWorkspaceRegistry? registry = null,
+    EfSpoolQuotaStore? quota = null) : ICameraIngressStore
 {
     public async Task<CameraLogin?> CreateLoginAsync(Guid sourceId, string username, long credentialGeneration,
         SourceConnectionProfile connectionProfile = SourceConnectionProfile.ModernFtps, CancellationToken cancellationToken = default)
@@ -39,18 +40,15 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
     public async Task<CameraUploadAdmission?> AdmitAsync(CameraUploadCorrelation correlation, CameraAdmissionLimits limits,
         CameraAdmissionReservation reservation, CancellationToken cancellationToken)
     {
-        var (admissionId, assetId, receiveKey) = reservation;
+        var (admissionId, assetId, receiveKey, startingGrant) = reservation;
         var (maximumUploadBytes, maximumConcurrentTransfers, transferTimeoutSeconds) = limits;
-        if (admissionId == Guid.Empty || assetId == Guid.Empty || maximumUploadBytes <= 0
-            || string.IsNullOrWhiteSpace(receiveKey) || receiveKey.Length > 1_024 || receiveKey.Contains('\\')
-            || Path.IsPathRooted(receiveKey) || receiveKey.Split('/').Any(segment => segment is "" or "." or ".."))
-            throw new ArgumentException("The upload admission identity or storage key is invalid.");
-        await using var transaction = database.Database.IsRelational() ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
-        if (transaction is not null)
-            await database.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('shutterspool-camera-admission', 0))", cancellationToken);
+        ValidateReservation(admissionId, assetId, maximumUploadBytes, receiveKey);
         var (loginId, username, sessionId, virtualPath, timestamp) = correlation;
         long staleBeforeTimestamp = timestamp - checked(transferTimeoutSeconds * 1_000_000_000L);
         await QuarantineStaleAsync(staleBeforeTimestamp, cancellationToken);
+        await using var transaction = database.Database.IsRelational() ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (transaction is not null)
+            await database.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('shutterspool-camera-admission', 0))", cancellationToken);
         CameraLoginEntity? login = await LockCurrentLoginAsync(loginId, username, cancellationToken);
         if (login is null) return null;
 
@@ -61,14 +59,9 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return Map(retry);
         }
-        bool active = await database.CameraUploadAdmissions.AnyAsync(item => item.LoginId == loginId &&
-            (item.State == CameraTransferState.Admitted || item.State == CameraTransferState.Receiving
-             || item.State == CameraTransferState.Received || item.State == CameraTransferState.Handoff), cancellationToken);
-        if (active) return null;
-        int activeCount = await database.CameraUploadAdmissions.CountAsync(item => item.State == CameraTransferState.Admitted
-            || item.State == CameraTransferState.Receiving || item.State == CameraTransferState.Received
-            || item.State == CameraTransferState.Handoff, cancellationToken);
-        if (activeCount >= maximumConcurrentTransfers) return null;
+        if (!await HasTransferCapacityAsync(loginId, maximumConcurrentTransfers, cancellationToken)) return null;
+        if (quota is not null && !await quota.TryReserveCameraAsync(new(admissionId, assetId, startingGrant, 0,
+            [receiveKey], startingGrant), limits.QuotaRevision, cancellationToken)) return null;
 
         var admission = new CameraUploadAdmissionEntity
         {
@@ -77,9 +70,28 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
             VirtualPath = virtualPath, AdmissionTimestamp = timestamp, State = CameraTransferState.Admitted,
         };
         database.CameraUploadAdmissions.Add(admission);
-        await database.SaveChangesAsync(cancellationToken);
+        if (quota is null) await database.SaveChangesAsync(cancellationToken);
+        else await quota.SaveGrantAsync(admissionId, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return Map(admission);
+    }
+
+    private static void ValidateReservation(Guid admissionId, Guid assetId, long maximumUploadBytes, string receiveKey)
+    {
+        if (admissionId == Guid.Empty || assetId == Guid.Empty || maximumUploadBytes <= 0
+            || string.IsNullOrWhiteSpace(receiveKey) || receiveKey.Length > 1_024 || receiveKey.Contains('\\')
+            || Path.IsPathRooted(receiveKey) || receiveKey.Split('/').Any(segment => segment is "" or "." or ".."))
+            throw new ArgumentException("The upload admission identity or storage key is invalid.");
+    }
+
+    private async Task<bool> HasTransferCapacityAsync(Guid loginId, int maximumConcurrentTransfers, CancellationToken cancellationToken)
+    {
+        var active = database.CameraUploadAdmissions.Where(item => item.State == CameraTransferState.Admitted
+            || item.State == CameraTransferState.Receiving || item.State == CameraTransferState.Received
+            || item.State == CameraTransferState.Handoff);
+        if (await active.AnyAsync(item => item.LoginId == loginId, cancellationToken)) return false;
+        int activeCount = await active.CountAsync(cancellationToken);
+        return activeCount < maximumConcurrentTransfers;
     }
 
     private async Task<CameraLoginEntity?> LockCurrentLoginAsync(Guid loginId, string username, CancellationToken cancellationToken)
@@ -114,16 +126,19 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
             return;
         }
 
-        await stale.ExecuteUpdateAsync(updates => updates
+        int expired = await stale.ExecuteUpdateAsync(updates => updates
             .SetProperty(item => item.State, CameraTransferState.Quarantined)
             .SetProperty(item => item.FailureReason, "The transfer exceeded its configured deadline and was retained."), cancellationToken);
+        if (expired != 0 && quota is not null) await quota.GetSnapshotAsync(cancellationToken);
     }
 
     public async Task<CameraUploadAdmission?> ClaimReceiveAsync(Guid loginId, string virtualPath, CancellationToken cancellationToken)
     {
         await using var transaction = database.Database.IsRelational() ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
         await LockLoginAsync(loginId, cancellationToken);
-        CameraUploadAdmissionEntity? admission = await database.CameraUploadAdmissions.SingleOrDefaultAsync(item =>
+        var admissions = transaction is null ? database.CameraUploadAdmissions.AsQueryable()
+            : database.CameraUploadAdmissions.FromSql($"""SELECT * FROM camera_upload_admissions WHERE "LoginId" = {loginId} AND "VirtualPath" = {virtualPath} AND "State" = 'Admitted' FOR UPDATE""");
+        CameraUploadAdmissionEntity? admission = await admissions.SingleOrDefaultAsync(item =>
             item.LoginId == loginId && item.VirtualPath == virtualPath && item.State == CameraTransferState.Admitted, cancellationToken);
         if (admission is null) return null;
         admission.State = CameraTransferState.Receiving;
@@ -134,11 +149,14 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
 
     public async Task MarkReceivedAsync(Guid admissionId, long size, CancellationToken cancellationToken)
     {
-        CameraUploadAdmissionEntity admission = await database.CameraUploadAdmissions.SingleAsync(item => item.Id == admissionId, cancellationToken);
-        if (admission.State != CameraTransferState.Receiving) throw new InvalidOperationException("The upload is not being received.");
+        await using var transaction = database.Database.IsRelational() ? await database.Database.BeginTransactionAsync(cancellationToken) : null;
+        CameraUploadAdmissionEntity? admission = await LockAdmissionAsync(admissionId, cancellationToken);
+        if (admission is not null && transaction is not null) await database.Entry(admission).ReloadAsync(cancellationToken);
+        if (admission?.State != CameraTransferState.Receiving) throw new InvalidOperationException("The upload is not being received.");
         admission.Size = size;
         admission.State = CameraTransferState.Received;
         await database.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<CameraUploadAdmission?> FindCompletionAsync(Guid loginId, string username, string sessionId, string virtualPath, long timestamp, CancellationToken cancellationToken)
@@ -218,7 +236,10 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
     public async Task<IReadOnlyList<CameraUploadAdmission>> GetRecoverableAsync(CancellationToken cancellationToken) => await database.CameraUploadAdmissions.AsNoTracking()
         .Where(item => item.State == CameraTransferState.Admitted || item.State == CameraTransferState.Receiving
             || item.State == CameraTransferState.Received || item.State == CameraTransferState.Handoff
-            || item.State == CameraTransferState.Completed || item.State == CameraTransferState.Failed)
+            || item.State == CameraTransferState.Failed || item.State == CameraTransferState.Quarantined
+                && (database.SpoolQuotaReservations.Any(row => row.OperationId == item.Id && row.State == "Active")
+                    || database.Operations.Any(row => row.Id == item.Id && (row.State == nameof(IngestOperationState.AwaitingSource)
+                        || row.State == nameof(IngestOperationState.Received)))))
         .Select(item => new CameraUploadAdmission(item.Id, item.LoginId, item.SourceId, item.Username, item.SessionId, item.VirtualPath,
             item.AdmissionTimestamp, item.State, item.Size, item.CompletionTimestamp, item.AssetId, item.FailureReason))
         .ToListAsync(cancellationToken);

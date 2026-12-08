@@ -16,19 +16,6 @@ public sealed class IngestService(IIngestJournal journal, ISpool spool, TimeProv
         (spool as IAdmittedSpool ?? throw new InvalidOperationException("The configured spool cannot accept admitted uploads."))
             .GetReceiveKey(assetId);
 
-    internal async Task<bool> ReserveCameraAdmissionAsync(Guid operationId, Guid assetId, long maximumUploadBytes,
-        string receiveKey, CancellationToken cancellationToken)
-    {
-        if (quotaStore is null) return true;
-        if (maximumUploadBytes <= 0 || operationId == Guid.Empty || assetId == Guid.Empty)
-            throw new IOException("The admitted upload cannot be reserved.");
-        return await quotaStore.TryReserveAsync(new(operationId, assetId, maximumUploadBytes, 0, [receiveKey],
-            maximumUploadBytes), cancellationToken);
-    }
-
-    internal Task ReleaseUnadmittedQuotaReservationAsync(Guid operationId, CancellationToken cancellationToken) =>
-        quotaStore?.ReleaseUnadmittedReservationAsync(operationId, cancellationToken) ?? Task.CompletedTask;
-
     public Task<IngestResult?> FindCommittedAsync(Guid operationId, CancellationToken cancellationToken) =>
         FindCommittedAndVerifyAsync(operationId, cancellationToken);
 
@@ -56,12 +43,19 @@ public sealed class IngestService(IIngestJournal journal, ISpool spool, TimeProv
             IngestOperationState.AwaitingSource, receiveKey);
         await journal.CreateAsync(operation, cancellationToken);
 
-        SpoolWrite receipt = await admittedSpool.ReceiveAdmittedAsync(receiveKey, partialKey, request.Content, maximumBytes, cancellationToken);
+        long grant = quotaStore is null ? maximumBytes : await quotaStore.GetCameraGrantAsync(operationId, cancellationToken);
+        if (grant <= 0) throw new IOException("The admitted upload has no active reservation.");
+        CameraWriteGrant? writeGrant = quotaStore is null ? null : new(grant,
+            (written, token) => quotaStore.GrowCameraGrantAsync(operationId, written, maximumBytes, token),
+            quotaStore.GetCameraWriteProgress(operationId));
+        SpoolWrite receipt = await admittedSpool.ReceiveAdmittedAsync(receiveKey, partialKey, request.Content, maximumBytes,
+            writeGrant, cancellationToken);
         if (!string.Equals(receipt.FinalKey, receiveKey, StringComparison.Ordinal))
             throw new InvalidOperationException("The spool received bytes under a different key from the journaled key.");
         await journal.MarkReceivedAsync(operationId, receipt, cancellationToken);
-        await RecordQuotaWriteAsync(operationId, assetId, [receipt.FinalKey, receipt.PartialKey], maximumBytes,
-            receipt.Size, maximumBytes, cancellationToken);
+        if (quotaStore is not null && !await quotaStore.UpdateReservationAsync(operationId, assetId,
+            [receipt.FinalKey, receipt.PartialKey], Math.Max(1, receipt.Size), receipt.Size, receipt.Size, cancellationToken))
+            throw new IOException("The admitted upload reservation could not be reconciled.");
         return receipt.Size;
     }
 
@@ -145,9 +139,17 @@ public sealed class IngestService(IIngestJournal journal, ISpool spool, TimeProv
     internal async Task QuarantineAdmittedAsync(Guid operationId, string reason, CancellationToken cancellationToken)
     {
         IngestOperation? operation = await journal.FindOperationAsync(operationId, cancellationToken);
-        if (operation is null || operation.State is IngestOperationState.Committed or IngestOperationState.Quarantined) return;
-        await spool.QuarantineAsync(operation, reason, cancellationToken);
-        await journal.QuarantineAsync(operationId, reason, cancellationToken);
+        if (operation is null)
+        {
+            if (quotaStore is not null) await quotaStore.GetSnapshotAsync(cancellationToken);
+            return;
+        }
+        if (operation.State == IngestOperationState.Committed) return;
+        if (operation.State != IngestOperationState.Quarantined)
+        {
+            await spool.QuarantineAsync(operation, reason, cancellationToken);
+            await journal.QuarantineAsync(operationId, reason, cancellationToken);
+        }
         if (quotaStore is not null) await quotaStore.ReleaseReservationAsync(operationId, cancellationToken);
     }
 

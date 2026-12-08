@@ -250,6 +250,9 @@ public sealed class RetentionRemovalServiceTests
         public Task<SpoolQuotaSettings?> StageSettingsUpdateAsync(int expectedRevision, SpoolQuotaSettings settings, bool authorizeStorageMarkerAdoption, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SpoolQuotaSettings?> UpdateSettingsAsync(int expectedRevision, SpoolQuotaSettings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> TryReserveAsync(SpoolQuotaReservation reservation, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Action<long> GetCameraWriteProgress(Guid operationId) => throw new NotSupportedException();
+        public Task<long> GetCameraGrantAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<long> GrowCameraGrantAsync(Guid operationId, long writtenBytes, long maximumBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys, long reservedBytes, long writtenBytes, long filesystemReservedBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReleaseUnadmittedReservationAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();

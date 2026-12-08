@@ -32,7 +32,8 @@ public sealed record SpoolQuotaSettings(
     bool IsActive = false,
     long? QuotaBytes = null,
     long? HighWatermarkBytes = null,
-    long? RecoveryTargetBytes = null)
+    long? RecoveryTargetBytes = null,
+    CameraUploadPreferences? CameraUploads = null)
 {
     public void Validate()
     {
@@ -81,6 +82,8 @@ public sealed record SpoolQuotaSnapshot(
 
 public interface ISpoolAccounting
 {
+    string GetCapacityDevice(SpoolQuotaReservationCategory category);
+    long GetFilesystemHeadroom(SpoolQuotaReservationCategory category);
     Task<SpoolQuotaInventory> ObserveAsync(IReadOnlySet<string> reservedSpoolKeys, string? expectedStorageMarker,
         bool allowInitializeStorageMarker, CancellationToken cancellationToken);
     Task<bool> EstablishStorageMarkerAsync(string marker, CancellationToken cancellationToken);
@@ -94,6 +97,9 @@ public interface ISpoolQuotaStore
         bool authorizeStorageMarkerAdoption, CancellationToken cancellationToken);
     Task<SpoolQuotaSettings?> UpdateSettingsAsync(int expectedRevision, SpoolQuotaSettings settings, CancellationToken cancellationToken);
     Task<bool> TryReserveAsync(SpoolQuotaReservation reservation, CancellationToken cancellationToken);
+    Action<long> GetCameraWriteProgress(Guid operationId);
+    Task<long> GetCameraGrantAsync(Guid operationId, CancellationToken cancellationToken);
+    Task<long> GrowCameraGrantAsync(Guid operationId, long writtenBytes, long maximumBytes, CancellationToken cancellationToken);
     Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys,
         long reservedBytes, long writtenBytes, long filesystemReservedBytes, CancellationToken cancellationToken);
     Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken);

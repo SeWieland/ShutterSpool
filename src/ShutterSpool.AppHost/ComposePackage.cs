@@ -55,6 +55,7 @@ internal static class ComposePackage
         file.Services["imaginary"].Command = ["-p", "9000", "-concurrency", "20", "-cpus", "2", "-http-read-timeout", "120", "-http-write-timeout", "120", "-log-level", "error"];
 
         var server = file.Services["server"];
+        server.Environment.TryGetValue(CameraIngressConfiguration.EdgeTransferCeilingVariable, out var edgeTransferCeiling);
         var ingressPorts = server.Environment.Where(item => item.Key.EndsWith("__ControlPort", StringComparison.Ordinal))
             .ToDictionary(item => item.Key, item => item.Value);
         server.Image = "${SERVER_IMAGE:?Select the qualified Server image}";
@@ -106,6 +107,8 @@ internal static class ComposePackage
         }
         if (file.Services.Keys.Any(name => name.StartsWith("camera-edge", StringComparison.Ordinal)))
         {
+            server.Environment[CameraIngressConfiguration.EdgeTransferCeilingVariable] = edgeTransferCeiling
+                ?? throw new InvalidOperationException("The generated camera edges require a Server transfer ceiling.");
             server.Environment["ShutterSpool__CameraIngress__Enabled"] = "true";
             server.Environment["ShutterSpool__CameraIngress__Hostname"] = "${INGEST_HOSTNAME:?Set the certificate and Source ingest hostname}";
             server.Environment["ShutterSpool__CameraIngress__InternalPort"] = CameraCallbackPort;

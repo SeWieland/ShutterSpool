@@ -40,6 +40,7 @@ internal sealed record CameraIngressProfile(string Name, string Edge, int Contro
 
 internal sealed class CameraIngressConfiguration
 {
+    public const string EdgeTransferCeilingVariable = "ShutterSpool__CameraIngress__EdgeTransferCeiling";
     public const string EdgeCallbackTrustPath = "/etc/sftpgo/callback-trust/root.pem";
     public const string EdgeCertificateDirectories = "/etc/ssl/certs:/etc/sftpgo/callback-trust";
 
@@ -58,7 +59,7 @@ internal sealed class CameraIngressConfiguration
     {
         var section = configuration.GetSection("ShutterSpool:CameraIngress");
         MaxConnections = section.GetValue("MaxConnections", 16);
-        MaxPerHost = section.GetValue("MaxPerHostConnections", 8);
+        MaxPerHost = section.GetValue("MaxPerHostConnections", Math.Min(16, MaxConnections));
         IdleMinutes = section.GetValue("IdleMinutes", 5);
         HookTimeout = section.GetValue("HookTimeoutSeconds", 60);
         EdgeBufferBytes = section.GetValue("EdgeBufferBytes", 1073741824L);
@@ -67,7 +68,7 @@ internal sealed class CameraIngressConfiguration
         if (MaxConnections is < 1 or > 128 || MaxPerHost < 1 || MaxPerHost > MaxConnections
             || IdleMinutes is < 1 or > 60 || HookTimeout is < 1 or > 300 || EdgeBufferBytes is < 1048576 or > 17179869184
             || !IsIpv4(ListenAddress) || !IsIpv4(AdvertisedAddress))
-            throw new InvalidOperationException("Camera ingress needs a valid IPv4 address, control port and separate passive range of 2–64 ports.");
+            throw new InvalidOperationException("Camera ingress needs a valid IPv4 address, control port and separate passive range of 2–128 ports.");
         ValidatePorts(profiles);
 
         CertificateDirectory = section["CertificateDirectory"] ?? "";
@@ -104,9 +105,9 @@ internal sealed class CameraIngressConfiguration
         foreach (var profile in profiles)
         {
             if (profile.Control is < 1024 or > 65535 || profile.Start is < 1024 or > 65534 || profile.End <= profile.Start
-                || profile.End > 65535 || profile.End - profile.Start >= 64
+                || profile.End > 65535 || profile.End - profile.Start >= 128
                 || !occupiedPorts.Add(profile.Control))
-                throw new InvalidOperationException("Camera profiles need valid, disjoint control/passive ports with 2–64 passive ports each.");
+                throw new InvalidOperationException("Camera profiles need valid, disjoint control/passive ports with 2–128 passive ports each.");
             for (int port = profile.Start; port <= profile.End; port++)
                 if (!occupiedPorts.Add(port))
                     throw new InvalidOperationException("Camera profile control/passive ports must not overlap.");
