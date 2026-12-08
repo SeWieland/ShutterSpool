@@ -5,44 +5,34 @@ description: Open a photograph in Gallery to inspect its detail, download a copy
 
 ## Find a missing photograph
 
-Open **Profile** and check the workspace and role. In **Gallery → Photos**, clear filters that might hide the shot. Viewers may see only released, unrejected photographs. Ask a Curator to check the shot, or ask an Owner or Administrator to [check Viewer visibility](../admin/viewers.md).
+Open **Profile** and check the workspace and role. In **Gallery**, choose **Photos** if shown and clear filters that might hide the shot. Viewers may see only released, unrejected photographs. Ask a Curator to check the shot, or ask an Owner or Administrator to [check Viewer visibility](../admin/viewers.md).
 
 If neither original appears, ask the Owner or Administrator to check activity for the camera’s Source. A successful login alone does not confirm a received file. If you see the RAW but the JPEG is missing, check the camera’s transfer selection and failed transfers before resending anything.
 
-A RAW-only shot can show **Preview unavailable**. When the JPEG is present, reconnect and reopen the photograph. A missing preview alone tells you nothing about whether the original reached its destination. [Check both delivery outcomes](./delivery.md#send-a-photograph-and-check-the-files).
+A RAW-only shot can show **Preview unavailable**. When the JPEG is present, reconnect and reopen the photograph. To find out whether the files reached their folders, [check each original’s delivery status](./delivery.md#check-each-original-in-gallery).
 
 ## Download photographs
 
-Open a photograph in **Gallery → Photos** and choose **Download photograph**. To download several, select photographs in the grid and choose **Download selected**. You can select up to 100 loaded photographs. For a group, choose one JPEG option for every photograph or select individual original files where your role allows it.
+For one JPEG, follow [Save a camera photo to your phone](./index.md#download-the-jpeg-on-your-phone). In the browser, Curators, Administrators and Owners can also select up to 100 loaded photographs and choose **Download selected**.
 
 | File | What you get |
 | --- | --- |
-| Default JPEG | Up to 2,048 pixels on the longest side, with the displayed orientation and original proportions. Embedded original metadata is removed. |
-| HQ JPEG | The same sharing copy at up to 4,096 pixels on the longest side. |
-| Original JPEG | The primary JPEG exactly as received. It may include camera or location metadata. |
-| Original file | The exact retained file you select, such as a RAW file from a RAW/JPEG pair. It keeps its embedded metadata. |
+| Default JPEG | Up to 2,048 pixels on the long side, in the displayed orientation, with embedded original metadata removed. |
+| HQ JPEG | The same sharing copy at up to 4,096 pixels on the long side. Default and HQ keep smaller photographs at their original dimensions. |
+| Original JPEG | The primary JPEG exactly as received, including any camera or location metadata. |
+| Original file | Any selected retained original, including RAW and files without a primary JPEG. Owners and Administrators can choose this option. |
 
-Default and HQ keep smaller photographs at their original dimensions. In the browser, Owners, Administrators and Curators can download the three primary JPEG options. Owners and Administrators can also choose individual originals, even when a photograph has no available primary JPEG. Viewers can browse and play the browser Gallery.
+For a batch, choose a JPEG size for all photographs or use **Choose original files**, select the files and choose **Save [number] original files**. Choose **Save next file** as prompted. **Retry** applies to one file. **Cancel download** or **Cancel remaining files** stops the transfer and cancels pending files.
 
-Choose a JPEG option or a single original filename to start the first download. For exact originals from several photographs, use **Choose original files**, select the files, then use **Save [number] original files**.
-
-In desktop Chrome over HTTPS, confirm the destination in the browser’s save picker. **Saved** appears after Gallery writes the complete file. Browsers without a streaming picker can receive a file with a known size up to 64 MiB. Check the browser’s Downloads list for the outcome. Use desktop Chrome over HTTPS for larger files or files with an unknown size.
-
-If the browser needs a fresh click after a slow file check or transfer, Gallery offers **Save file** or **Send to browser**.
-
-Choose **Save next file** to start the next download or **Retry** beside a file to try it again. **Cancel download** or **Cancel remaining files** stops the current transfer and cancels pending files. Each download is independent of release, delivery and retention.
+Browsers without a streaming file picker accept known sizes up to 64 MiB per file. For a larger file or an unknown size, use desktop Chrome over HTTPS and confirm the destination in the save picker. **Saved** appears when the write completes.
 
 ## Check focus in the browser
 
-Open a photograph in **Gallery → Photos** or **Curation** and choose **Fullscreen**. In Curation, zoom in and pan to center a detail such as an eye or a feather.
-
-1. Choose **Inspect at 1:1** to see a region of the primary JPEG at native resolution. Inspection starts at the center of the fullscreen view and pauses Gallery playback.
-2. Drag the photograph or use the directional controls or arrow keys to move the focus area.
+1. Open a shot in **Gallery** or **Curation** and choose **Fullscreen**. In Curation, zoom and pan to center the detail you want.
+2. Choose **Inspect at 1:1** and drag or use the arrow keys to inspect detail at the primary JPEG’s native resolution. Viewers can inspect visible shots.
 3. Choose **Back to overview** or press Escape to return to the same photograph and framing. Curation keeps unsaved edits. Gallery playback stays paused until you choose **Play**.
 
-Focus detail requires a connection and an available primary JPEG. Viewers can inspect photographs they can see even when JPEG export is disabled.
-If the detail is unavailable, choose **Retry focus detail** when offered. If fullscreen cannot verify access and shows **Retry overview**, choose it to check access again and reload the photograph when available.
-If the connection drops, fullscreen returns to the available overview. Reconnect before trying again.
+If the connection drops, reconnect. Use **Retry focus detail** if the detail is unavailable, or **Retry overview** if the viewer needs to check access again.
 
 ## Keep a Favorite
 
@@ -64,68 +54,25 @@ An empty result means no available photographs match these filters; it does not 
 
 As a Curator, Administrator or Owner, choose an existing Collection. For a new Collection, ask a workspace Owner or Administrator to [prepare it](../../../collections.md#prepare-a-collection-before-shooting).
 
-For one photograph, use **Collection** directly below tags in the Curation editor, or open the photograph's detail in Gallery.
-Type in **Search collections**, choose the target and choose **Move photograph**.
+1. In Curation, find **Collection** below the tags, or open the shot’s detail in Gallery. To move several active photographs, select them in the grid (up to 100).
+2. In **Search collections**, choose the target, then **Move photograph** or **Move … photographs** for a selection.
 
-For a bulk move:
+If ShutterSpool cannot check current memberships before moving, nothing is moved. Once a batch starts, some moves may succeed while others fail. For a conflict or uncertain result, choose **Check outcomes before retry**, review the saved memberships and retry only unresolved items.
 
-1. Explicitly select photographs in the bulk grid and find the **Collection** control; in Curation it sits below tags.
-2. Search for and choose the target Collection, then choose **Move … photographs**, which shows the selected count.
-
-Moving automatically checks the current membership of every selected photograph first.
-If a photograph is unavailable or the check fails, nothing is moved; follow the recovery message before trying again.
-
-Bulk moves cover only the explicit selection, up to 100 Captures. They do not select every result matching a filter.
-A move may succeed for some photographs and fail for others; inspect the separate moved, failed and unknown counts.
-Successful items leave the selection, while unresolved items remain available for inspection.
-For a conflict or uncertain response, use **Check outcomes before retry**, review current membership and deliberately retry only unresolved items.
-Do not assume that losing the response undid the move.
-
-Only Active Captures can move; Trash and removed or erasing photographs cannot.
-You can move released photographs, but this changes their current membership only.
-The **At release** details and recorded delivery targets keep their earlier context.
-Moving does not edit released rating/tags or repeat delivery.
+A move changes the current Collection for the whole shot. A released shot keeps its original routing context and recorded delivery targets.
 
 ## Watch a Gallery slideshow
 
-Sign in and [open your workspace](./workspace.md#choose-a-workspace) to watch photographs available to you in Gallery.
-If your role is Viewer, the [workspace's Viewer visibility setting](../admin/viewers.md) determines which photographs you can see.
-The slideshow follows the current Gallery filters and Newest first or Oldest first order, including photographs beyond the loaded grid.
-Selecting tiles does not choose slideshow membership.
+1. Open **Gallery**, choose **Photos** if shown, then choose filters and a sort order. The slideshow includes all eligible shots that match, even beyond the loaded grid. Selecting tiles does not limit playback.
+2. Choose **Fullscreen photographs**, then **Play**. Choose **3s**, **5s** (default) or **10s** between photographs.
+3. **Pause** or the previous/next arrows hold the current photograph. Close fullscreen or press Escape to return to Gallery.
 
-1. Open **Gallery**. If you see **Photos** and **Trash**, choose **Photos**. Then choose your filters and order.
-2. Choose **Fullscreen photographs** in the Gallery toolbar, then choose **Play**. Opening fullscreen alone does not start playback.
-3. Choose **3s**, **5s** or **10s** for each photograph. The default is five seconds, starting when the preview is displayed.
-4. Choose **Pause** to stay on a photograph. Previous/Next also pauses playback; **Play** resumes with a full interval.
-5. Close fullscreen or press Escape to return to the workspace.
-
-The slideshow loops through current matching photographs.
-New arrivals and changed membership can appear as pages are read or on the next loop.
-Changing filters or order ends the run; choose Play to use the new query.
-Interval choices last only for the current fullscreen visit.
-
-In Gallery and Curation fullscreen, controls hide after three seconds of inactivity.
-Move the pointer, tap the photograph or press Tab to bring them back. The first tap wakes hidden controls without activating them.
-Keyboard-focused controls and actionable recovery messages stay visible.
+Playback loops through the current results. Changing the filters or order ends the run. To show hidden controls, tap the photograph, move the pointer or press Tab.
 
 ## Resume after an interruption
 
-Switching away from the tab or losing the connection pauses playback.
-Wait for the workspace to reconnect and refresh, then choose Play when you are ready.
-Playback never resumes automatically after an interruption.
+Switching tabs or losing the connection pauses playback. Wait for the workspace to reconnect. If a preview or the sequence fails to load, choose **Retry** when offered. Choose **Play** to resume.
 
-If a preview fails or takes longer than 15 seconds, use the viewer's retry action.
-After the photograph recovers, choose Play to continue.
-A failed preview does not mean the original photograph has been deleted.
+<a id="viewing-does-not-change-your-photographs"></a>
 
-If the slideshow cannot load its sequence, choose **Retry** in the viewer.
-When it reports that the sequence is available, choose **Play** to continue.
-
-## Viewing does not change your photographs
-
-Playback uses authorized previews, with the full photograph fitted against black.
-It does not rate, release or deliver photographs, and it does not extend their availability.
-Favorite remains a separate action; read [Favorites and retention](./gallery.md#keep-a-favorite) for its limits.
-Removed photographs are no longer available for playback.
-
-Curation and Trash do not offer playback, and video playback and shared invitation galleries are not available.
+Viewing a photograph or playing a slideshow does not extend its storage lifetime. [How Favorites affect retention](#keep-a-favorite).

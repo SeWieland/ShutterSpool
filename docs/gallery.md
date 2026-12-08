@@ -28,7 +28,7 @@
 
 ## Save or share a JPEG on Android
 
-[Save or share a JPEG on Android](site/content/use/android.md#save-or-share-a-jpeg-on-android).
+[Save or share a JPEG on Android](site/content/use/index.md#save-or-share-a-jpeg-on-android).
 
 ## Move selected photographs to Trash
 

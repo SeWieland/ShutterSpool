@@ -5,10 +5,9 @@ description: Use the profile from your workspace Owner or Administrator to send 
 
 ## Send a test photograph
 
-1. Get the server hostname, control port, Source username and password from your Owner or Administrator. Setting up your own workspace? [Create a Source for the camera](../admin/index.md#create-a-source-for-the-camera).
-2. In the camera’s FTP settings, enter that hostname, port and Source login. Use passive mode, explicit FTPS and certificate validation. Send to the server’s root folder. On the Sony α7C, leave **Specify Directory** empty.
-3. For the first transfer, select one JPEG or one RAW+JPEG shot. On the α7C, use the protected-files transfer group with just that shot protected. Select **RAW+JPEG** to send both files. Wait for the transfers to finish.
-4. In the same workspace, open **Gallery → Photos**. Check the original filenames against the shot on the camera. [Save the JPEG on your phone](./index.md#download-the-jpeg-on-your-phone) or [rate the pair and send both originals to folders](./delivery.md).
+1. Get the server hostname, control port and Source login from your Owner or Administrator. If you manage the workspace yourself, [create a camera Source](../admin/index.md#create-a-source-for-the-camera).
+2. In your camera’s FTP settings, enter the supplied hostname, port, username and password. Choose **explicit FTPS**, enable passive mode and keep server certificate validation on. Use the server root as the upload directory. If the camera needs a trusted root, [check the public certificate with the operator](#ftps-certificate-preparation).
+3. Select one new shot and transfer its JPEG, or choose both RAW and JPEG. When the transfer finishes, open **Gallery** in the same workspace, choose **Photos** if shown and check the filenames against the camera. [Save the JPEG on your phone](./index.md#download-the-jpeg-on-your-phone) or [rate and release the pair](./delivery.md#rate-and-release-the-shot).
 
 If you cannot sign in to the Source, have the Owner or Administrator check its enabled state, saved profile and credentials. Ask the deployment operator to check the hostname, port and certificate trust if the secure connection fails. [Find a missing photograph or preview](./gallery.md#find-a-missing-photograph).
 
@@ -40,6 +39,7 @@ For a Let’s Encrypt/X1 endpoint, check the [official ISRG Root X1 information]
 
 In **Network → FTP Transfer Func. → Server Setting**, set **Passive Mode** and **Secure Protocol** to **On**. Set **Root Certificate Error** to **Does Not Connect**. For a required root import, copy the public root to the card root as `cacert.pem`, then choose **Network → Imp Root Certificate**. Import may replace trust used by other FTP profiles.
 
+- To send one shot with the protected-files transfer group, protect just that shot and select **RAW+JPEG** to send both files.
 - Leave **Specify Directory** empty and choose **Directory Hierarchy → Standard**. Use **Same as in Camera** only if you want to keep the incoming card folder labels. Delivery folders are set by workspace rules.
 - Choose **Same File Name → Overwrite** to keep incoming names. ShutterSpool retains each accepted upload as a separate original, including repeat uploads. **Does Not Overwrite** numbers repeated filenames on the camera.
 - Use **Only Non-transfer** for routine batches, **Only Failed Transfer** to retry failures, and **All** only for an intentional resend. A full resend can create another Asset.

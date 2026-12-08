@@ -1,32 +1,39 @@
 ---
 title: Rate and release a RAW+JPEG shot
-description: Follow one photograph from the camera to a RAW folder for editing and a JPEG folder for sharing.
+description: Send one shot to a RAW folder for editing and a JPEG folder for sharing, then check both copies.
 ---
 
 <a id="set-up-the-folder-before-release"></a>
 
-As a **Curator**, start with a **Manual** camera Source. Ask your Owner or Administrator for its connection profile and the tag for the two folders. Setting up the workspace yourself? [Connect the first camera](../admin/index.md#create-a-source-for-the-camera) and [set up the RAW and JPEG rules](../admin/delivery.md#send-raw-and-jpeg-to-separate-folders) before releasing the shot.
+As a **Curator**, ask your Owner or Administrator for a **Manual** camera Source and the tag that sends originals to the two folders. Setting up the workspace yourself? [Connect the first camera](../admin/index.md#create-a-source-for-the-camera) and [set up the RAW and JPEG rules](../admin/delivery.md#send-raw-and-jpeg-to-separate-folders) before release.
 
-## Send a photograph and check the files
+<a id="send-a-photograph-and-check-the-files"></a>
 
-1. On the Sony α7C with firmware 2.03, use the supplied standard FTPS profile on the local network. Shoot one RAW+JPEG pair. Protect just that shot, then transfer the protected files with **RAW+JPEG** selected. For first-time connection settings, [send a test photograph](./camera.md#send-a-test-photograph).
-2. In **Curation**, open the shot. Look for both originals, for example `DSC01234.ARW` and `DSC01234.JPG`. Choose **4 stars**. In **Add a tag…**, enter the routing tag (for example, `send-to-studio`) and tap the plus button. If the files appear as separate photographs, rate and tag each one.
+## Send the pair
 
-   ![The Curation editor shows the orange mug, both variants held, four selected stars and the send-to-studio tag.](../../public/media/curation-rating.webp)
+Shoot one RAW+JPEG photograph. Transfer **both** camera files using the supplied standard explicit FTPS profile. If the camera is new to this workspace, [set up the secure connection](./camera.md#send-a-test-photograph).
 
-   The screenshots use a generated photograph sent over FTPS by a test client. [Open the full-size Curation screen](../../public/media/curation-rating.webp).
+## Rate and release the shot
 
-3. Once the edits have saved, choose **Release now** for each waiting photograph. Release fixes the rating, tags and routing context used to send the originals. If the Source already released the shot, [check its release policy](../admin/index.md#choose-when-photographs-release) before trying a new one.
-4. In **Gallery → Photos**, tap the photograph’s delivery-status icon. If it is hidden, turn on **Appearance → Show details**. In **Delivery details**, check for **RAW · Delivered** and **JPEG · Delivered**. With separate photographs, open each one. An Owner or Administrator can inspect the destination and recorded paths. Someone with access to those folders can verify both files there.
+1. In **Curation**, open the shot and check for both originals. Choose a rating, for example four stars. Enter the routing tag (here, `send-to-studio`) in **Add a tag…** and tap the plus button. If the files appear as separate photographs, rate and tag each one.
+2. Wait for the edits to save, then choose **Release now** for each waiting photograph. An [Immediate Source](../admin/index.md#choose-when-photographs-release) releases automatically. Use a new shot from a Manual Source if you need to edit before release.
 
-   ![Delivery details shows a green double check and Delivered for RAW and for JPEG.](../../public/media/delivery-outcomes.webp)
+[![Curation shows the orange mug, RAW and JPEG held together, four stars and the send-to-studio tag.](../../public/media/curation-rating.webp)](../../public/media/curation-rating.webp)
 
-   [Open the full-size delivery results](../../public/media/delivery-outcomes.webp).
+The example uses a generated photograph sent over FTPS by a test client.
+
+## Check each original in Gallery
+
+In **Gallery**, choose **Photos** if shown, then tap the shot’s delivery-status icon. If it is hidden, turn on **Appearance → Show details**. Look for **Delivered** beside both **RAW** and **JPEG** in **Delivery details**. For separately grouped files, check each photograph.
+
+![Delivery details shows Delivered for both RAW and JPEG.](../../public/media/delivery-outcomes.webp)
+
+A Viewer can check outcomes for photographs they can see. Ask an Owner or Administrator for the recorded destination and path. Someone with access to the folders can verify both files there.
 
 ## When one original is still waiting
 
-**Queued**, **Delivering** or **Retry scheduled** means that original still has work outstanding. Reopen **Delivery details** to check again. For **Delivery failed**, a Curator can choose **Retry now** when offered to retry the recorded target. For **Delivery needs checking**, ask an Owner or Administrator to check the destination for an existing copy first.
+- **Queued**, **Delivering** or **Retry scheduled** — Reopen **Delivery details** later to check that original.
+- **Delivery failed** — A Curator can choose **Retry now** when offered to retry the recorded target. For **Delivery needs checking**, ask an Owner or Administrator to check the destination for an existing copy first.
+- **No matching delivery rule** — No folder copy was scheduled. Ask an Owner or Administrator to check the tag and rules. You can still [download the JPEG](./index.md#download-the-jpeg-on-your-phone).
 
-**No matching delivery rule** means release scheduled no folder copy for that shot. Ask the Owner or Administrator to check the tag and rules. In the meantime, [download the JPEG from Gallery](./index.md#download-the-jpeg-on-your-phone).
-
-A **Viewer** can open the same status on photographs their workspace lets them see. Ask a Curator to rate, release or retry. Keep an independent copy of originals you need to keep. Workspace cleanup can eventually reclaim a shot even with unfinished delivery. [Check Trash and recovery](./trash.md).
+Keep an independent copy of originals you need to keep. Workspace cleanup can eventually reclaim a shot with unfinished delivery. [Check Trash and recovery](./trash.md).

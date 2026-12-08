@@ -16,7 +16,7 @@ Wait for the test to confirm the saved settings are writable. The installation o
 
 1. Under **Rules**, choose **Add rule**, open **New rule** and choose **Add condition**. Set **Fact** to `tags`, **Condition** to `contains` and **Value** to `send-to-studio`.
 2. Leave **Filename template** as `{suppliedName}` to keep each original’s camera filename. Choose **Save rules**.
-3. Return to the destination’s **Settings** and choose **Enable destination**. Tell the photographer to [tag and release the shot, then check each original](../use/delivery.md#send-a-photograph-and-check-the-files).
+3. Return to the destination’s **Settings** and choose **Enable destination**. Tell the photographer to [tag and release the shot, then check each original](../use/delivery.md#rate-and-release-the-shot).
 
 ShutterSpool uses the settings in effect when the photograph is released. If your first shot was already released before setup, try the rule with a new shot from a Manual Source.
 

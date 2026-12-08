@@ -79,6 +79,10 @@ browserTest('the first transfer and desktop topic navigation work without JavaSc
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://docs.shutterspool.com/use')
   const topics = page.getByRole('navigation', { name: 'Manual topics' })
   assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
+  const firstTopics = await topics.getByRole('list').first().getByRole('link').evaluateAll(links => links.map(link => link.pathname))
+  assert.deepEqual(firstTopics.slice(0, 3), ['/use', '/use/camera', '/use/delivery'])
+  await page.getByRole('heading', { name: 'In your browser', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'In the Android app', exact: true }).waitFor()
   await page.getByRole('link', { name: 'Connect your first camera', exact: true }).click()
   await page.getByRole('heading', { level: 1, name: 'Connect the first camera to your workspace' }).waitFor()
   await topics.locator('a[href="/operate"]').click()
@@ -90,24 +94,24 @@ browserTest('the phone walkthrough links the first shot to its rating and both d
   await page.getByRole('main').getByRole('link', { name: 'rate and release a RAW+JPEG shot' }).click()
   const guide = page.getByRole('article')
   await guide.getByRole('heading', { name: 'Rate and release a RAW+JPEG shot' }).waitFor()
-  for (const label of [/Curation editor/, /Delivery details shows/]) {
+  for (const label of [/Curation shows/, /Delivery details shows/]) {
     const screen = guide.getByRole('img', { name: label })
     await screen.scrollIntoViewIfNeeded()
     await screen.evaluate(image => image.decode())
     assert.ok(await screen.evaluate(image => image.width <= image.naturalWidth))
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  for (const [label, file] of [
-    ['Open the full-size Curation screen', 'curation-rating.webp'],
-    ['Open the full-size delivery results', 'delivery-outcomes.webp'],
-  ]) {
-    await guide.getByRole('link', { name: label }).press('Enter')
-    await page.waitForURL(url => url.pathname === '/media/' + file)
-    await page.goBack()
-  }
+  const fullSize = guide.getByRole('link', { name: /Curation shows/ })
+  await fullSize.press('Enter')
+  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.goBack()
+  await fullSize.click()
+  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.goBack()
   await page.setViewportSize({ width: 1280, height: 840 })
   const panel = guide.getByRole('img', { name: /Delivery details shows/ })
   assert.ok(await panel.evaluate(image => image.width === image.naturalWidth))
+  assert.equal(await panel.evaluate(image => image.closest('a,button,[aria-haspopup]')), null)
 }, { viewport: { width: 320, height: 786 }, hasTouch: true })
 
 browserTest('the manual header and footer link to the public repository', async (page) => {

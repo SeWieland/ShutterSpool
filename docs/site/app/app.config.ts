@@ -6,5 +6,6 @@ export default defineAppConfig({
   github: false,
   ui: {
     colors: { primary: 'blue', neutral: 'zinc' },
+    prose: { img: { defaultVariants: { zoom: false } } },
   },
 })

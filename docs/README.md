@@ -5,7 +5,7 @@
 [Save a camera photo to your phone](site/content/use/index.md). For camera settings and tested models, see [camera compatibility](site/content/use/camera.md).
 
 - [Prepare a Collection for a shoot](collections.md#prepare-a-collection-before-shooting).
-- [Inspect or download photographs in the browser Gallery](site/content/use/gallery.md) or [save a JPEG on Android](site/content/use/android.md#save-or-share-a-jpeg-on-android).
+- [Inspect or download photographs in the browser Gallery](site/content/use/gallery.md) or [browse offline previews on Android](site/content/use/android.md#browse-saved-photos-offline-on-android).
 - [Send tagged originals to a folder and check their delivery](site/content/use/delivery.md).
 - [Recover a photograph from Trash](site/content/use/trash.md).
 
