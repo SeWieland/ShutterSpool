@@ -26,8 +26,6 @@ export default defineNuxtConfig({
   vue: { compilerOptions: { isCustomElement: tag => tag === 'likec4-view' } },
   devtools: { enabled: false },
   telemetry: false,
-  // Markdown screenshots use their original pixels at every display density.
-  image: { densities: [1] },
   appConfig: {
     // Docus otherwise embeds Git metadata from the enclosing checkout.
     github,
