@@ -62,13 +62,14 @@ jobs:
           npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
           npm ci --engine-strict --ignore-scripts
           npm ci --prefix model --engine-strict --ignore-scripts
-      - name: Test documentation build and version helpers
+      - name: Test documentation helpers and diagram rendering
         run: |
           mkdir -p "$RUNNER_TEMP/docs-coverage"
           node --test --experimental-test-coverage \
             --test-coverage-include 'build/**' --test-coverage-include 'shared/**' \
+            --test-coverage-include 'model/manual-view.mjs' \
             --test-reporter spec --test-reporter-destination stdout \
-            --test-reporter lcov --test-reporter-destination "$RUNNER_TEMP/docs-node.info" tests/*.test.mjs
+            --test-reporter lcov --test-reporter-destination "$RUNNER_TEMP/docs-node.info" tests/*.test.mjs model/tests/*.test.mjs
           sed 's@^SF:@SF:docs/site/@' "$RUNNER_TEMP/docs-node.info" > "$RUNNER_TEMP/docs-coverage/docs-node.info"
       - name: Install Chromium
         run: npx --no playwright install --with-deps chromium
