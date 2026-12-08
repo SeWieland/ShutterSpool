@@ -1,24 +1,10 @@
 <script setup lang="ts">
 import type { ContentNavigationItem } from '@nuxt/content'
+import { manualNavigationGroups } from '../../shared/navigation.mjs'
 
 const navigation = inject<Ref<ContentNavigationItem[]>>('navigation')
 const route = useRoute()
-const sections = [
-  { title: 'Use Cases', path: '/use' },
-  { title: 'Workspace Administration', path: '/admin' },
-  { title: 'Operating ShutterSpool', path: '/operate' },
-  { title: 'Development', path: '/develop' },
-]
-const useOrder = ['/use', '/use/camera', '/use/delivery', '/use/gallery', '/use/android', '/use/trash', '/use/workspace']
-const rank = new Map(useOrder.map((path, index) => [path, index]))
-const groups = computed(() => sections.map(section => {
-  const item = navigation?.value?.find(item => item.path === section.path)
-  const pages = item?.children ?? (item ? [item] : [])
-  if (section.path === '/use') {
-    return { ...section, pages: pages.toSorted((a, b) => (rank.get(a.path) ?? rank.size) - (rank.get(b.path) ?? rank.size)) }
-  }
-  return { ...section, pages }
-}))
+const groups = computed(() => manualNavigationGroups(navigation?.value))
 </script>
 
 <template>
