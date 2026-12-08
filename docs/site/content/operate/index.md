@@ -15,6 +15,6 @@ Keep the ZIP with its matching manifest and cache the pinned container images fo
 
 - [Replace certificates after draining transfers](../../../../deploy/certificates/README.md#controlled-replacement).
 - [Stop writers and take a complete backup](../../../../deploy/operations/README.md#stop-writers-before-capture).
-- Before [privacy erasure](../../../../docs/retention.md#permanent-deletion-and-privacy-erasure), check all original variants and active preservation holds. Stop on an unresolved hold. An erasure also rules out recovery from earlier backups.
+- Before [privacy erasure](../admin/retention.md#permanent-deletion-and-privacy-erasure), check all original variants and active preservation holds. Stop on an unresolved hold. An erasure also rules out recovery from earlier backups.
 - Before staging a restore, [check recovery eligibility](../../../../deploy/operations/README.md#restore-into-an-isolated-candidate). If the backup or erasure history is uncertain, leave the original intact and the candidate sealed.
 - [Check the manifest's supported predecessor](../../../../deploy/operations/README.md#upgrade-and-rollback) before upgrading.

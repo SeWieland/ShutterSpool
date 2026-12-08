@@ -82,9 +82,9 @@ Run `aspire stop` in `src/ShutterSpool.AppHost` when you finish. It leaves local
 
 ## Find the code to change
 
-Before changing a project reference, check [where Server may reference Infrastructure](./architecture.md#project-dependencies). Before changing a media endpoint, follow [the protected read and its denied branch](./architecture.md#workspace-access).
+Before changing a project reference, check [where Server may reference Infrastructure](./architecture.md#where-may-server-reference-infrastructure). Before changing a media endpoint, follow [the protected read and its denied branch](./architecture.md#when-may-a-protected-read-return-media).
 
-For changes to an upload, trace [acceptance and recovery](./architecture.md#acceptance-and-recovery), then [release and delivery](./architecture.md#release-and-delivery). Use the [source map](../../../../src/README.md) to find the owning component and its local check. For Android, start with the [Mobile guide](../../../../src/ShutterSpool.Mobile/README.md#build-and-check).
+For changes to an upload, trace [acceptance and recovery](./architecture.md#what-does-a-successful-camera-upload-reply-acknowledge), then [release and delivery](./architecture.md#what-survives-an-uncertain-destination-write). Use the [source map](../../../../src/README.md) to find the owning component and its local check. For Android, start with the [Mobile guide](../../../../src/ShutterSpool.Mobile/README.md#build-and-check).
 
 ## Edit the manual
 

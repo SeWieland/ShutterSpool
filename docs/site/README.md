@@ -27,10 +27,10 @@ Open the `manual` endpoint from the Aspire resource list. When finished, stop th
 ```sh
 npm test
 npm run build
-python -m http.server 8080 --bind 127.0.0.1 --directory .output/public
+python -c "import mimetypes, runpy; mimetypes.add_type('image/webp', '.webp'); runpy.run_module('http.server', run_name='__main__')" 8080 --bind 127.0.0.1 --directory .output/public
 ```
 
-Open `http://127.0.0.1:8080`. The Python 3 standard library server serves `.output/public` on loopback and returns HTTP 404 for missing pages. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. A hosted edition requires a completed release and its matching source, package and release notes.
+Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. A hosted edition requires a completed release and its matching source, package and release notes.
 
 For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The sample uses a fictional tag.
 
@@ -53,11 +53,11 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 ## Author content
 
-Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md) and [Development](content/develop/index.md), in that order. Put new tasks under the section that [owns them](../style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
+Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md) and [Development](content/develop/index.md), in that order. Put new tasks under the section that [owns them](../contributing/style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
 
 Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `../admin/index.md#create-a-source-for-the-camera`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
 
-Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../style.md#documentation-ownership) for pictures and diagrams.
+Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../contributing/style.md#documentation-ownership) for pictures and diagrams.
 
 The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The exact current edition opens the relevant hosted page. The archive list uses verified topic paths for published releases. Unsupported, missing and development versions offer an explicit preview and the published release list.
 

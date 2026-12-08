@@ -1,25 +1,23 @@
 ---
 title: Save a camera photo to your phone
-description: Send one shot from your camera, then download the JPEG from Gallery. You can do this before release, even if your workspace has no delivery destinations.
+description: Save the JPEG from Gallery before release, even when your workspace has no delivery destinations.
 ---
 
-<a id="check-a-new-transfer"></a>
+For your first transfer, [send one picture from the camera](./camera.md#send-a-test-photograph) with JPEG selected. Setting up your own workspace? [Connect your first camera](../admin/index.md#create-a-source-for-the-camera).
 
-Have the camera settings from your workspace Owner or Administrator? [Send one picture from the camera](./camera.md#send-a-test-photograph). Choose a JPEG or include it with your RAW file.
+## In your browser
 
-Setting up your own workspace? [Connect your first camera](../admin/index.md). Once its test JPEG appears in Gallery, you’re ready to download it.
+Open **Gallery → Photos** as a Curator, Administrator or Owner. Tap the photograph, then **Download photograph**. Choose **Original JPEG** for the camera file with its embedded metadata, or **Default JPEG** or **HQ JPEG** for a smaller sharing copy.
 
-## Download the JPEG on your phone
+If prompted, tap **Save file** or **Send to browser**. Look in the folder you chose or your browser’s **Downloads**. For a large file or a batch, see [browser download options and limits](./gallery.md#download-photographs).
 
-1. On your phone, sign in to the workspace as a Curator, Administrator or Owner. In **Gallery → Photos**, tap the photograph, then tap **Download photograph** (the down arrow).
-2. Choose **Original JPEG** for the full-resolution camera file, including its embedded metadata. If prompted, tap **Save file** or **Send to browser**. Open the saved file in your phone browser’s **Downloads** or the folder you chose.
+## In the Android app
 
-For a smaller copy, choose **HQ JPEG** (up to 4,096 pixels on the long side) or **Default JPEG** (up to 2,048). Browsers without a streaming file picker accept files of known size up to 64 MiB. Owners and Administrators can also download a retained RAW file by choosing its filename. [More download options](../../../gallery.md#download-photographs)
+In the [Android development app](../../../../src/ShutterSpool.Mobile/README.md#connect-and-sign-in), open the photograph while connected. Curators, Administrators and Owners can save and share JPEGs. A Viewer needs the workspace’s [Viewer JPEG permission](../admin/viewers.md#let-viewers-save-jpegs-on-android).
 
-## Send the originals to a folder, too
+- **Download JPEG** — Choose the JPEG size, then a folder in the Android file picker. Wait for **JPEG saved**. If the write fails, check the folder for a partial file before trying again.
+- **Share JPEG** — Choose the JPEG size, then the recipient in the Android share sheet. Check the recipient app for the result. **Original JPEG** can include location metadata.
 
-To send a folder copy, use a camera Source with **Manual** release and [tag the originals for delivery](./delivery.md). If you release a shot without a destination, its Gallery status becomes **No matching delivery rule**. No folder copy was scheduled. The photograph is still available to download from Gallery.
+For automatic delivery to editing and sharing folders, [rate and release a RAW+JPEG shot](./delivery.md).
 
-<a id="restore-a-capture-from-trash"></a>
-
-[Restore a Capture from Trash](./trash.md)
+Missing a shot? [Find it in Gallery](./gallery.md#find-a-missing-photograph) or [restore it from Trash](./trash.md).

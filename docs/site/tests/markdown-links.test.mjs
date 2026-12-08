@@ -10,7 +10,7 @@ test('renders revision-relative Markdown without editing its source', () => {
   const links = [
     { type: 'link', url: './camera.md#send-a-test-photograph' },
     { type: 'definition', url: '../operate/index.md' },
-    { type: 'link', url: '../../../../docs/gallery.md#check-focus-in-the-browser' },
+    { type: 'link', url: '../../../../docs/contributing/logging.md#event-id-ranges' },
     { type: 'link', url: 'https://example.test/a.md' },
     { type: 'link', url: '#same-page' },
     { type: 'link', url: './camera.md?from=manual#setup' },
@@ -24,7 +24,7 @@ test('renders revision-relative Markdown without editing its source', () => {
   assert.deepEqual(links.map(node => node.url ?? node.value), [
     '/use/camera#send-a-test-photograph',
     '/operate',
-    `${source}/docs/gallery.md#check-focus-in-the-browser`,
+    `${source}/docs/contributing/logging.md#event-id-ranges`,
     'https://example.test/a.md',
     '#same-page',
     '/use/camera?from=manual#setup',
@@ -60,9 +60,9 @@ test('rewrites links for each manual article and appends its own source link', (
 })
 
 test('leaves unowned Markdown untouched by both build hooks', () => {
-  const file = markdownFile('docs/gallery.md')
-  const tree = { type: 'root', children: [{ type: 'link', url: './retention.md' }] }
-  const content = { path: '/gallery', body: { value: [['h1', { id: 'gallery' }, 'Gallery']] } }
+  const file = markdownFile('docs/contributing/style.md')
+  const tree = { type: 'root', children: [{ type: 'link', url: './ui.md' }] }
+  const content = { path: '/style', body: { value: [['h1', { id: 'style' }, 'Style']] } }
   const original = structuredClone({ tree, content })
   const render = manualMarkdown()
 

@@ -79,11 +79,42 @@ browserTest('the first transfer and desktop topic navigation work without JavaSc
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://docs.shutterspool.com/use')
   const topics = page.getByRole('navigation', { name: 'Manual topics' })
   assert.deepEqual(await topics.getByRole('heading').allTextContents(), manualSections)
+  const firstTopics = await topics.getByRole('list').first().getByRole('link').evaluateAll(links => links.map(link => link.pathname))
+  assert.deepEqual(firstTopics.slice(0, 3), ['/use', '/use/camera', '/use/delivery'])
+  await page.getByRole('heading', { name: 'In your browser', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'In the Android app', exact: true }).waitFor()
   await page.getByRole('link', { name: 'Connect your first camera', exact: true }).click()
   await page.getByRole('heading', { level: 1, name: 'Connect the first camera to your workspace' }).waitFor()
   await topics.locator('a[href="/operate"]').click()
   assert.equal(new URL(page.url()).pathname.replace(/\/$/, ''), '/operate')
 }, { javaScriptEnabled: false })
+
+browserTest('the phone walkthrough links the first shot to its rating and both delivery outcomes', async (page) => {
+  await page.goto(new URL('/', origin).href)
+  await page.getByRole('main').getByRole('link', { name: 'rate and release a RAW+JPEG shot' }).click()
+  const guide = page.getByRole('article')
+  await guide.getByRole('heading', { name: 'Rate and release a RAW+JPEG shot' }).waitFor()
+  for (const label of [/Curation shows/, /Delivery details shows/]) {
+    const screen = guide.getByRole('img', { name: label })
+    await screen.scrollIntoViewIfNeeded()
+    await screen.evaluate(image => image.decode())
+    assert.ok(await screen.evaluate(image => image.width <= image.naturalWidth))
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const fullSize = guide.getByRole('link', { name: /Curation shows/ })
+  await fullSize.press('Enter')
+  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.goBack()
+  await fullSize.tap()
+  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.goBack()
+  await page.setViewportSize({ width: 1280, height: 840 })
+  const panel = guide.getByRole('img', { name: /Delivery details shows/ })
+  await panel.scrollIntoViewIfNeeded()
+  await panel.evaluate(image => image.decode())
+  assert.equal(await panel.evaluate(image => image.width), 342)
+  assert.equal(await panel.evaluate(image => image.closest('a,button,[aria-haspopup]')), null)
+}, { viewport: { width: 320, height: 786 }, hasTouch: true })
 
 browserTest('the manual header and footer link to the public repository', async (page) => {
   await page.goto(new URL('/', origin).href)
@@ -129,8 +160,7 @@ browserTest('a reader follows guide links and finds photographer and administrat
   await page.setViewportSize({ width: 320, height: 786 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.equal(await page.locator('link[rel=alternate][type="text/markdown"]').count(), 0)
-  const guideLink = await page.getByRole('link', { name: 'See tested camera conditions and model-specific instructions' }).getAttribute('href')
-  assert.equal(guideLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/camera-compatibility.md#camera-setup`)
+  await page.getByRole('heading', { name: 'Which cameras have been tested?' }).waitFor()
   const sourceLink = await page.getByRole('link', { name: 'Read the Markdown source' }).getAttribute('href')
   assert.equal(sourceLink, `https://github.com/SeWieland/ShutterSpool/blob/${sourceCommit}/docs/site/content/use/camera.md`)
 
@@ -188,7 +218,8 @@ browserTest('a deep link and camera reload stay readable when the search data fa
 })
 
 browserTest('a contributor explores project dependencies and returns to the article', async (page) => {
-  await page.goto(new URL('/develop/architecture#project-dependencies', origin).href)
+  await page.goto(new URL('/develop/architecture#where-may-server-reference-infrastructure', origin).href)
+  await page.locator('h2:target').filter({ hasText: 'Where may Server reference Infrastructure?' }).waitFor()
   const view = page.locator('likec4-view[view-id="dependencies"]')
   const opener = view.getByRole('button', { name: 'Explore diagram' })
   await opener.press('Enter')
@@ -197,7 +228,7 @@ browserTest('a contributor explores project dependencies and returns to the arti
   await page.keyboard.press('Escape')
   await explorer.waitFor({ state: 'hidden' })
   assert.ok(await opener.evaluate(button => button.matches(':focus')))
-  assert.equal(new URL(page.url()).hash, '#project-dependencies')
+  assert.equal(new URL(page.url()).hash, '#where-may-server-reference-infrastructure')
 })
 browserTest('packaged procedures and their exact sources are readable without JavaScript or images', async (page) => {
   await page.route('**/*', route => route.request().resourceType() === 'image' ? route.abort() : route.continue())

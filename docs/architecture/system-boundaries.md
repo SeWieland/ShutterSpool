@@ -4,7 +4,7 @@ ShutterSpool runs as a modular monolith. The [architecture views](../site/conten
 
 ## Authority and dependency direction
 
-[Project dependencies](../site/content/develop/architecture.md#project-dependencies) identifies the sole Server area that may reference Infrastructure. [Storage authority](../site/content/develop/architecture.md#which-state-survives-a-restart) shows which data must survive a restart.
+[Project dependencies](../site/content/develop/architecture.md#where-may-server-reference-infrastructure) identifies the sole Server area that may reference Infrastructure. [Storage authority](../site/content/develop/architecture.md#which-state-survives-a-restart) shows which data must survive a restart.
 
 ## Domain vocabulary
 
@@ -25,11 +25,11 @@ ShutterSpool runs as a modular monolith. The [architecture views](../site/conten
 
 ### Acceptance is a promise about bytes and state
 
-[Recover an interrupted ingest](../site/content/develop/architecture.md#acceptance-and-recovery).
+[Recover an interrupted ingest](../site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge).
 
 ### Durable decisions outlive today's configuration
 
-[Follow the frozen release and recorded target](../site/content/develop/architecture.md#release-and-delivery).
+[Follow the frozen release and recorded target](../site/content/develop/architecture.md#what-survives-an-uncertain-destination-write).
 
 ### Disposable services can disappear
 
@@ -37,7 +37,7 @@ PostgreSQL scanning recovers missed worker wakeups. Clients reread authorized st
 
 ### Storage recovery must be deliberate
 
-[Check eligibility, protection and exact removal authority](../site/content/develop/architecture.md#retention-and-erasure).
+[Check eligibility, protection and exact removal authority](../site/content/develop/architecture.md#when-may-a-worker-remove-an-original).
 
 ## Persistence and atomic operations
 

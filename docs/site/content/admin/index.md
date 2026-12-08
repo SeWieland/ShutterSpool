@@ -16,4 +16,11 @@ Use the new Source credentials to [set up FTPS on the camera and send one select
 
 Open **Gallery → Photos** in the same workspace and check the photograph’s filename against the one on the camera. Owners and Administrators can see it before release, even with no delivery destination. If it is missing, check **Sources → General** for **Ingress enabled** and recheck the connection settings on the camera.
 
-To keep the JPEG on your phone, [download it from Gallery](../use/index.md#download-the-jpeg-on-your-phone). To send future originals to another folder, [set up a destination](./delivery.md) before release.
+To keep the JPEG on your phone, [download it from Gallery](../use/index.md#in-your-browser). To send future originals to another folder, [set up a destination](./delivery.md) before release.
+
+
+## Choose when photographs release
+
+In **Sources**, open the Source’s **General** settings. **Manual** lets the photographer rate and tag a new shot before choosing **Release now**. **Immediate** releases automatically, so configure its destination and rules before sending the shot. **Delay** gives a new shot a curation window. Changing the Source policy affects new Captures. Existing ones keep their release policy.
+
+To group new shots by shoot, [choose an incoming Collection for the Source](./collections.md#prepare-a-collection-before-shooting).

@@ -1,6 +1,6 @@
 # Persistence and recovery reference
 
-Read the [architecture guide](system-boundaries.md) and [core workflow](../core-workflow.md) first.
+Read the [architecture guide](system-boundaries.md) and [core workflow](../site/content/develop/architecture.md) first.
 This reference is for changing operations that cross database, filesystem or provider boundaries.
 The details here protect accepted media when an operation races another worker or stops between two durable writes.
 
@@ -33,7 +33,7 @@ Each Source selects one explicit `ConnectionProfile`; a camera login records the
 Changing the Source profile increments credential generation without changing the secret. Login and admission require the recorded profile to match the Source's current selection.
 Publication requires durable successful source correlation, not EOF or a file listing.
 Generic recovery skips camera receive-only operations; the [Infrastructure reference](../../src/ShutterSpool.Infrastructure/README.md#camera-ingress-receive-and-recovery) owns their exact custody/recovery states.
-The [acceptance sequence](../core-workflow.md#1-accept-responsibility-before-saying-success) explains why this differs from byte receipt.
+The [acceptance sequence](../site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) explains why this differs from byte receipt.
 SFTPGo has no spool mount; virtual directory operations never own media payloads.
 
 An internal, size-bounded spool continuation lets the admitted Application workflow finish without repeating the reserve decision; actual filesystem failures still propagate. Application grants Infrastructure access to this internal adapter port, while ordinary ingest callers retain admission checks.
@@ -74,5 +74,5 @@ Local erasure and suppression-package persistence share the scoped EF context be
 Keep one transaction owner within each operation.
 Erasure clears copied Collection facts in release/routing history and resets the retained redacted Capture's membership to the built-in Collection; it does not erase shared Collection configuration.
 
-For policy and recovery promises, use the [retention guide](../retention.md).
+For policy and recovery promises, use the [retention guide](../site/content/admin/retention.md).
 For spool states, provider evidence and explicit restore configuration, use the [Infrastructure reference](../../src/ShutterSpool.Infrastructure/README.md).

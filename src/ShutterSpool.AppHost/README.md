@@ -1,6 +1,6 @@
 # ShutterSpool.AppHost
 
-AppHost wires the local Server, Web, PostgreSQL, Valkey, Keycloak, Imaginary and opt-in camera edges. Publish mode builds the Compose resource graph. Use the [project dependency view](../../docs/site/content/develop/architecture.md#project-dependencies) to locate each owner.
+AppHost wires the local Server, Web, PostgreSQL, Valkey, Keycloak, Imaginary and opt-in camera edges. Publish mode builds the Compose resource graph. Use the [project dependency view](../../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) to locate each owner.
 
 ## Build a Compose package
 
@@ -12,7 +12,7 @@ Use the SDK in [global.json](../../global.json), the CLI pin in the [release too
 python3 tools/build-release.py --version 0.1.0-alpha.1 --revision <exact-commit-sha> --image-digest sha256:<image-digest> --output <new-output-directory>
 ```
 
-The builder validates HEAD and pins the supplied digest. Verify the image source identity before running it. See [package checks](../../tests/README.md#public-python-and-shell-checks), [installation](../../deploy/README.md) and [the release workflow](../../docs/release-policy.md#publish-from-a-version-tag).
+The builder validates HEAD and pins the supplied digest. Verify the image source identity before running it. See [package checks](../../tests/README.md#public-python-and-shell-checks), [installation](../../deploy/README.md) and [the release workflow](../../docs/contributing/release-policy.md#publish-from-a-version-tag).
 
 ## Start the development environment
 

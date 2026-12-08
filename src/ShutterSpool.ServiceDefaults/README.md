@@ -4,4 +4,4 @@ ServiceDefaults owns shared .NET health and OpenTelemetry setup. `/health/live` 
 
 ## Build and checks
 
-Use the [solution build and Integration test commands](../../tests/README.md#net-suites) for the Server health behavior. The [project dependency view](../../docs/site/content/develop/architecture.md#project-dependencies) shows where hosts consume these defaults.
+Use the [solution build and Integration test commands](../../tests/README.md#net-suites) for the Server health behavior. The [project dependency view](../../docs/site/content/develop/architecture.md#where-may-server-reference-infrastructure) shows where hosts consume these defaults.

@@ -17,12 +17,12 @@ See the guides below for their configuration and compatibility limits.
 ## Start here
 
 Find the [guide for your task](docs/README.md) in Use Cases, Workspace Administration, Operating ShutterSpool or Development.
-To prepare a workspace for camera uploads, [connect the first camera](docs/site/content/admin/index.md). Check [camera compatibility](docs/camera-compatibility.md) for tested models and firmware.
+To prepare a workspace for camera uploads, [connect the first camera](docs/site/content/admin/index.md). Check [camera compatibility](docs/site/content/use/camera.md#which-cameras-have-been-tested) for tested models and firmware.
 For a basic installation, start with the [packaged setup TL;DR](deploy/README.md#tldr).
-[Operator instructions](docs/setup/README.md) cover configuration, supported recovery and incompatible older-data transitions. A locally built package is not a published release.
+For upgrades, backups and recovery, use the [operator procedures](deploy/operations/README.md). A locally built package is not a published release.
 
 Developers can [understand the architecture](docs/architecture/system-boundaries.md),
-[follow a photograph through the code](docs/core-workflow.md), then
+[follow a photograph through the code](docs/site/content/develop/architecture.md), then
 [run the development environment](src/ShutterSpool.AppHost/README.md).
 The [source map](src/README.md) and [test guide](tests/README.md) locate implementation and checks.
 

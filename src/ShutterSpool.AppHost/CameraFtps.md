@@ -56,7 +56,7 @@ Skip the wait for each disabled edge. AppHost validates the new files when it re
 
 ## Older cameras with legacy ciphers
 
-Check the latest firmware and retry standard FTPS first. Consult the [observed camera results](../../docs/camera-compatibility.md) before enabling the separate compatibility edge. Allow TCP 2138 and 2139–2154 only from the camera LAN. Use the same stop and start procedure to apply the new profile.
+Check the latest firmware and retry standard FTPS first. Consult the [observed camera results](../../docs/site/content/use/camera.md#which-cameras-have-been-tested) before enabling the separate compatibility edge. Allow TCP 2138 and 2139–2154 only from the camera LAN. Use the same stop and start procedure to apply the new profile.
 
 ```powershell
 aspire secret set ShutterSpool:CameraIngress:Profiles:LegacyFtps:Enabled true --non-interactive
@@ -74,4 +74,4 @@ The Source must use **FTPS — compatibility (legacy)**, and the camera connects
 
 Use [camera ingress settings](CameraIngressConfiguration.cs) for overrides and limits. Enabled profiles require disjoint control and passive ports. `EdgeBufferBytes` limits disposable buffering per edge. Server's upload admission limit is shared.
 
-Retain the spool and PostgreSQL state together across restarts. The [acceptance and recovery view](../../docs/site/content/develop/architecture.md#acceptance-and-recovery) follows the private receive and completion calls through durable publication.
+Retain the spool and PostgreSQL state together across restarts. The [acceptance and recovery view](../../docs/site/content/develop/architecture.md#what-does-a-successful-camera-upload-reply-acknowledge) follows the private receive and completion calls through durable publication.

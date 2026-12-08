@@ -14,7 +14,7 @@ Keep the persistent base64-encoded 32-byte `ShutterSpool:Security:EncryptionKey`
 
 ## Workspace permissions and membership
 
-[Workspace access](../../docs/site/content/develop/architecture.md#workspace-access) describes the read boundary. [WorkspaceAccessEndpoints](Api/Workspaces/WorkspaceAccessEndpoints.cs) enforces named operation policies. Access mutations require an operation identity and expected revision. Reuse the same identity and inputs for uncertain results. A role-based denial leaves existing membership intact. The last active Owner cannot leave or be demoted or removed.
+[Workspace access](../../docs/site/content/develop/architecture.md#when-may-a-protected-read-return-media) describes the read boundary. [WorkspaceAccessEndpoints](Api/Workspaces/WorkspaceAccessEndpoints.cs) enforces named operation policies. Access mutations require an operation identity and expected revision. Reuse the same identity and inputs for uncertain results. A role-based denial leaves existing membership intact. The last active Owner cannot leave or be demoted or removed.
 
 ## Workspace invitations
 
@@ -30,11 +30,11 @@ Management requests use `X-ShutterSpool-Workspace`. Only live transport accepts 
 
 ### Camera request scope
 
-[Camera and management requests](../../docs/site/content/develop/architecture.md#camera-and-management-requests) traces the guards in [WorkspaceIngressMiddleware](Security/WorkspaceIngressMiddleware.cs). Unknown routes and untrusted callbacks fail before tenant scope is bound.
+[Camera and management requests](../../docs/site/content/develop/architecture.md#where-do-camera-and-management-requests-enter) traces the guards in [WorkspaceIngressMiddleware](Security/WorkspaceIngressMiddleware.cs). Unknown routes and untrusted callbacks fail before tenant scope is bound.
 
 ## Camera credentials
 
-`ShutterSpool:CameraCredentials:MinimumPasswordLength` defaults to 12, range 1–128. A lower value deliberately weakens subsequent provisioning. Existing passwords remain valid. Generated passwords appear once, and custom passwords remain write-only. After an uncertain change, reread Source configuration before replacing a lost password. Replacement affects new transfers on every device sharing the Source. Already admitted transfers retain their completion guarantees. [Source endpoints](Api/Sources/SourceEndpoints.cs) · [Credential handling](../../docs/site/content/develop/architecture.md#credential-handling)
+`ShutterSpool:CameraCredentials:MinimumPasswordLength` defaults to 12, range 1–128. A lower value deliberately weakens subsequent provisioning. Existing passwords remain valid. Generated passwords appear once, and custom passwords remain write-only. After an uncertain change, reread Source configuration before replacing a lost password. Replacement affects new transfers on every device sharing the Source. Already admitted transfers retain their completion guarantees. [Source endpoints](Api/Sources/SourceEndpoints.cs) · [Credential handling](../../docs/site/content/develop/architecture.md#which-secret-can-be-recovered)
 
 ## Private Capture previews
 
@@ -44,7 +44,7 @@ Every availability or ETag check requires current workspace access. Specify `sou
 
 ## Private Capture downloads
 
-[Download admission](Api/Captures/CaptureDownloadEndpoint.cs) checks current permission and Active Capture availability after waiting for capacity or the original-file lock. Viewer JPEG downloads require workspace permission. Arbitrary Asset selection requires Owner or Administrator. A full slot returns 429 with `Retry-After`. [Download choices](../../docs/gallery.md#download-photographs)
+[Download admission](Api/Captures/CaptureDownloadEndpoint.cs) checks current permission and Active Capture availability after waiting for capacity or the original-file lock. Viewer JPEG downloads require workspace permission. Arbitrary Asset selection requires Owner or Administrator. A full slot returns 429 with `Retry-After`. [Download choices](../../docs/site/content/use/gallery.md#download-photographs)
 
 ## Capture inbox and live updates
 
@@ -54,11 +54,11 @@ The authorized `/live/changes` SignalR hub closes at token expiry and rechecks a
 
 ## Collections API
 
-[Collection endpoints](Api/Collections/CollectionEndpoints.cs) and [Capture move endpoints](Api/Captures/CaptureCollectionEndpoints.cs) separate Collection management from permitted curation moves. A valid bulk request can partially commit. Reread affected Captures and retry only unresolved items at reviewed revisions. [Collection workflow](../../docs/collections.md)
+[Collection endpoints](Api/Collections/CollectionEndpoints.cs) and [Capture move endpoints](Api/Captures/CaptureCollectionEndpoints.cs) separate Collection management from permitted curation moves. A valid bulk request can partially commit. Reread affected Captures and retry only unresolved items at reviewed revisions. [Collection workflow](../../docs/site/content/admin/collections.md)
 
 ## Retention API
 
-Use the [retention guide](../../docs/retention.md) for lifetimes and action consequences. [Capture retention endpoints](Api/Captures/CaptureRetentionEndpoints.cs) distinguish Trash Restore from curation Restore. [Settings preview](Api/Captures/RetentionSettingsEndpoints.cs) checks saved and proposed limits. Unknown accounting cannot prove headroom. [Privacy erasure endpoints](Api/Retention/PrivacyErasureEndpoints.cs) report separately confirmed progress per local surface.
+Use the [retention guide](../../docs/site/content/admin/retention.md) for lifetimes and action consequences. [Capture retention endpoints](Api/Captures/CaptureRetentionEndpoints.cs) distinguish Trash Restore from curation Restore. [Settings preview](Api/Captures/RetentionSettingsEndpoints.cs) checks saved and proposed limits. Unknown accounting cannot prove headroom. [Privacy erasure endpoints](Api/Retention/PrivacyErasureEndpoints.cs) report separately confirmed progress per local surface.
 
 ## Delivery work
 
