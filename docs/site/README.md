@@ -69,7 +69,7 @@ The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?ver
 
 ## Edit architecture views
 
-Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` validate the model and generate the local web component with the locked LikeC4 1.61.1. To run just that step from `docs/site`, use `npm run diagrams`. The [model build script](model/package.json) runs `likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js .`. Commit the model and its article together. The generated script belongs to the static artifact.
+Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` generate the local web component with the locked LikeC4 1.61.1. Run `npm run diagrams` to regenerate the component on its own, or `npm --prefix model run validate` for model diagnostics. Commit the model and its article together. The generated script belongs to the static artifact.
 
 To embed a view, give its Markdown link a paragraph of its own. Use the model's view ID after `likec4:` in the link title. The optional GitHub line range lets a source reader jump to the same decision. For example, from [the architecture article](content/develop/architecture.md):
 
