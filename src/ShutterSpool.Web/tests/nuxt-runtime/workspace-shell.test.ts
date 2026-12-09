@@ -6,13 +6,13 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { nextTick } from 'vue';
 
 const fixtures = vi.hoisted(() => ({
-    discovery: vi.fn(), restore: vi.fn(), signOut: vi.fn(), refresh: vi.fn(), depart: vi.fn(),
+    discovery: vi.fn(), restore: vi.fn(), interactiveSignIn: vi.fn(), signOut: vi.fn(), refresh: vi.fn(), depart: vi.fn(),
 }));
 vi.mock('../../app/lib/session', async () => {
     const { shallowRef, ref } = await import('vue');
     return {
         session: shallowRef(), accessMessage: ref(''), restoring: ref(false),
-        onAccessLost: () => () => {}, signIn: vi.fn(), signOut: fixtures.signOut, restoreSession: fixtures.restore,
+        onAccessLost: () => () => {}, signIn: fixtures.interactiveSignIn, signOut: fixtures.signOut, restoreSession: fixtures.restore,
     };
 });
 vi.mock('../../app/lib/workspace-access', async () => {
@@ -84,6 +84,7 @@ async function shell(
     selected: string | null,
     read = async () => discovery,
     readAccess: () => Promise<{ role: string }> = async () => ({ role: 'Owner' }),
+    path = selected === null ? capture : `/captures/photo?tab=details&workspace=${selected || 'invalid'}#preview`,
 ) {
     const startingPath = router.currentRoute.value.fullPath;
     const cleanup: (() => void)[] = [];
@@ -95,7 +96,6 @@ async function shell(
         }
     };
     restore.push(dispose);
-    const path = selected === null ? capture : `/captures/photo?tab=details&workspace=${selected || 'invalid'}#preview`;
     await router.push(path);
     history.replaceState(history.state, '', path);
     vi.resetModules();
@@ -157,6 +157,24 @@ async function shell(
         close: async () => { restore.splice(restore.indexOf(dispose), 1); await dispose(); },
     };
 }
+
+test('the login link opens interactive sign-in once with a clean workspace return URL', async () => {
+    const returnPath = `/?workspace=${first}`;
+    const signInLocations: string[] = [];
+    fixtures.interactiveSignIn.mockImplementation(() => {
+        signInLocations.push(location.pathname + location.search);
+    });
+    const direct = await shell(null, undefined, undefined, `${returnPath}&login=1`);
+    await vi.waitFor(() => assert.deepEqual(signInLocations, [returnPath]));
+    assert.deepEqual(fixtures.restore.mock.calls, []);
+    await vi.waitFor(() => direct.button('Sign in'));
+    await direct.close();
+
+    const ordinary = await shell(null, undefined, undefined, returnPath);
+    await vi.waitFor(() => ordinary.button('Sign in'));
+    assert.deepEqual(signInLocations, [returnPath]);
+    assert.deepEqual(fixtures.restore.mock.calls, [[returnPath]]);
+});
 
 test('sole-workspace entry preserves a mixed-case Capture link before private access and opens that Capture', async () => {
     const pending = Promise.withResolvers<typeof discovery>();
