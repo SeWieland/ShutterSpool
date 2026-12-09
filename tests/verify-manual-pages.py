@@ -136,7 +136,15 @@ class ManualPages(unittest.TestCase):
             log = f"Created deployment for {COMMIT}, ID: 18"
             with self.assertRaisesRegex(ValueError, "definitive failure"):
                 repair(second, TAG, "failure", 13, log, '{"status":"deployment_lost"}', abandon=True)
-            repair(second, TAG, "failure", 13, log, '{"status":"deployment_content_failed"}', abandon=True)
+            with self.assertRaisesRegex(ValueError, "explicitly authorize"):
+                repair(second, TAG, "failure", 13, log, '{"status":"deployment_content_failed"}')
+            expired = 'No artifacts named "github-pages" were found for this workflow run.'
+            with self.assertRaisesRegex(ValueError, "No definitive outcome"):
+                repair(second, TAG, "failure", 13, expired + "\nCreating Pages deployment with payload:", abandon=True)
+            with self.assertRaisesRegex(ValueError, "explicitly authorize"):
+                repair(second, TAG, "failure", 13, expired)
+            repair(second, TAG, "failure", 13, expired, abandon=True)
+            self.assertEqual(pages.read(path / "state.json")["desired"], first)
             self.assertNotIn(second, pages.read(path / "state.json")["served"])
             pages.stage(path, path / "second", "publish", second, TAG, 14)
             confirm(second)

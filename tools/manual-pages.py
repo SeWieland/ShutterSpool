@@ -232,6 +232,10 @@ def deployment_succeeded(pending):
     # A runner can lose contact after Pages accepts a deployment. Check the provider's final result.
     log = subprocess.check_output(["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"], text=True)
     created = re.findall(r"Created deployment for [0-9a-f]{40}, ID: ([a-zA-Z0-9-]+)", log)
+    # deploy-pages checks for its named artifact before sending the creation request.
+    missing_artifact = 'No artifacts named "github-pages" were found for this workflow run.' in log
+    if not created and missing_artifact and "Creating Pages deployment with payload:" not in log:
+        return False
     if not created and re.search(r"Failed to create deployment \(status: (?:400|403|404|422)\)", log):
         return False
     if len(created) != 1:

@@ -63,6 +63,8 @@ Configure GitHub Pages to use GitHub Actions, the custom domain `docs.shutterspo
 
 If a switch loses its confirmation, later switches stop. Open the recorded run and attempt, check the Pages deployment step and compare the live `/edition.json` with the pending and previous archives. Dispatch `recover` with the pending tag and digest. A successful Pages step restores rollback eligibility without republishing. When the request definitely failed and the prior site still serves, select **abandon_failed**. Recovery checks the exact attempt and terminal provider result before restoring the previous publication state. An ambiguous outcome keeps the switch pending. Retry a failed publication in a fresh dispatch after recovery.
 
+If the `github-pages` artifact expired while awaiting approval, the deployment step reports that it could not find the artifact. Use **abandon_failed** when recovery verifies that the step stopped before requesting deployment. A fresh publication dispatch stages the stored archive again.
+
 The workflow retains immutable assets from earlier switches. If the combined site approaches the host's size limit, leave the current generation serving while the maintainer selects a retention or hosting change.
 
 ## Author content
