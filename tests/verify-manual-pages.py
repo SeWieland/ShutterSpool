@@ -29,7 +29,22 @@ store = module("manual-pages-store")
 COMMIT = "a" * 40
 TAG = "v99.0.0-rehearsal.2"
 PREVIOUS = "v99.0.0-rehearsal.1"
-BODY = "Synthetic release.\n\nLimitation: sample media only.\n\nMaintainer note: keep the original."
+BODY = """## Install and recover
+
+- [Install the Compose package](deploy/README.md).
+- [Recover an installation](https://docs.shutterspool.com/operate/recovery).
+
+**Operator note:** Preserve the original recovery set.
+
+![Unloaded example image](https://example.invalid/release-image.png)
+
+<iframe src="https://example.invalid/release-frame"></iframe>
+
+::navigation-list
+::
+
+[Unsupported link](data:text/plain,example)
+"""
 
 
 def inputs(path, tag=TAG, commit=COMMIT):

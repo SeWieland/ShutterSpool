@@ -101,6 +101,10 @@ def finish(directory, public):
         raise ValueError("Generated HTML and release metadata differ.")
     assets = public / "edition-assets" / edition["generation"]
     assets.mkdir(parents=True, exist_ok=True)
+    original_notes = data["body"].encode("utf-8")
+    if hashlib.sha256(original_notes).hexdigest() != edition["notesSha256"]:
+        raise ValueError("The published notes do not match the edition digest.")
+    (assets / "release-notes.txt").write_bytes(original_notes)
     if not any((public / "_nuxt").glob("*.js")):
         raise ValueError("Missing versioned client bundle.")
     for name in ("_nuxt", "architecture.js", "media", "__nuxt_content"):

@@ -65,7 +65,6 @@ export default defineNuxtConfig({
         sourceCommit,
       },
       assetBase,
-      releaseNotes: release?.body ?? '',
       archivedHelp: release?.archive ?? null,
     },
   },
@@ -77,7 +76,11 @@ export default defineNuxtConfig({
             instance: manualMarkdown,
             src: fileURLToPath(markdownPlugin).replaceAll('\\', '/'),
             // Nuxt Content hashes Markdown options rather than the transform's source.
-            options: { revision: markdownRevision, assetBase },
+            options: {
+              revision: markdownRevision,
+              assetBase,
+              releaseNotes: release ? { body: release.body, sourceBase: `${github.url}/blob/${release.tag}/` } : null,
+            },
           },
         },
       },

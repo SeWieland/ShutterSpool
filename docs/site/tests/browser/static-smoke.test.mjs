@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -122,8 +123,27 @@ if (release) {
     await page.goto(new URL('/roadmap', origin).href)
     await page.getByRole('link', { name: `${version} · ${release.publishedAt.slice(0, 10)}` }).click()
     await page.getByRole('heading', { name: version, exact: true }).waitFor()
-    const body = await page.locator('.whitespace-pre-wrap').textContent()
-    assert.equal(body.replaceAll('\r\n', '\n'), release.body.replaceAll('\r\n', '\n'))
+    const identity = await (await page.request.get(new URL('/edition.json', origin).href)).json()
+    const originalNotes = await page.request.get(new URL(assetBase + '/release-notes.txt', origin).href)
+    assert.equal(originalNotes.status(), 200)
+    assert.deepEqual(await originalNotes.body(), Buffer.from(release.body))
+    assert.equal(identity.notesSha256, createHash('sha256').update(await originalNotes.body()).digest('hex'))
+    const notes = page.locator('.release-notes')
+    assert.equal(await notes.locator('iframe, script, img, video, audio, object, embed').count(), 0)
+    if (version === 'v99.0.0-rehearsal.2') {
+      await notes.getByRole('heading', { name: 'Install and recover' }).waitFor()
+      assert.equal(await notes.getByRole('listitem').count(), 2)
+      assert.equal(await notes.getByRole('link', { name: 'Install the Compose package' }).getAttribute('href'),
+        `${repository}/blob/${version}/deploy/README.md`)
+      assert.equal(await notes.getByRole('link', { name: 'Recover an installation' }).getAttribute('href'),
+        'https://docs.shutterspool.com/operate/recovery')
+      assert.equal(await notes.locator('strong').textContent(), 'Operator note:')
+      await notes.getByText('Preserve the original recovery set.', { exact: false }).waitFor()
+      await notes.getByText(/::navigation-list/).waitFor()
+      assert.equal(await notes.getByRole('link', { name: 'Unsupported link' }).count(), 0)
+      const roadmap = await (await page.request.get(new URL('/roadmap/', origin).href)).text()
+      assert.ok(!roadmap.includes('Preserve the original recovery set.'))
+    }
     assert.equal(await page.getByRole('link', { name: /Published .* on GitHub/ }).getAttribute('href'), `${repository}/releases/tag/${version}`)
     for (const selector of ['.manual-home img', 'link[rel=icon]']) {
       const file = await page.locator(selector).getAttribute(selector.includes('img') ? 'src' : 'href')

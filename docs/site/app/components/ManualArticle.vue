@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ path: string }>()
-const { edition, releaseNotes, assetBase } = useRuntimeConfig().public
+const { edition, assetBase } = useRuntimeConfig().public
 const { data: page } = await useAsyncData(`article:${props.path}`, () => queryCollection('docs').path(props.path).first())
 if (!page.value) {
   throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
@@ -38,7 +38,7 @@ useSeoMeta({
       <div v-if="path === '/changelog' && edition.kind === 'release'" class="manual-prose">
         <h2>{{ edition.version }}</h2>
         <p><a :href="`https://github.com/SeWieland/ShutterSpool/releases/tag/${edition.version}`">Published {{ edition.publishedAt?.slice(0, 10) }} on GitHub</a></p>
-        <div class="whitespace-pre-wrap">{{ releaseNotes }}</div>
+        <ContentRenderer :value="page" class="manual-prose release-notes" />
         <p>GitHub Pages hosts this manual and logs visitor IP addresses for security. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages data collection</a></p>
       </div>
       <ContentRenderer v-else :value="page" class="manual-prose" />

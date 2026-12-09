@@ -6,6 +6,29 @@ import manualMarkdown, { prepareOperatorPage, rewriteMarkdownLinks } from '../bu
 const repository = new URL('../../../', import.meta.url)
 const markdownFile = path => ({ path: fileURLToPath(new URL(path, repository)) })
 
+test('release notes preserve GitHub links and code while suppressing active content', () => {
+  const sourceBase = 'https://github.com/SeWieland/ShutterSpool/blob/v1.0.0/'
+  const body = [
+    '[Recovery][guide] · https://example.org/changes',
+    '[guide]: deploy/operations/README.md',
+    '![Offline][picture]',
+    '[picture]: https://example.org/image',
+    '<iframe src="https://example.org/frame"></iframe>',
+    '```vue additional-attributes\n<button>Example</button>\n```',
+  ].join('\n\n')
+  const tree = { children: [] }
+  manualMarkdown({ releaseNotes: { body, sourceBase } })(tree, markdownFile('docs/site/content/changelog.md'))
+  const nodes = tree.children.flatMap(node => [node, ...(node.children ?? [])])
+  assert.equal(nodes.find(node => node.type === 'definition' && node.identifier === 'guide').url, sourceBase + 'deploy/operations/README.md')
+  assert.ok(nodes.some(node => node.type === 'link' && node.url === 'https://example.org/changes'))
+  assert.ok(nodes.some(node => node.type === 'text' && node.value === 'Offline'))
+  assert.ok(!nodes.some(node => ['html', 'image', 'imageReference'].includes(node.type)))
+  const code = nodes.find(node => node.type === 'code')
+  assert.equal(code.value, '<button>Example</button>')
+  assert.equal(code.lang, null)
+  assert.equal(code.meta, null)
+})
+
 test('renders revision-relative Markdown without editing its source', () => {
   const links = [
     { type: 'link', url: './camera.md#send-a-test-photograph' },

@@ -64,6 +64,7 @@ Operators download `shutterspool-compose.zip` and `shutterspool-compose.zip.sha2
 
 GitHub is the canonical home of the release notes. The changelog for a published manual edition must use the GitHub Release body for that edition's exact tag.
 The [static preview changelog](../site/content/changelog.md) labels its edition as a preview and links to GitHub Releases.
+The published manual renders Markdown headings, lists and links offline. Use descriptive links for installation and recovery. Relative file links open the source at the release tag. To verify the original notes offline, compare the SHA-256 of the edition’s `edition-assets/<generation>/release-notes.txt` with `notesSha256` in `edition.json`.
 Each entry identifies version/date, useful highlights, important fixes, upgrade actions or breaking changes, known limitations and the complete technical change list.
 Omit empty sections and preserve security, media-loss and recovery consequences.
 Describe observable improvements instead of narrating commits or internal classes.
