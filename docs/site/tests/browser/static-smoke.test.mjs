@@ -71,7 +71,7 @@ test('the static edition identifies the checked-out revision and excludes indexi
   assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
 })
 
-const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Feedback']
+const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Roadmap', 'Feedback']
 
 browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
