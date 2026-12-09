@@ -62,8 +62,7 @@ Operators download `shutterspool-compose.zip` and `shutterspool-compose.zip.sha2
 
 ## Published notes
 
-GitHub is the canonical home of the release notes. The changelog for a published manual edition must use the GitHub Release body for that edition's exact tag.
-The [static preview changelog](../site/content/changelog.md) labels its edition as a preview and links to GitHub Releases.
+GitHub is the canonical home of the release notes. The [manual changelog](../site/content/changelog.md) links to GitHub Releases so readers can find the notes for their exact version.
 Each entry identifies version/date, useful highlights, important fixes, upgrade actions or breaking changes, known limitations and the complete technical change list.
 Omit empty sections and preserve security, media-loss and recovery consequences.
 Describe observable improvements instead of narrating commits or internal classes.

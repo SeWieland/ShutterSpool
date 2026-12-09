@@ -13,8 +13,9 @@ const mounted = shallowRef(false)
 const requested = computed(() => mounted.value ? route.query.version : undefined)
 const target = computed(() => resolveHelp(requested.value, camera.value ? 'camera' : 'general', edition.version))
 const heading = computed(() => camera.value ? 'Camera help' : 'Find help for your version')
+const manualLabel = edition.kind === 'current' ? 'Read the current manual' : 'Read the unreleased preview'
 
-useSeoMeta({ title: heading, description: 'Find the ShutterSpool manual that matches your installed version.' })
+useSeoMeta({ title: heading, description: 'Find the ShutterSpool manual that matches your installed version.', robots: 'noindex, follow' })
 
 onMounted(() => {
   mounted.value = true
@@ -40,7 +41,7 @@ watch(target, (match) => {
       <p v-else>Open Help from your installation to find the guide for its exact version.</p>
     </div>
     <ul class="help-choices">
-      <li><NuxtLink :to="camera ? '/use/camera' : '/'">Read the unreleased preview</NuxtLink></li>
+      <li><NuxtLink :to="camera ? '/use/camera' : '/'">{{ manualLabel }}</NuxtLink></li>
       <li><a href="https://github.com/SeWieland/ShutterSpool/releases">Find your version in the published releases</a></li>
     </ul>
   </article>

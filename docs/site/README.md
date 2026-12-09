@@ -30,7 +30,7 @@ npm run build
 python -c "import mimetypes, runpy; mimetypes.add_type('image/webp', '.webp'); runpy.run_module('http.server', run_name='__main__')" 8080 --bind 127.0.0.1 --directory .output/public
 ```
 
-Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. A hosted edition requires a completed release and its matching source, package and release notes.
+Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview and sample builds exclude sitemaps and use noindex.
 
 For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The sample uses a fictional tag.
 
@@ -51,6 +51,12 @@ npm run test:static
 
 The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>-attempt-<n>` after the checked-out revision and workflow attempt. The archive includes the tested HTML, search data, and assets. Source maps used for coverage stay out of the archive.
 
+## Publish the manual
+
+In the repository's Pages settings, select **GitHub Actions** as the source, set the custom domain to `docs.shutterspool.com`, and enforce HTTPS. Restrict the `github-pages` environment to `main`. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+The [Publish manual workflow](../../.github/workflows/manual-pages.yml) runs after pushes to `main`. To rebuild manually, choose **Run workflow** on `main` in the Actions tab. The workflow builds `docs/site/.output/public`, uploads it to Pages, and deploys it to the `github-pages` environment. The public manual includes a sitemap and records the source commit in `/edition.json`.
+
 ## Author content
 
 Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md), [Development](content/develop/index.md), [Roadmap](content/roadmap.md) and [Feedback](content/feedback.md), in that order. Put new tasks under the section that [owns them](../contributing/style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
@@ -59,11 +65,11 @@ Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Us
 
 Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../contributing/style.md#documentation-ownership) for pictures and diagrams.
 
-The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The exact current edition opens the relevant hosted page. The archive list uses verified topic paths for published releases. Unsupported, missing and development versions offer an explicit preview and the published release list.
+The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. Known historical tags link to their matching source documents. Other requests can open the current manual or the published release list.
 
 ## Edit architecture views
 
-Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` validate the model and generate the local web component with the locked LikeC4 1.61.1. To run just that step from `docs/site`, use `npm run diagrams`. The [model build script](model/package.json) runs `likec4 codegen webcomponent --customization ./manual-view.mjs -o ../public/architecture.js .`. Commit the model and its article together. The generated script belongs to the static artifact.
+Edit [architecture.c4](model/architecture.c4) to change a view or its relationships. Both `npm run dev` and `npm run build` generate the local web component with the locked LikeC4 1.61.1. Run `npm run diagrams` to regenerate the component on its own, or `npm --prefix model run validate` for model diagnostics. Commit the model and its article together. The generated script belongs to the static artifact.
 
 To embed a view, give its Markdown link a paragraph of its own. Use the model's view ID after `likec4:` in the link title. The optional GitHub line range lets a source reader jump to the same decision. For example, from [the architecture article](content/develop/architecture.md):
 

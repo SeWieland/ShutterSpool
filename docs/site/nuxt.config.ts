@@ -12,7 +12,8 @@ const markdownRevision = createHash('sha256')
   .update(JSON.stringify(operatorPages))
   .digest('hex')
 const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
-const sampleBuild = process.env.SHUTTERSPOOL_DOCS_SAMPLE === '1'
+const publishedBuild = process.env.SHUTTERSPOOL_DOCS_PUBLISHED === '1'
+const sampleBuild = !publishedBuild && process.env.SHUTTERSPOOL_DOCS_SAMPLE === '1'
 const coverageBuild = Boolean(process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE)
 const github = {
   owner: 'SeWieland',
@@ -44,12 +45,12 @@ export default defineNuxtConfig({
   },
   ogImage: { enabled: false },
   icon: { provider: 'server', fallbackToApi: false },
-  site: { name: 'ShutterSpool Manual', url: 'https://docs.shutterspool.com', indexable: false },
-  sitemap: { zeroPrerender: true, exclude: ['/**'] },
+  site: { name: 'ShutterSpool Manual', url: 'https://docs.shutterspool.com', indexable: publishedBuild },
+  sitemap: publishedBuild ? {} : { zeroPrerender: true, exclude: ['/**'] },
   runtimeConfig: {
     public: {
       edition: {
-        kind: sampleBuild ? 'sample' : 'preview',
+        kind: publishedBuild ? 'current' : sampleBuild ? 'sample' : 'preview',
         version: sampleBuild ? sample.version : null,
         sourceCommit,
       },
@@ -72,7 +73,7 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       routes: ['/help', '/help/camera', '/edition.json'],
-      ignore: ['/openapi.json', '/sitemap.xml'],
+      ignore: publishedBuild ? ['/openapi.json'] : ['/openapi.json', '/sitemap.xml'],
       autoSubfolderIndex: true,
       failOnError: true,
     },
