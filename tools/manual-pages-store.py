@@ -80,6 +80,12 @@ def save(directory, digest):
         (directory / "archived.txt").touch()
     cursor = directory / "cursor.txt"
     previous = cursor.read_text().strip() if cursor.exists() else None
+    state_file = directory / "state.json"
+    state = json.loads(state_file.read_bytes())
+    if state.get("pending"):
+        # Rerunning the deployment job can reuse the staging artifact from an earlier attempt.
+        state["pending"].update(run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"])
+        state_file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     cursor.write_text(put(directory, "state.json", "docs: record manual publication state", previous))
 
 

@@ -100,21 +100,57 @@ class ManualPages(unittest.TestCase):
             pages.stage(path, path / "first", "publish", first, PREVIOUS, 10)
             state = pages.read(path / "state.json")
             self.assertEqual(state["served"], [])
-            pages.write(path / "state.json", dict(state, served=[first]))
+            release = pages.read(path / "release.json")
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/manual"}):
+                for changed, tag_commit in ((dict(release, body="Edited during approval"), COMMIT),
+                                            (dict(release, draft=True), COMMIT), (release, "b" * 40)):
+                    with patch.object(pages.subprocess, "check_output", side_effect=[json.dumps(changed), tag_commit]):
+                        with self.assertRaises(ValueError):
+                            pages.recheck(path, first, PREVIOUS)
+                with patch.object(pages.subprocess, "check_output", side_effect=[json.dumps(release), COMMIT]):
+                    pages.recheck(path, first, PREVIOUS)
+            self.assertEqual(pages.read(path / "state.json"), state)
+            def confirm(digest):
+                selected = pages.read(path / "state.json")
+                pages.confirm(selected, digest)
+                pages.write(path / "state.json", selected)
+
+            def repair(digest, tag, conclusion, number, *extra, abandon=False):
+                selected = pages.read(path / "state.json")
+                selected["pending"].update(run="100", attempt="2")
+                pages.write(path / "state.json", selected)
+                jobs = {"jobs": [{"id": 101, "name": "deploy", "status": "completed", "steps": [
+                    {"name": "Deploy the complete generation", "conclusion": conclusion}]}]}
+                with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/manual"}):
+                    with patch.object(pages.subprocess, "check_output", side_effect=[json.dumps(jobs), *extra]) as api:
+                        pages.recover(path, digest, tag, abandon, number)
+                        self.assertIn("attempts/2/jobs", api.call_args_list[0].args[0][-1])
+
             second = candidate(TAG)
-            pages.stage(path, path / "interrupted", "publish", second, TAG, 11)
+            with self.assertRaisesRegex(ValueError, "pending"):
+                pages.stage(path, path / "unconfirmed", "publish", second, TAG, 11)
+            repair(first, PREVIOUS, "success", 11)
+            self.assertIn(first, pages.read(path / "state.json")["served"])
+            pages.stage(path, path / "interrupted", "publish", second, TAG, 12)
             self.assertEqual((path / "first/index.html").read_text(), PREVIOUS)
-            pages.stage(path, path / "second", "publish", second, TAG, 12)
+            log = f"Created deployment for {COMMIT}, ID: 18"
+            with self.assertRaisesRegex(ValueError, "definitive failure"):
+                repair(second, TAG, "failure", 13, log, '{"status":"deployment_lost"}', abandon=True)
+            repair(second, TAG, "failure", 13, log, '{"status":"deployment_content_failed"}', abandon=True)
+            self.assertNotIn(second, pages.read(path / "state.json")["served"])
+            pages.stage(path, path / "second", "publish", second, TAG, 14)
+            confirm(second)
             self.assertEqual((path / "second/edition-assets" / PREVIOUS / "search.txt").read_text(), PREVIOUS)
             with self.assertRaises(ValueError):
-                pages.stage(path, path / "stale", "publish", first, PREVIOUS, 13)
-            pages.stage(path, path / "restored", "rollback", first, PREVIOUS, 14)
+                pages.stage(path, path / "stale", "publish", first, PREVIOUS, 15)
+            pages.stage(path, path / "restored", "rollback", first, PREVIOUS, 16)
+            confirm(first)
             self.assertEqual((path / "restored/index.html").read_text(), PREVIOUS)
             self.assertEqual((path / "restored/edition-assets" / TAG / "search.txt").read_text(), TAG)
-            for mode, number in (("publish", 15), ("resume", 12)):
+            for mode, number in (("publish", 17), ("resume", 12)):
                 with self.assertRaises(ValueError):
                     pages.stage(path, path / "denied", mode, second, TAG, number)
-            pages.stage(path, path / "resumed", "resume", second, TAG, 16)
+            pages.stage(path, path / "resumed", "resume", second, TAG, 18)
             self.assertFalse(pages.read(path / "state.json")["hold"])
             data = pages.read(path / "release.json")
             pages.write(path / "release.json", dict(data, body="Changed notes"))

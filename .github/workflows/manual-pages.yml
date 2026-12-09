@@ -6,7 +6,7 @@ on:
       operation:
         description: Prepare a candidate, publish by digest, roll back, or resume after rollback
         type: choice
-        options: [prepare, publish, rollback, resume]
+        options: [prepare, publish, rollback, resume, recover]
         required: true
       tag:
         description: Exact completed product release tag
@@ -15,6 +15,10 @@ on:
         description: SHA-256 of the approved manual.tar.gz (except prepare)
       candidate_run:
         description: Successful prepare run ID (for an artifact not yet archived)
+      abandon_failed:
+        description: During recovery, abandon a provider-confirmed unsuccessful switch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,7 +94,7 @@ jobs:
           if-no-files-found: error
 
   stage:
-    if: github.repository == 'SeWieland/ShutterSpool' && github.ref == 'refs/heads/main' && inputs.operation != 'prepare'
+    if: github.repository == 'SeWieland/ShutterSpool' && github.ref == 'refs/heads/main' && inputs.operation != 'prepare' && inputs.operation != 'recover'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -159,7 +163,11 @@ jobs:
       - name: Persist the exact archive and reserve this switch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/manual-pages-store.py save journal "$DIGEST"
+        run: |
+          if [[ "$OPERATION" != rollback ]]; then
+            python tools/manual-pages.py recheck journal --digest "$DIGEST" --tag "$TAG"
+          fi
+          python tools/manual-pages-store.py save journal "$DIGEST"
       - name: Deploy the complete generation
         id: pages
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
@@ -168,4 +176,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tools/manual-pages.py confirm journal --digest "$DIGEST"
+          python tools/manual-pages-store.py save journal "$DIGEST"
+
+  recover:
+    if: github.repository == 'SeWieland/ShutterSpool' && github.ref == 'refs/heads/main' && inputs.operation == 'recover'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-pages
+    permissions:
+      actions: read
+      contents: write
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reconcile the exact pending attempt without switching sites
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ABANDON: ${{ inputs.abandon_failed }}
+        run: |
+          mkdir journal
+          python tools/manual-pages-store.py load journal "$DIGEST"
+          flags=()
+          if [[ "$ABANDON" == true ]]; then flags+=(--abandon-failed); fi
+          python tools/manual-pages.py recover journal --digest "$DIGEST" --tag "$TAG" --run-number "$GITHUB_RUN_NUMBER" "${flags[@]}"
           python tools/manual-pages-store.py save journal "$DIGEST"

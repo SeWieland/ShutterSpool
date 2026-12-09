@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import runpy
 import secrets
@@ -148,6 +149,8 @@ def transition(state, mode, digest, edition, run_number):
     version_key(tag)
     highest = state.get("highest")
     served = state.get("served", [])
+    if state.get("pending"):
+        raise ValueError("Recover the pending Pages switch before selecting another edition.")
     if run_number < state.get("runNumber", 0):
         raise ValueError("A later publication request has already reserved a switch.")
     if mode == "rollback":
@@ -162,7 +165,8 @@ def transition(state, mode, digest, edition, run_number):
         highest = {"tag": tag, "digest": digest}
     else:
         raise ValueError("Unknown publication operation.")
-    return dict(highest=highest, hold=mode == "rollback", desired=digest, served=served, runNumber=run_number,
+    previous = {key: state.get(key) for key in ("highest", "hold", "desired")}
+    return dict(highest=highest, hold=mode == "rollback", desired=digest, served=served, runNumber=run_number, pending={"previous": previous},
                 attempted=list(dict.fromkeys([*state.get("attempted", []), digest])))
 
 
@@ -181,24 +185,95 @@ def unpack(archive, public, *, cached_assets=False):
                 shutil.copyfileobj(source, target)
 
 
-def stage(directory, public, mode, digest, tag, run_number):
+def verified_archive(directory, digest):
     if not DIGEST.fullmatch(digest):
         raise ValueError("Invalid archive digest.")
-    state_path = directory / "state.json"
-    state = read(state_path) if state_path.exists() else {}
     archive = directory / (digest + ".tar.gz")
     if sha(archive) != digest:
         raise ValueError("Candidate archive digest mismatch.")
+    return archive
+
+
+def verify_release(edition, release, tag, commit):
+    current = identity(release, tag)
+    if edition["version"] != tag or any(edition[key] != current[key] for key in ("publishedAt", "packageSha256", "notesSha256")):
+        raise ValueError("Published notes or package changed after preparation.")
+    if edition["sourceCommit"] != commit:
+        raise ValueError("The tag moved after preparation.")
+
+
+def recheck(directory, digest, tag):
+    version_key(tag)
+    with tarfile.open(verified_archive(directory, digest), "r:gz") as artifact:
+        edition = json.load(artifact.extractfile("./edition.json"))
+    repo = os.environ["GITHUB_REPOSITORY"]
+    release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]))
+    commit = subprocess.check_output(["gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha"], text=True).strip()
+    verify_release(edition, release, tag, commit)
+
+
+def confirm(state, digest):
+    if state.get("desired") != digest or not state.get("pending"):
+        raise ValueError("Deployment confirmation belongs to another operation.")
+    state["served"] = list(dict.fromkeys([*state["served"], digest]))
+    del state["pending"]
+
+
+def deployment_succeeded(pending):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    endpoint = f"repos/{repo}/actions/runs/{pending['run']}/attempts/{pending['attempt']}/jobs"
+    jobs = json.loads(subprocess.check_output(["gh", "api", endpoint]))["jobs"]
+    job = next(job for job in jobs if job["name"] == "deploy" and job["status"] == "completed")
+    step = next(step for step in job["steps"] if step["name"] == "Deploy the complete generation")
+    if step["conclusion"] == "success":
+        return True
+    if step["conclusion"] == "skipped":
+        return False
+    # A runner can lose contact after Pages accepts a deployment. Check the provider's final result.
+    log = subprocess.check_output(["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"], text=True)
+    created = re.findall(r"Created deployment for [0-9a-f]{40}, ID: ([a-zA-Z0-9-]+)", log)
+    if not created and re.search(r"Failed to create deployment \(status: (?:400|403|404|422)\)", log):
+        return False
+    if len(created) != 1:
+        raise ValueError("No definitive outcome for this Pages request.")
+    status = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/pages/deployments/{created[0]}"]))["status"]
+    if status == "succeed":
+        return True
+    if status in {"deployment_failed", "deployment_perms_error", "deployment_content_failed", "deployment_cancelled"}:
+        return False
+    raise ValueError("The provider has no definitive failure or success for this Pages request.")
+
+
+def recover(directory, digest, tag, abandon, run_number):
+    state_file = directory / "state.json"
+    state = read(state_file)
+    if state.get("desired") != digest or not state.get("pending") or run_number <= state["runNumber"]:
+        raise ValueError("Select the pending archive in a fresh recovery dispatch.")
+    with tarfile.open(verified_archive(directory, digest), "r:gz") as artifact:
+        edition = json.load(artifact.extractfile("./edition.json"))
+    if edition["version"] != tag:
+        raise ValueError("Pending archive tag mismatch.")
+    if deployment_succeeded(state["pending"]):
+        confirm(state, digest)
+    elif abandon:
+        state.update(state["pending"]["previous"])
+        del state["pending"]
+    else:
+        raise ValueError("Inspect the pending Pages attempt and explicitly authorize abandonment if it failed.")
+    state["runNumber"] = run_number
+    write(state_file, state)
+
+
+def stage(directory, public, mode, digest, tag, run_number):
+    state_path = directory / "state.json"
+    state = read(state_path) if state_path.exists() else {}
+    archive = verified_archive(directory, digest)
     unpack(archive, public)
     edition = read(public / "edition.json")
     if edition["version"] != tag:
         raise ValueError("The artifact has a different product tag.")
     if mode != "rollback":
-        release = identity(read(directory / "release.json"), tag)
-        if any(edition[key] != release[key] for key in ("publishedAt", "packageSha256", "notesSha256")):
-            raise ValueError("Published notes or package changed after preparation.")
-        if edition["sourceCommit"] != (directory / "tag-commit").read_text().strip():
-            raise ValueError("The tag moved after preparation.")
+        verify_release(edition, read(directory / "release.json"), tag, (directory / "tag-commit").read_text().strip())
     desired = transition(state, mode, digest, edition, run_number)
     for previous in state.get("attempted", []):
         if previous == digest:
@@ -214,13 +289,14 @@ def stage(directory, public, mode, digest, tag, run_number):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["prepare", "finish", "stage", "confirm"])
+    parser.add_argument("command", choices=["prepare", "finish", "stage", "recheck", "confirm", "recover"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--public", type=Path)
     parser.add_argument("--tag")
     parser.add_argument("--mode")
     parser.add_argument("--digest")
     parser.add_argument("--run-number", type=int)
+    parser.add_argument("--abandon-failed", action="store_true")
     args = parser.parse_args()
     if args.command == "prepare":
         prepare(args.directory, args.tag)
@@ -228,10 +304,12 @@ if __name__ == "__main__":
         finish(args.directory, args.public)
     elif args.command == "stage":
         stage(args.directory, args.public, args.mode, args.digest, args.tag, args.run_number)
+    elif args.command == "recheck":
+        recheck(args.directory, args.digest, args.tag)
+    elif args.command == "recover":
+        recover(args.directory, args.digest, args.tag, args.abandon_failed, args.run_number)
     else:
         state_file = args.directory / "state.json"
         state = read(state_file)
-        if state["desired"] != args.digest:
-            raise ValueError("Deployment confirmation belongs to another operation.")
-        state["served"] = list(dict.fromkeys([*state["served"], args.digest]))
+        confirm(state, args.digest)
         write(state_file, state)
