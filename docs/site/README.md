@@ -30,7 +30,7 @@ npm run build
 python -c "import mimetypes, runpy; mimetypes.add_type('image/webp', '.webp'); runpy.run_module('http.server', run_name='__main__')" 8080 --bind 127.0.0.1 --directory .output/public
 ```
 
-Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview builds exclude sitemaps and use noindex. A hosted edition requires a completed release and its matching source, package and release notes.
+Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview and sample builds exclude sitemaps and use noindex.
 
 For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The sample uses a fictional tag.
 
@@ -51,21 +51,11 @@ npm run test:static
 
 The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>-attempt-<n>` after the checked-out revision and workflow attempt. The archive includes the tested HTML, search data, and assets. Source maps used for coverage stay out of the archive.
 
-## Publish or restore a manual edition
+## Publish the manual
 
-Use the **Publish manual edition** workflow on `main`. Its `prepare` operation takes a completed GitHub Release tag. It verifies the Compose archive, manifest, tag and final notes, builds from the tag and checks the static files in Chromium. The run summary identifies the archive SHA-256. Download `manual-candidate` and inspect the edition, roadmap, Feedback, changelog, search and Help before the first cutover.
+In the repository's Pages settings, select **GitHub Actions** as the source, set the custom domain to `docs.shutterspool.com`, and enforce HTTPS. Restrict the `github-pages` environment to `main`. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-Configure GitHub Pages to use GitHub Actions, the custom domain `docs.shutterspool.com` and enforced HTTPS. Restrict its `github-pages` environment to `main` and require the designated reviewer. Keep the `manual-pages-archive` data branch available to the trusted publisher and restrict other writers. The workflow creates this branch on the first authorized switch and stores each selected archive by SHA-256, independently of Actions artifact expiry.
-
-1. For a reviewed archive, dispatch `publish` with its exact tag, SHA-256 and preparation run ID. Review the staged identity before approving the deployment environment. After approval, the publisher rechecks the completed release, tag, package and notes against the selected archive before reserving the switch.
-2. To restore a previously deployed edition, dispatch `rollback` with its original tag and archive SHA-256. Cached pages can still load their own scripts, search database, images, diagrams and route data. Check `/edition.json`, the changelog and both Help routes after the switch.
-3. Rollback pauses forward publication. Dispatch `resume` for the latest selected release or a newer completed release, with its exact digest. A stored archive needs no preparation run ID. A later reservation rejects stale workflow reruns.
-
-If a switch loses its confirmation, later switches stop. Open the recorded run and attempt, check the Pages deployment step and compare the live `/edition.json` with the pending and previous archives. Dispatch `recover` with the pending tag and digest. A successful Pages step restores rollback eligibility without republishing. When the request definitely failed and the prior site still serves, select **abandon_failed**. Recovery checks the exact attempt and terminal provider result before restoring the previous publication state. An ambiguous outcome keeps the switch pending. Retry a failed publication in a fresh dispatch after recovery.
-
-If the `github-pages` artifact expired while awaiting approval, the deployment step reports that it could not find the artifact. Use **abandon_failed** when recovery verifies that the step stopped before requesting deployment. A fresh publication dispatch stages the stored archive again.
-
-The workflow retains immutable assets from earlier switches. If the combined site approaches the host's size limit, leave the current generation serving while the maintainer selects a retention or hosting change.
+The [Publish manual workflow](../../.github/workflows/manual-pages.yml) runs after pushes to `main`. To rebuild manually, choose **Run workflow** on `main` in the Actions tab. The workflow builds `docs/site/.output/public`, uploads it to Pages, and deploys it to the `github-pages` environment. The public manual includes a sitemap and records the source commit in `/edition.json`.
 
 ## Author content
 
@@ -75,7 +65,7 @@ Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Us
 
 Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../contributing/style.md#documentation-ownership) for pictures and diagrams.
 
-The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The exact current edition opens the relevant hosted page. The archive list uses verified topic paths for published releases. Unsupported, missing and development versions offer an explicit preview and the published release list.
+The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. Known historical tags link to their matching source documents. Other requests can open the current manual or the published release list.
 
 ## Edit architecture views
 

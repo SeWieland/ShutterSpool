@@ -104,20 +104,6 @@ jobs:
           name: docs-site-${{ steps.checkout.outputs.commit }}-attempt-${{ github.run_attempt }}
           path: docs/site/.output/public/
           if-no-files-found: error
-      - name: Rehearse a release edition with public synthetic inputs
-        env:
-          SHUTTERSPOOL_DOCS_SOURCE_COMMIT: ${{ steps.checkout.outputs.commit }}
-        run: |
-          edition="$RUNNER_TEMP/manual-rehearsal"
-          python ../../tests/verify-manual-pages.py --fixture "$edition" "$SHUTTERSPOOL_DOCS_SOURCE_COMMIT"
-          export SHUTTERSPOOL_DOCS_RELEASE="$edition/manual.json"
-          npm run build
-          python ../../tools/manual-pages.py finish "$edition" --public .output/public
-          python -m http.server 8080 --bind 127.0.0.1 --directory .output/public &
-          server=$!
-          trap 'kill "$server"' EXIT
-          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8080/edition.json
-          npm run test:static
 
   verify:
     needs: docs
@@ -188,7 +174,6 @@ jobs:
           test_status=0
           python -m coverage run --include='tools/*.py' tests/verify-release-build.py || test_status=$?
           python -m coverage run --append --include='tools/*.py' tests/verify-play-publish.py || test_status=$?
-          python -m coverage run --append --include='tools/*.py' tests/verify-manual-pages.py || test_status=$?
           if [ -s "$COVERAGE_FILE" ]; then
             python -m coverage xml -o "$RUNNER_TEMP/ci-coverage/python.xml"
           fi

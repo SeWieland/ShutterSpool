@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{ view: string }>()
-const { edition, assetBase } = useRuntimeConfig().public
+const { edition } = useRuntimeConfig().public
 const colorMode = useColorMode()
 const frame = useTemplateRef<HTMLElement>('frame')
 const visible = ref(false)
@@ -44,7 +44,7 @@ onBeforeUnmount(() => {
 
 useHead(() => ({
   script: visible.value && !customElements.get('likec4-view')
-    ? [{ key: 'architecture-model', src: `${assetBase}/architecture.js?v=${edition.sourceCommit}`, defer: true }]
+    ? [{ key: 'architecture-model', src: `/architecture.js?v=${edition.sourceCommit}`, defer: true }]
     : [],
 }))
 </script>

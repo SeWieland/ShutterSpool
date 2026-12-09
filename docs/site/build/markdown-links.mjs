@@ -1,8 +1,5 @@
 import { posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fromMarkdown } from 'mdast-util-from-markdown'
-import { gfmFromMarkdown } from 'mdast-util-gfm'
-import { gfm } from 'micromark-extension-gfm'
 
 import { operatorPages } from '../shared/operator-pages.mjs'
 
@@ -15,44 +12,17 @@ function repositoryPath(path) {
   return '/' + relative(repositoryDir, path).replaceAll('\\', '/')
 }
 
-function releaseMarkdown({ body, sourceBase }) {
-  // Parse published notes as GitHub Markdown, independently of the manual's executable MDC syntax.
-  const tree = fromMarkdown(body, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
-  function safeNode(node) {
-    if (node.type === 'html') return []
-    if (node.type === 'image' || node.type === 'imageReference') {
-      return [{ type: 'text', value: node.alt ?? '' }]
-    }
-    if (node.children) node.children = node.children.flatMap(safeNode)
-    if (node.type === 'link' || node.type === 'definition') {
-      const target = URL.parse(node.url, sourceBase)
-      if (!target || !['https:', 'http:', 'mailto:'].includes(target.protocol)) return node.children ?? []
-      if (!node.url.startsWith('#')) node.url = target.href
-    }
-    if (node.type === 'code') {
-      node.lang = null
-      node.meta = null
-    }
-    return [node]
-  }
-  return tree.children.flatMap(safeNode)
-}
-
-export default function manualMarkdown({ assetBase = '', releaseNotes = null } = {}) {
+export default function manualMarkdown() {
   return (tree, file) => {
     if (!file.path) {
       return
     }
     const source = repositoryPath(file.path)
-    if (releaseNotes && source === contentRoot + 'changelog.md') {
-      tree.children = releaseMarkdown(releaseNotes)
-      return
-    }
     if (!source.startsWith(contentRoot) && !Object.hasOwn(operatorPages, source)) {
       return
     }
     const sourcePath = posix.relative(contentRoot, source)
-    rewriteMarkdownLinks(sourcePath, sourceUrl, assetBase)(tree)
+    rewriteMarkdownLinks(sourcePath, sourceUrl)(tree)
     tree.children.push({
       type: 'paragraph',
       children: [{
@@ -87,7 +57,7 @@ function embedArchitectureView(node, sourceUrl) {
   }
 }
 
-export function rewriteMarkdownLinks(sourcePath, sourceUrl, assetBase = '') {
+export function rewriteMarkdownLinks(sourcePath, sourceUrl) {
   function visit(node) {
     if (['link', 'definition', 'image'].includes(node.type) && node.url && !/^(?:[/#?]|[a-z][a-z\d+.-]*:)/i.test(node.url)) {
       const delimiter = node.url.search(/[?#]/)
@@ -97,7 +67,7 @@ export function rewriteMarkdownLinks(sourcePath, sourceUrl, assetBase = '') {
       if (node.type !== 'image' && Object.hasOwn(operatorPages, destination)) {
         node.url = operatorPages[destination] + suffix
       } else if (destination.startsWith(publicRoot)) {
-        node.url = assetBase + destination.slice(publicRoot.length - 1) + suffix
+        node.url = destination.slice(publicRoot.length - 1) + suffix
       } else if (node.type !== 'image' && destination.startsWith(contentRoot) && destination.endsWith('.md')) {
         const route = destination.slice(contentRoot.length - 1).replace(/(?:\/index)?\.md$/, '')
         node.url = (route || '/') + suffix

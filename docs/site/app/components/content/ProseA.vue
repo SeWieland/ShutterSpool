@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ href?: string, target?: string }>()
-const { edition, assetBase } = useRuntimeConfig().public
+const { edition } = useRuntimeConfig().public
 const destination = computed(() => {
   const path = props.href
   if (path?.startsWith('/__source__/')) {
@@ -14,7 +14,7 @@ const destination = computed(() => {
   <NuxtLink
     :href="destination"
     :target="props.target"
-    :external="destination?.startsWith(`${assetBase}/media/`)"
+    :external="destination?.startsWith('/media/')"
     class="text-primary underline underline-offset-2"
   >
     <slot />
