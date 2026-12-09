@@ -2,7 +2,7 @@
 import { resolveHelp } from '~~/shared/help.mjs'
 
 const route = useRoute()
-const { edition } = useRuntimeConfig().public
+const { edition, archivedHelp } = useRuntimeConfig().public
 const camera = computed(() => route.params.topic === 'camera')
 
 if (route.params.topic && !camera.value) {
@@ -11,10 +11,10 @@ if (route.params.topic && !camera.value) {
 
 const mounted = shallowRef(false)
 const requested = computed(() => mounted.value ? route.query.version : undefined)
-const target = computed(() => resolveHelp(requested.value, camera.value ? 'camera' : 'general', edition.version))
+const target = computed(() => resolveHelp(requested.value, camera.value ? 'camera' : 'general', edition.version, archivedHelp))
 const heading = computed(() => camera.value ? 'Camera help' : 'Find help for your version')
 
-useSeoMeta({ title: heading, description: 'Find the ShutterSpool manual that matches your installed version.' })
+useSeoMeta({ title: heading, description: 'Find the ShutterSpool manual that matches your installed version.', robots: 'noindex, follow' })
 
 onMounted(() => {
   mounted.value = true
@@ -40,7 +40,7 @@ watch(target, (match) => {
       <p v-else>Open Help from your installation to find the guide for its exact version.</p>
     </div>
     <ul class="help-choices">
-      <li><NuxtLink :to="camera ? '/use/camera' : '/'">Read the unreleased preview</NuxtLink></li>
+      <li><NuxtLink :to="camera ? '/use/camera' : '/'">{{ edition.kind === 'release' ? `Read the ${edition.version} manual` : 'Read the unreleased preview' }}</NuxtLink></li>
       <li><a href="https://github.com/SeWieland/ShutterSpool/releases">Find your version in the published releases</a></li>
     </ul>
   </article>

@@ -1,0 +1,171 @@
+name: Publish manual edition
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Prepare a candidate, publish by digest, roll back, or resume after rollback
+        type: choice
+        options: [prepare, publish, rollback, resume]
+        required: true
+      tag:
+        description: Exact completed product release tag
+        required: true
+      digest:
+        description: SHA-256 of the approved manual.tar.gz (except prepare)
+      candidate_run:
+        description: Successful prepare run ID (for an artifact not yet archived)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-pages-${{ inputs.operation == 'prepare' && github.run_id || 'publication' }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  DIGEST: ${{ inputs.digest }}
+  OPERATION: ${{ inputs.operation }}
+  CANDIDATE_RUN: ${{ inputs.candidate_run }}
+
+jobs:
+  prepare:
+    if: github.repository == 'SeWieland/ShutterSpool' && github.ref == 'refs/heads/main' && inputs.operation == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: controller
+          persist-credentials: false
+      - name: Validate requested tag and read the completed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -c 'import runpy,sys; runpy.run_path("controller/tools/manual-pages.py")["version_key"](sys.argv[1])' "$TAG"
+          mkdir "$RUNNER_TEMP/edition"
+          cd "$RUNNER_TEMP/edition"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >release.json
+          jq -e '.draft == false and .published_at != null' release.json >/dev/null
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'shutterspool-compose.zip*'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          path: product
+          persist-credentials: false
+      - name: Match package, published notes, source and archive paths
+        working-directory: product
+        run: |
+          python ../controller/tools/manual-pages.py prepare "$RUNNER_TEMP/edition" --tag "$TAG"
+          echo "SHUTTERSPOOL_DOCS_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SHUTTERSPOOL_DOCS_RELEASE=$RUNNER_TEMP/edition/manual.json" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: product/docs/site/package.json
+      - name: Build and verify the edition without deployment credentials
+        working-directory: product/docs/site
+        run: |
+          npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
+          npm ci --engine-strict --ignore-scripts
+          npm ci --prefix model --engine-strict --ignore-scripts
+          npm test
+          npm run build
+          python "$GITHUB_WORKSPACE/controller/tools/manual-pages.py" finish "$RUNNER_TEMP/edition" --public .output/public
+          npx --no playwright install --with-deps chromium
+          python -m http.server 8080 --bind 127.0.0.1 --directory .output/public &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8080/edition.json
+          npm run test:static
+          cat .output/public/edition.json >> "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP/edition"
+          sha256sum manual.tar.gz >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manual-candidate
+          path: ${{ runner.temp }}/edition/manual.tar.gz
+          if-no-files-found: error
+
+  stage:
+    if: github.repository == 'SeWieland/ShutterSpool' && github.ref == 'refs/heads/main' && inputs.operation != 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load durable history and verify the selected artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -c 'import runpy,sys; runpy.run_path("tools/manual-pages.py")["version_key"](sys.argv[1])' "$TAG"
+          mkdir switch deploy
+          python tools/manual-pages-store.py load switch "$DIGEST"
+          if [[ ! -f "switch/$DIGEST.tar.gz" ]]; then
+            [[ "$OPERATION" != rollback && "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
+            workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/manual-pages.yml" --jq .id)
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
+              jq -e --argjson workflow "$workflow" '.workflow_id == $workflow and .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success"' >/dev/null
+            gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --name manual-candidate --dir "$RUNNER_TEMP/candidate"
+            cp "$RUNNER_TEMP/candidate/manual.tar.gz" "switch/$DIGEST.tar.gz"
+          fi
+          if [[ "$OPERATION" != rollback ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >switch/release.json
+            gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha >switch/tag-commit
+          fi
+          python tools/manual-pages.py stage switch --mode "$OPERATION" --tag "$TAG" --digest "$DIGEST" --public deploy --run-number "$GITHUB_RUN_NUMBER"
+          # Retain exactly the selected archive and the compare-and-swap cursor for the trusted deployment job.
+          mkdir journal
+          cp "switch/$DIGEST.tar.gz" switch/state.json journal/
+          for file in archived.txt branch.txt cursor.txt; do
+            if [[ -f "switch/$file" ]]; then cp "switch/$file" journal/; fi
+          done
+          sha256sum "journal/$DIGEST.tar.gz" >> "$GITHUB_STEP_SUMMARY"
+          cat deploy/edition.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publication-journal
+          path: journal/
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: deploy
+
+  deploy:
+    needs: stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publication-journal
+          path: journal
+      - name: Persist the exact archive and reserve this switch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/manual-pages-store.py save journal "$DIGEST"
+      - name: Deploy the complete generation
+        id: pages
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Confirm this digest for future rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/manual-pages.py confirm journal --digest "$DIGEST"
+          python tools/manual-pages-store.py save journal "$DIGEST"

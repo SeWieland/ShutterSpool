@@ -13,6 +13,12 @@ const markdownRevision = createHash('sha256')
   .digest('hex')
 const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
 const sampleBuild = process.env.SHUTTERSPOOL_DOCS_SAMPLE === '1'
+const releaseFile = process.env.SHUTTERSPOOL_DOCS_RELEASE
+const release = releaseFile ? JSON.parse(readFileSync(releaseFile, 'utf8')) : null
+if (release && (sampleBuild || release.sourceCommit !== sourceCommit || !/^[a-f0-9]{64}$/.test(release.generation))) {
+  throw new Error('The hosted edition must identify this release checkout and a unique asset generation.')
+}
+const assetBase = release ? `/edition-assets/${release.generation}` : ''
 const coverageBuild = Boolean(process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE)
 const github = {
   owner: 'SeWieland',
@@ -23,6 +29,8 @@ const github = {
 
 export default defineNuxtConfig({
   extends: ['docus'],
+  app: { cdnURL: assetBase ? assetBase + '/' : '' },
+  image: release ? { provider: 'none' } : {},
   vue: { compilerOptions: { isCustomElement: tag => tag === 'likec4-view' } },
   devtools: { enabled: false },
   telemetry: false,
@@ -44,15 +52,21 @@ export default defineNuxtConfig({
   },
   ogImage: { enabled: false },
   icon: { provider: 'server', fallbackToApi: false },
-  site: { name: 'ShutterSpool Manual', url: 'https://docs.shutterspool.com', indexable: false },
+  site: { name: 'ShutterSpool Manual', url: 'https://docs.shutterspool.com', indexable: Boolean(release) },
   sitemap: { zeroPrerender: true, exclude: ['/**'] },
   runtimeConfig: {
     public: {
-      edition: {
+      edition: release ? {
+        kind: 'release', version: release.tag, sourceCommit, publishedAt: release.publishedAt,
+        packageSha256: release.packageSha256, notesSha256: release.notesSha256, generation: release.generation,
+      } : {
         kind: sampleBuild ? 'sample' : 'preview',
         version: sampleBuild ? sample.version : null,
         sourceCommit,
       },
+      assetBase,
+      releaseNotes: release?.body ?? '',
+      archivedHelp: release?.archive ?? null,
     },
   },
   content: {
@@ -63,7 +77,7 @@ export default defineNuxtConfig({
             instance: manualMarkdown,
             src: fileURLToPath(markdownPlugin).replaceAll('\\', '/'),
             // Nuxt Content hashes Markdown options rather than the transform's source.
-            options: { revision: markdownRevision },
+            options: { revision: markdownRevision, assetBase },
           },
         },
       },
@@ -72,7 +86,7 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       routes: ['/help', '/help/camera', '/edition.json'],
-      ignore: ['/openapi.json', '/sitemap.xml'],
+      ignore: ['/openapi.json', '/sitemap.xml', ...(assetBase ? [assetBase + '/'] : [])],
       autoSubfolderIndex: true,
       failOnError: true,
     },

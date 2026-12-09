@@ -51,6 +51,18 @@ npm run test:static
 
 The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>-attempt-<n>` after the checked-out revision and workflow attempt. The archive includes the tested HTML, search data, and assets. Source maps used for coverage stay out of the archive.
 
+## Publish or restore a manual edition
+
+Use the **Publish manual edition** workflow on `main`. Its `prepare` operation takes a completed GitHub Release tag. It verifies the Compose archive, manifest, tag and final notes, builds from the tag and checks the static files in Chromium. The run summary identifies the archive SHA-256. Download `manual-candidate` and inspect the edition, roadmap, Feedback, changelog, search and Help before the first cutover.
+
+Configure GitHub Pages to use GitHub Actions, the custom domain `docs.shutterspool.com` and enforced HTTPS. Restrict its `github-pages` environment to `main` and require the designated reviewer. Keep the `manual-pages-archive` data branch available to the trusted publisher and restrict other writers. The workflow creates this branch on the first authorized switch and stores each selected archive by SHA-256, independently of Actions artifact expiry.
+
+1. For a reviewed archive, dispatch `publish` with its exact tag, SHA-256 and preparation run ID. Review the staged identity before approving the deployment environment. A new release leaves the current manual online until its own verified deployment succeeds.
+2. To restore a previously deployed edition, dispatch `rollback` with its original tag and archive SHA-256. Cached pages can still load their own scripts, search database, images, diagrams and route data. Check `/edition.json`, the changelog and both Help routes after the switch.
+3. Rollback pauses forward publication. Dispatch `resume` for the latest selected release or a newer completed release, with its exact digest. A stored archive needs no preparation run ID. If an upload or deployment was interrupted, use a fresh dispatch for the same operation and digest. A later reservation rejects stale workflow reruns.
+
+The workflow retains immutable assets from earlier switches. If the combined site approaches the host's size limit, leave the current generation serving while the maintainer selects a retention or hosting change.
+
 ## Author content
 
 Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md), [Development](content/develop/index.md), [Roadmap](content/roadmap.md) and [Feedback](content/feedback.md), in that order. Put new tasks under the section that [owns them](../contributing/style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.

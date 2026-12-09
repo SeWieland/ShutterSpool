@@ -1,16 +1,16 @@
 <script setup lang="ts">
-const { edition } = useRuntimeConfig().public
+const { edition, assetBase } = useRuntimeConfig().public
 </script>
 
 <template>
   <div class="manual-brand">
     <NuxtLink to="/" class="manual-home">
-      <img src="/shutter.svg" width="32" height="32" alt="">
+      <img :src="`${assetBase}/shutter.svg`" width="32" height="32" alt="">
       <span>ShutterSpool</span>
     </NuxtLink>
     <NuxtLink to="/changelog" class="manual-edition">
       <span class="sr-only">Changelog for </span>
-      {{ edition.version ? `Sample ${edition.version}` : 'Unreleased preview' }}
+      {{ edition.kind === 'release' ? edition.version : edition.version ? `Sample ${edition.version}` : 'Unreleased preview' }}
     </NuxtLink>
   </div>
 </template>

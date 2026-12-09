@@ -9,6 +9,9 @@ import sample from '../../build/release.example.json' with { type: 'json' }
 
 const origin = new URL(process.env.DOCS_URL || 'http://127.0.0.1:8080')
 const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
+const release = process.env.SHUTTERSPOOL_DOCS_RELEASE ? JSON.parse(await readFile(process.env.SHUTTERSPOOL_DOCS_RELEASE, 'utf8')) : null
+const version = release?.tag ?? sample.version
+const assetBase = release ? `/edition-assets/${release.generation}` : ''
 const repository = 'https://github.com/SeWieland/ShutterSpool'
 const coverageDir = process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE
 const publicOutput = new URL('../../.output/public/', import.meta.url)
@@ -61,17 +64,46 @@ function browserTest(name, run, options) {
   })
 }
 
-test('the static edition identifies the checked-out revision and excludes indexing', async () => {
+test('the static edition identifies the checked-out revision and publishes the appropriate indexing policy', async () => {
   const request = path => fetch(new URL(path, origin))
   const edition = await request('/edition.json')
   assert.equal(edition.status, 200)
-  assert.deepEqual(await edition.json(), { kind: 'sample', version: sample.version, sourceCommit })
-  const missing = await Promise.all(['/absent-topic', '/sitemap.xml', '/sitemap.md'].map(request))
-  assert.deepEqual(missing.map(response => response.status), [404, 404, 404])
-  assert.match(await (await request('/robots.txt')).text(), /^Disallow: \/$/m)
+  const identity = await edition.json()
+  assert.equal(identity.version, version)
+  assert.equal(identity.sourceCommit, sourceCommit)
+  assert.equal(identity.kind, release ? 'release' : 'sample')
+  assert.equal((await request('/absent-topic')).status, 404)
+  assert.equal((await request('/sitemap.md')).status, 404)
+  const sitemap = await request('/sitemap.xml')
+  assert.equal(sitemap.status, release ? 200 : 404)
+  const robots = await (await request('/robots.txt')).text()
+  if (release) {
+    const xml = await sitemap.text()
+    assert.match(xml, /https:\/\/docs\.shutterspool\.com\/roadmap</)
+    assert.doesNotMatch(xml, /\/help|\/edition-assets|\/demo|\/auth|\/invite\?/)
+    assert.match(robots, /^Allow: \/$/m)
+  } else {
+    assert.match(robots, /^Disallow: \/$/m)
+  }
 })
 
 const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Roadmap', 'Feedback']
+
+if (release) {
+  browserTest('a hosted roadmap and changelog identify the published release without an external connection', async (page) => {
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
+    await page.goto(new URL('/roadmap', origin).href)
+    await page.getByRole('link', { name: `${version} · ${release.publishedAt.slice(0, 10)}` }).click()
+    await page.getByRole('heading', { name: version, exact: true }).waitFor()
+    const body = await page.locator('.whitespace-pre-wrap').textContent()
+    assert.equal(body.replaceAll('\r\n', '\n'), release.body.replaceAll('\r\n', '\n'))
+    assert.equal(await page.getByRole('link', { name: /Published .* on GitHub/ }).getAttribute('href'), `${repository}/releases/tag/${version}`)
+    for (const selector of ['.manual-home img', 'link[rel=icon]']) {
+      const file = await page.locator(selector).getAttribute(selector.includes('img') ? 'src' : 'href')
+      assert.equal((await page.request.get(new URL(file, origin).href)).status(), 200)
+    }
+  })
+}
 
 browserTest('the first transfer and desktop topic navigation work without JavaScript', async (page) => {
   await page.goto(new URL('/', origin).href)
@@ -103,10 +135,10 @@ browserTest('the phone walkthrough links the first shot to its rating and both d
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   const fullSize = guide.getByRole('link', { name: /Curation shows/ })
   await fullSize.press('Enter')
-  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.waitForURL(url => url.pathname === assetBase + '/media/curation-rating.webp')
   await page.goBack()
   await fullSize.tap()
-  await page.waitForURL(url => url.pathname === '/media/curation-rating.webp')
+  await page.waitForURL(url => url.pathname === assetBase + '/media/curation-rating.webp')
   await page.goBack()
   await page.setViewportSize({ width: 1280, height: 840 })
   const panel = guide.getByRole('img', { name: /Delivery details shows/ })
@@ -152,7 +184,7 @@ browserTest('a reader follows guide links and finds photographer and administrat
 
   await page.goto(new URL('/', origin).href)
   assert.match(await page.title(), /Save a camera photo to your phone/i)
-  assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
+  if (!release) assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
   await page.getByRole('link', { name: 'Send one picture from the camera' }).click()
   await page.getByRole('heading', { name: 'Send a test photograph' }).waitFor()
   await page.reload({ waitUntil: 'networkidle' })
@@ -219,23 +251,27 @@ browserTest('a reader can reach Feedback from the camera guide and use either ch
 
 for (const [path, destination] of [['/help', '/'], ['/help/camera', '/use/camera']]) {
   browserTest(`${path} opens the exact current hosted edition`, async (page) => {
-    await page.goto(new URL(`${path}?version=${sample.version}`, origin).href)
+    await page.goto(new URL(`${path}?version=${version}`, origin).href)
     await page.waitForURL(url => url.pathname === destination && !url.search)
   })
 }
 
-browserTest('archived camera Help links to its exact historical Markdown', async (page) => {
-  await page.goto(new URL('/help/camera?version=v0.1.0-alpha.1', origin).href)
-  const archive = page.getByRole('link', { name: 'Read this version on GitHub' })
-  assert.equal(await archive.getAttribute('href'), 'https://github.com/SeWieland/ShutterSpool/blob/v0.1.0-alpha.1/docs/camera-compatibility.md')
-})
-
-browserTest('Help offers explicit alternatives for an unrecognized version', async (page) => {
-  await page.goto(new URL('/help?version=v99.1.0-alpha.4', origin).href)
-  await page.getByText('This site has no matching guide', { exact: false }).waitFor()
-  assert.equal(await page.getByRole('link', { name: 'Read this version on GitHub' }).count(), 0)
-  await page.getByRole('link', { name: 'Read the unreleased preview' }).waitFor()
-})
+for (const [topic, path] of [['general', '/help'], ['camera', '/help/camera']]) {
+  browserTest(`${topic} Help identifies archived and unknown versions`, async (page) => {
+    const entries = release
+      ? Object.entries(release.archive)
+      : [['v0.1.0-alpha.1', { general: 'docs/README.md', camera: 'docs/camera-compatibility.md' }]]
+    const archive = page.getByRole('link', { name: 'Read this version on GitHub' })
+    for (const [tag, paths] of entries) {
+      await page.goto(new URL(`${path}?version=${tag}`, origin).href)
+      assert.equal(await archive.getAttribute('href'), `${repository}/blob/${tag}/${paths[topic]}`)
+    }
+    await page.goto(new URL(`${path}?version=unknown`, origin).href)
+    await page.getByText('This site has no matching guide', { exact: false }).waitFor()
+    assert.equal(await archive.count(), 0)
+    await page.getByRole('link', { name: release ? `Read the ${version} manual` : 'Read the unreleased preview' }).waitFor()
+  })
+}
 
 browserTest('a deep link and camera reload stay readable when the search data fails', async (page) => {
   let blockedSearch = false
