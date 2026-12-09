@@ -90,6 +90,33 @@ test('the static edition identifies the checked-out revision and publishes the a
 const manualSections = ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Roadmap', 'Feedback']
 
 if (release) {
+  browserTest('each indexable article has its own canonical, description and social preview', async (page) => {
+    const sitemap = await (await fetch(new URL('/sitemap.xml', origin))).text()
+    const urls = await page.evaluate(xml => [...new DOMParser().parseFromString(xml, 'application/xml').querySelectorAll('loc')].map(node => node.textContent), sitemap)
+    const titles = new Set()
+    for (const url of urls) {
+      const response = await fetch(new URL(new URL(url).pathname, origin))
+      assert.equal(response.status, 200, url)
+      const meta = await page.evaluate(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        return {
+          title: doc.title,
+          canonical: doc.querySelector('link[rel=canonical]')?.getAttribute('href'),
+          description: doc.querySelector('meta[name=description]')?.content,
+          socialDescription: doc.querySelector('meta[property="og:description"]')?.content,
+          image: doc.querySelector('meta[property="og:image"]')?.content,
+          robots: doc.querySelector('meta[name=robots]')?.content,
+        }
+      }, await response.text())
+      assert.equal(meta.canonical, url)
+      assert.ok(meta.description && meta.socialDescription, url)
+      assert.ok(meta.image?.startsWith('https://docs.shutterspool.com' + assetBase + '/'), url)
+      assert.doesNotMatch(meta.robots ?? '', /noindex/)
+      assert.ok(meta.title && !titles.has(meta.title), url)
+      titles.add(meta.title)
+    }
+  })
+
   browserTest('a hosted roadmap and changelog identify the published release without an external connection', async (page) => {
     await page.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
     await page.goto(new URL('/roadmap', origin).href)
