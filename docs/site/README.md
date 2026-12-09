@@ -53,7 +53,7 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 ## Author content
 
-Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md), [Development](content/develop/index.md) and [Feedback](content/feedback.md), in that order. Put new tasks under the section that [owns them](../contributing/style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
+Put public Markdown under [content](content). The manual opens on [Use Cases](content/use/index.md) at `/`, with `/use` as its canonical address. Desktop and mobile navigation continue with [Workspace Administration](content/admin/index.md), [Operating ShutterSpool](content/operate/index.md), [Development](content/develop/index.md), [Roadmap](content/roadmap.md) and [Feedback](content/feedback.md), in that order. Put new tasks under the section that [owns them](../contributing/style.md#documentation-ownership). Link to the owning page where a reader needs someone with additional authorization to continue.
 
 Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Use lowercase slugs for new Markdown pages and relative links with the actual extension, such as `../admin/index.md#create-a-source-for-the-camera`. The build resolves those links to site routes. A relative link to another repository document resolves against the producing commit. Put cleared images under `public/media` and refer to them by relative path from Markdown.
 
