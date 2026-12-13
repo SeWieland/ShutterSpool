@@ -11,7 +11,7 @@ test('orders photographer tasks before unlisted topics and keeps other sections 
     { path: '/admin', children: adminPages },
     { path: '/use', children: usePages },
   ])
-  assert.deepEqual(groups.map(group => group.path), ['/use', '/admin', '/operate', '/develop', '/feedback'])
+  assert.deepEqual(groups.map(group => group.path), ['/use', '/admin', '/operate', '/develop', '/roadmap', '/feedback'])
   assert.deepEqual(groups[0].pages.map(page => page.path), ['/use', '/use/camera', '/use/delivery', '/use/sports', '/use/portraits'])
   assert.deepEqual(groups[1].pages, adminPages)
   assert.deepEqual(groups[2].pages, [operatingPage])
@@ -20,6 +20,6 @@ test('orders photographer tasks before unlisted topics and keeps other sections 
 
 test('keeps the section headings available before navigation is supplied', () => {
   const groups = manualNavigationGroups()
-  assert.deepEqual(groups.map(group => group.title), ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Feedback'])
+  assert.deepEqual(groups.map(group => group.title), ['Use Cases', 'Workspace Administration', 'Operating ShutterSpool', 'Development', 'Roadmap', 'Feedback'])
   assert.ok(groups.every(group => group.pages.length === 0))
 })

@@ -17,6 +17,7 @@ See the guides below for their configuration and compatibility limits.
 ## Start here
 
 Find the [guide for your task](docs/README.md) in Use Cases, Workspace Administration, Operating ShutterSpool or Development.
+The [public roadmap](docs/site/content/roadmap.md) covers photo libraries, home storage and new sources.
 To prepare a workspace for camera uploads, [connect the first camera](docs/site/content/admin/index.md). Check [camera compatibility](docs/site/content/use/camera.md#which-cameras-have-been-tested) for tested models and firmware.
 For a basic installation, start with the [packaged setup TL;DR](deploy/README.md#tldr).
 For upgrades, backups and recovery, use the [operator procedures](deploy/operations/README.md). A locally built package is not a published release.
