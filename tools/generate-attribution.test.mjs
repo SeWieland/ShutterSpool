@@ -73,6 +73,43 @@ test('generates attribution and matching source links from the exact pinned imag
   assert.doesNotMatch(noticeText, /\r/);
 });
 
+test('sends Docker Hub credentials only to the token endpoint', async () => {
+  const f = await fixture({ redirectHost: 'production.cloudfront.docker.com' });
+  const requests = [];
+  await generateAttribution({
+    sourceRoot: f.root,
+    outputDir: f.outputDir,
+    dockerHubUsername: 'test-user',
+    dockerHubToken: 'test-access-token',
+    fetchImpl: (url, init) => {
+      requests.push([url.hostname, init.headers.authorization]);
+      return f.fetchImpl(url, init);
+    },
+  });
+  const basic = Buffer.from('test-user:test-access-token').toString('base64');
+  assert.deepEqual(requests, [
+    ['auth.docker.io', `Basic ${basic}`],
+    ['registry-1.docker.io', 'Bearer test-token'],
+    ['registry-1.docker.io', 'Bearer test-token'],
+    ['registry-1.docker.io', 'Bearer test-token'],
+    ['production.cloudfront.docker.com', undefined],
+  ]);
+});
+
+test('requests an anonymous token when CI has no Docker Hub secret', async () => {
+  const f = await fixture();
+  await generateAttribution({
+    sourceRoot: f.root,
+    outputDir: f.outputDir,
+    dockerHubUsername: 'test-user',
+    dockerHubToken: '',
+    fetchImpl: (url, init) => {
+      if (url.hostname === 'auth.docker.io') assert.equal(init.headers.authorization, undefined);
+      return f.fetchImpl(url, init);
+    },
+  });
+});
+
 describe('rejects duplicate attribution markers', () => {
   test.each(['BEGIN', 'END'])('duplicate %s marker', async marker => {
     const f = await fixture({ notices: `${noticeTemplate}<!-- ${marker} GENERATED SFTPGo ATTRIBUTION -->\r\n` });
