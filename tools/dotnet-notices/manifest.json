@@ -81,23 +81,23 @@
   },
   {
     "packages": [
-      "Microsoft.IdentityModel.Abstractions/8.23.0",
-      "Microsoft.IdentityModel.JsonWebTokens/8.23.0",
-      "Microsoft.IdentityModel.Logging/8.23.0",
-      "Microsoft.IdentityModel.Protocols/8.23.0",
-      "Microsoft.IdentityModel.Protocols.OpenIdConnect/8.23.0",
-      "Microsoft.IdentityModel.Tokens/8.23.0",
-      "System.IdentityModel.Tokens.Jwt/8.23.0"
+      "Microsoft.IdentityModel.Abstractions/8.25.0",
+      "Microsoft.IdentityModel.JsonWebTokens/8.25.0",
+      "Microsoft.IdentityModel.Logging/8.25.0",
+      "Microsoft.IdentityModel.Protocols/8.25.0",
+      "Microsoft.IdentityModel.Protocols.OpenIdConnect/8.25.0",
+      "Microsoft.IdentityModel.Tokens/8.25.0",
+      "System.IdentityModel.Tokens.Jwt/8.25.0"
     ],
     "documents": [
       {
         "file": "identitymodel-LICENSE.txt",
-        "source": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8b16f418b3d587416d293e9ba34c5d310781cdb3/LICENSE.txt",
+        "source": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/44b2b1630e33e02a9f180015fcb0e8eef386babe/LICENSE.txt",
         "license": true
       },
       {
         "file": "identitymodel-THIRD-PARTY-NOTICES.txt",
-        "source": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8b16f418b3d587416d293e9ba34c5d310781cdb3/ThirdPartyNotice.txt",
+        "source": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/44b2b1630e33e02a9f180015fcb0e8eef386babe/ThirdPartyNotice.txt",
         "license": false
       }
     ]
@@ -154,18 +154,18 @@
   },
   {
     "packages": [
-      "RESPite/3.4.35",
-      "StackExchange.Redis/3.4.35"
+      "RESPite/3.5.0",
+      "StackExchange.Redis/3.5.0"
     ],
     "documents": [
       {
         "file": "stackexchange-redis-LICENSE.txt",
-        "source": "https://github.com/seredis/StackExchange.Redis/blob/510f791e70158665d7e8207c84d32d0a2b2a2792/LICENSE",
+        "source": "https://github.com/seredis/StackExchange.Redis/blob/cf3ba8078581176aee48bcd0d6900c1fe737e047/LICENSE",
         "license": true
       },
       {
         "file": "stackexchange-redis-THIRD-PARTY-NOTICES.md",
-        "source": "https://github.com/seredis/StackExchange.Redis/blob/510f791e70158665d7e8207c84d32d0a2b2a2792/THIRD-PARTY-NOTICES.md",
+        "source": "https://github.com/seredis/StackExchange.Redis/blob/cf3ba8078581176aee48bcd0d6900c1fe737e047/THIRD-PARTY-NOTICES.md",
         "license": false
       }
     ]
