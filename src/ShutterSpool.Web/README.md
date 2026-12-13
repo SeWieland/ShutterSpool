@@ -37,4 +37,6 @@ Keep bearer tokens, private previews and curation drafts in memory; short-lived 
 
 ## Run and sign in
 
+Link to `/?login=1` on the application origin to open interactive sign-in directly. The app removes the login flag before sending the browser to the identity provider.
+
 Use the [Developing lifecycle](../../docs/site/content/develop/index.md#check-the-running-workspace) for the Server-served SPA. For a trusted-phone check, use HTTPS for both the app and issuer and follow the [operator identity setup](../../deploy/README.md). Preserve the exact redirect and sign-out origins, PKCE S256 and previously provisioned workspace grants. Use the hub logging constraints in the [operator guide](../../deploy/operations/README.md) when testing through a proxy.

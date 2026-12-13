@@ -149,7 +149,7 @@ function updateSignInVisibility() {
     signInVisible.value = !document.hidden;
     if (document.hidden && workspaceAccess.value?.role === 'Viewer') discardWorkspacePrivateState();
 }
-onMounted(() => {
+onMounted(async () => {
     // Check hidden views too: cached permission may not keep private media open indefinitely.
     accessTimer = setInterval(() => {
         if (!session.value || !hasSelectedWorkspace.value) return;
@@ -158,8 +158,20 @@ onMounted(() => {
     }, 40_000);
     updateSignInVisibility();
     document.addEventListener('visibilitychange', updateSignInVisibility);
-    if (!route.path.startsWith("/auth/"))
-        void restoreSession(route.fullPath).finally(() => { startup.value = false; });
+    if (!route.path.startsWith("/auth/")) {
+        try {
+            if (route.path === "/" && route.query.login === "1") {
+                // Sign-in captures the browser URL as its return target.
+                const query = { ...route.query };
+                delete query.login;
+                if (!await router.replace({ path: "/", query, hash: route.hash })) await signIn();
+            } else {
+                await restoreSession(route.fullPath);
+            }
+        } finally {
+            startup.value = false;
+        }
+    }
 });
 onUnmounted(() => document.removeEventListener('visibilitychange', updateSignInVisibility));
 onUnmounted(() => { clearInterval(accessTimer); discoveryController?.abort(); stopWatchingSession(); unsubscribeAccessLost(); });
