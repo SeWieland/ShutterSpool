@@ -45,18 +45,20 @@ public sealed class PreviewServiceTests
     {
         Assert.Throws<InvalidOperationException>(() => new PreviewSettings
         {
-            MemoryCacheBytes = PreviewCacheSettings.MaximumMemoryCacheBytes + 1,
+            MemoryCacheBytes = (1L << 30) + 1,
         }.Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new PreviewCacheSettings(PreviewCacheMode.Memory, (1L << 30) + 1).ApplyTo(new PreviewSettings()));
     }
 
     [Fact]
     public void Persisted_preview_cache_settings_apply_to_startup_settings()
     {
         var settings = new PreviewSettings();
-        new PreviewCacheSettings(PreviewCacheMode.Memory, 128 * 1024 * 1024).ApplyTo(settings);
+        new PreviewCacheSettings(PreviewCacheMode.Memory, (1L << 30)).ApplyTo(settings);
 
         Assert.Equal(PreviewCacheMode.Memory, settings.CacheMode);
-        Assert.Equal(128 * 1024 * 1024, settings.MemoryCacheBytes);
+        Assert.Equal((1L << 30), settings.MemoryCacheBytes);
     }
 
     [Fact]

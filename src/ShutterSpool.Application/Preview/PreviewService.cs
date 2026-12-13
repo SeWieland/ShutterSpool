@@ -58,6 +58,8 @@ public interface IPreviewPrewarmStore
 
 public sealed class PreviewSettings
 {
+    internal const long MaximumMemoryCacheBytes = 1024L * 1024 * 1024;
+
     public int GridWidth { get; set; } = 480;
     public int GridHeight { get; set; } = 480;
     public int DetailWidth { get; set; } = 2048;
@@ -78,7 +80,7 @@ public sealed class PreviewSettings
             throw new InvalidOperationException("Preview timeouts must be between 1 and 600 seconds.");
         if (!Enum.IsDefined(PrewarmMode)) throw new InvalidOperationException("Invalid preview prewarm mode.");
         if (!Enum.IsDefined(CacheMode)) throw new InvalidOperationException("Invalid preview cache mode.");
-        if (MemoryCacheBytes is <= 0 or > PreviewCacheSettings.MaximumMemoryCacheBytes)
+        if (MemoryCacheBytes is <= 0 or > MaximumMemoryCacheBytes)
             throw new InvalidOperationException("Preview memory cache budget must be between 1 byte and 1 GiB.");
     }
 }
