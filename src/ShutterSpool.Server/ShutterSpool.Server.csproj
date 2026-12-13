@@ -14,6 +14,8 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <!-- Pin the patched version while IdentityModel depends on an affected release. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <!-- Keep the JWT and OIDC discovery packages on the same IdentityModel release. -->
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" />
