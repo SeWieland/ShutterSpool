@@ -2,7 +2,7 @@ namespace ShutterSpool.Application.Preview;
 
 public sealed record PreviewCacheSettings(PreviewCacheMode CacheMode, long MemoryCacheBytes)
 {
-    public const long MaximumMemoryCacheBytes = 1024L * 1024 * 1024;
+    public const long MaximumMemoryCacheBytes = PreviewSettings.MaximumMemoryCacheBytes;
 
     public void Validate()
     {
