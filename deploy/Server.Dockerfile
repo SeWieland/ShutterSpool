@@ -9,7 +9,7 @@ COPY deploy/images/compose.yaml /source/deploy/images/compose.yaml
 COPY THIRD-PARTY-NOTICES.md /source/THIRD-PARTY-NOTICES.md
 RUN npm run build && test -s /source/src/ShutterSpool.Server/wwwroot/WEB-DEPENDENCY-NOTICES.md
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /source
 COPY Directory.Build.props Directory.Packages.props global.json ./
 COPY src/ShutterSpool.Domain/ src/ShutterSpool.Domain/
