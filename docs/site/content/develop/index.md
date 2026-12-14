@@ -5,7 +5,7 @@ description: Start the local app, sign in and open Gallery to verify that your c
 
 ## Prepare the checkout
 
-Install Git with Git LFS, [.NET SDK 11.0.101](../../../../global.json), [Node.js 26 and npm 12.2.3](../../../../src/ShutterSpool.Web/package.json), Aspire CLI **17.0.0**, and Docker with Linux containers. Start Docker. Restore and build fetch public dependencies, including pinned camera-edge image metadata from Docker Hub.
+Install Git with Git LFS, [.NET SDK 11.0.101](../../../../global.json), [Node.js 26 and npm 12.2.3](../../../../src/ShutterSpool.Web/package.json), Aspire CLI **17.0.1**, and Docker with Linux containers. Start Docker. Restore and build fetch public dependencies, including pinned camera-edge image metadata from Docker Hub.
 
 Clone the repository into your development folder.
 

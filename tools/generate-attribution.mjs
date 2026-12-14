@@ -56,12 +56,12 @@ async function responseBytes(response, url, maxBytes) {
   }
 }
 
-async function get(fetchImpl, url, token, maxBytes) {
+async function get(fetchImpl, url, authorization, maxBytes) {
   const original = new URL(url);
   let current = original;
   for (let redirects = 0; redirects <= 1; redirects++) {
     const response = await fetchImpl(current, {
-      headers: token && current.hostname === original.hostname ? { authorization: `Bearer ${token}` } : {},
+      headers: authorization && current.origin === original.origin ? { authorization } : {},
       redirect: 'manual',
       signal: AbortSignal.timeout(20000),
     });
@@ -84,16 +84,21 @@ function json(bytes, label) {
   catch { throw new Error(`Invalid ${label} JSON`); }
 }
 
-async function dockerToken(fetchImpl) {
+async function dockerToken(fetchImpl, username, accessToken) {
   const url = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository%3Adrakkan%2Fsftpgo%3Apull';
-  const data = json(await get(fetchImpl, url, undefined, MAX_METADATA_BYTES), 'Docker Hub token');
+  let authorization;
+  if (username && accessToken) {
+    const credentials = Buffer.from(`${username}:${accessToken}`).toString('base64');
+    authorization = `Basic ${credentials}`;
+  }
+  const data = json(await get(fetchImpl, url, authorization, MAX_METADATA_BYTES), 'Docker Hub token');
   if (typeof data.token !== 'string' || !data.token) throw new Error('Docker Hub returned no pull token');
   return data.token;
 }
 
 async function registryManifest(fetchImpl, reference, token, expectedDigest) {
   const url = `https://registry-1.docker.io/v2/drakkan/sftpgo/manifests/${reference}`;
-  const bytes = await get(fetchImpl, url, token, MAX_METADATA_BYTES);
+  const bytes = await get(fetchImpl, url, `Bearer ${token}`, MAX_METADATA_BYTES);
   if (expectedDigest && `sha256:${sha256(bytes)}` !== expectedDigest) throw new Error(`OCI manifest digest mismatch for ${reference}`);
   return json(bytes, 'OCI manifest');
 }
@@ -108,7 +113,7 @@ async function resolveConfig(fetchImpl, pinned, token) {
   }
   if (!manifest.config || !DIGEST.test(manifest.config.digest)) throw new Error('OCI image manifest has no valid config digest');
   const url = `https://registry-1.docker.io/v2/drakkan/sftpgo/blobs/${manifest.config.digest}`;
-  const configBytes = await get(fetchImpl, url, token, MAX_METADATA_BYTES);
+  const configBytes = await get(fetchImpl, url, `Bearer ${token}`, MAX_METADATA_BYTES);
   if (`sha256:${sha256(configBytes)}` !== manifest.config.digest) throw new Error('OCI config digest mismatch');
   const config = json(configBytes, 'OCI image config');
   if (config.os !== 'linux' || config.architecture !== 'amd64') throw new Error('Pinned image config is not linux/amd64');
@@ -148,10 +153,16 @@ function replaceSection(template, metadata) {
   return template.slice(0, start) + section + template.slice(end + endMark.length);
 }
 
-export async function generateAttribution({ sourceRoot = sourceDir, outputDir = join(sourceRoot, 'artifacts', 'attribution'), fetchImpl = fetch } = {}) {
+export async function generateAttribution({
+  sourceRoot = sourceDir,
+  outputDir = join(sourceRoot, 'artifacts', 'attribution'),
+  fetchImpl = fetch,
+  dockerHubUsername,
+  dockerHubToken,
+} = {}) {
   const compose = await readFile(join(sourceRoot, 'deploy', 'images', 'compose.yaml'), 'utf8');
   const pinned = readPinnedImage(compose);
-  const labels = await resolveConfig(fetchImpl, pinned, await dockerToken(fetchImpl));
+  const labels = await resolveConfig(fetchImpl, pinned, await dockerToken(fetchImpl, dockerHubUsername, dockerHubToken));
   const { version, revision } = metadataFromLabels(labels, pinned.tag);
   const metadata = {
     image: pinned.image,
@@ -177,7 +188,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     const outputDir = args.length ? resolve(args[1]) : undefined;
     try {
-      const { metadata } = await generateAttribution({ outputDir });
+      const { metadata } = await generateAttribution({
+        outputDir,
+        dockerHubUsername: process.env.DOCKERHUB_USERNAME,
+        dockerHubToken: process.env.DOCKERHUB_TOKEN,
+      });
       console.log(`Generated attribution for ${metadata.image}`);
     } catch (error) {
       console.error(error.message);

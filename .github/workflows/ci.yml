@@ -124,9 +124,18 @@ jobs:
           persist-credentials: false
       - name: Start the packaged PostgreSQL version
         env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           POSTGRES_PASSWORD: controlled-ci-password
         run: |
           image=$(docker compose -p ci -f deploy/package/components/compose.postgres.yaml config --no-consistency --images postgres)
+          if [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]; then
+            export DOCKER_CONFIG
+            DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/docker-hub.XXXXXX")
+            trap 'docker logout docker.io >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
+          unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN
           docker run --detach --name ci-postgres --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD "$image"
           timeout 60 bash -c 'until docker exec ci-postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
       - name: Set up .NET
@@ -142,8 +151,13 @@ jobs:
           npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
           npm ci --engine-strict --ignore-scripts
         working-directory: src/ShutterSpool.Web
+      - name: Generate frontend attribution
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node tools/generate-attribution.mjs
       - name: Check frontend types
-        run: npm run typecheck
+        run: npm --ignore-scripts run typecheck
         working-directory: src/ShutterSpool.Web
       - name: Test frontend
         id: frontend-tests
@@ -159,7 +173,7 @@ jobs:
           exit "$test_status"
         working-directory: src/ShutterSpool.Web
       - name: Build frontend
-        run: npm run build
+        run: npm --ignore-scripts run build
         working-directory: src/ShutterSpool.Web
       - name: Test camera FTP client security
         run: python tests/verify-camera-ftp-client.py
@@ -304,8 +318,13 @@ jobs:
           npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')"
           npm ci --engine-strict --ignore-scripts
         working-directory: src/ShutterSpool.Web
+      - name: Generate frontend attribution
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node tools/generate-attribution.mjs
       - name: Prepare frontend types
-        run: npm run typecheck
+        run: npm --ignore-scripts run typecheck
         working-directory: src/ShutterSpool.Web
       - name: Install SonarScanner
         run: |
@@ -330,7 +349,8 @@ jobs:
             /d:sonar.scanner.scanAll=true \
             /d:sonar.python.version=3.10,3.11,3.12 \
             /d:sonar.coverage.exclusions="src/ShutterSpool.Web/tests/**,tests/**/*.py,tests/verify-keycloak-bootstrap.ps1" \
-            /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql" \
+            /d:sonar.exclusions="**/bin/**,**/obj/**,**/node_modules/**,**/.nuxt/**,**/.output/**,**/dist/**,.nuget/**,artifacts/**,**/TestResults/**,**/coverage/**,src/ShutterSpool.Web/app/api/**,src/ShutterSpool.Server/openapi/**,src/ShutterSpool.Server/wwwroot/**,deploy/package/workspace-databases.sql,.github/workflows/ci.yml,tools/generate-attribution.mjs" \
+            /d:sonar.test.exclusions="tools/generate-attribution.test.mjs" \
             /d:sonar.cs.vscoveragexml.reportsPaths="$RUNNER_TEMP/ci-coverage/dotnet.xml" \
             /d:sonar.javascript.lcov.reportPaths="$RUNNER_TEMP/ci-coverage/lcov.info,$RUNNER_TEMP/docs-coverage/docs-node.info,$RUNNER_TEMP/docs-coverage/docs-browser.info" \
             /d:sonar.python.coverage.reportPaths="$RUNNER_TEMP/ci-coverage/python.xml"

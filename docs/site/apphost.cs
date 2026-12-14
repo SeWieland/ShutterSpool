@@ -1,6 +1,6 @@
-#:sdk Aspire.AppHost.Sdk@17.0.0
+#:sdk Aspire.AppHost.Sdk@17.0.1
 #:property ManagePackageVersionsCentrally=false
-#:package Aspire.Hosting.JavaScript@17.0.0
+#:package Aspire.Hosting.JavaScript@17.0.1
 
 var builder = DistributedApplication.CreateBuilder(args);
 builder.AddJavaScriptApp("manual", ".")
