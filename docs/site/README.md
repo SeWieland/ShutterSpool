@@ -32,7 +32,7 @@ python -c "import mimetypes, runpy; mimetypes.add_type('image/webp', '.webp'); r
 
 Open `http://127.0.0.1:8080`. The Python 3 standard library server serves the static files on loopback. The command sets the WebP media type so full-size photographs open in the browser even when the host lacks a file association. Missing pages return HTTP 404. Reading and bundled Docus search use the static assets. Preview and sample builds exclude sitemaps and use noindex.
 
-For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The sample uses a fictional tag.
+For the browser smoke check, use the [sample edition](build/release.example.json). Set its flag in the build shell before running `npm run build` and serving the output on port 8080. The fixture includes fictional editions and a historical archive.
 
 ```sh
 export SHUTTERSPOOL_DOCS_SAMPLE=1
@@ -55,7 +55,7 @@ The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) 
 
 In the repository's Pages settings, select **GitHub Actions** as the source, set the custom domain to `docs.shutterspool.com`, and enforce HTTPS. Restrict the `github-pages` environment to `main`. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-The [Publish manual workflow](../../.github/workflows/manual-pages.yml) runs after pushes to `main`. To rebuild manually, choose **Run workflow** on `main` in the Actions tab. The workflow builds `docs/site/.output/public`, uploads it to Pages, and deploys it to the `github-pages` environment. The public manual includes a sitemap and records the source commit in `/edition.json`.
+The [Publish manual workflow](../../.github/workflows/manual-pages.yml) runs after pushes to `main` and after a [tagged release publishes](../../.github/workflows/release.yml). To rebuild manually, choose **Run workflow** on `main` in the Actions tab. The workflow builds `docs/site/.output/public` and deploys it to the `github-pages` environment. The public manual includes a sitemap and records the source commit in `/edition.json`.
 
 ## Author content
 
@@ -65,7 +65,7 @@ Keep the camera topic at `use/camera.md` and the changelog at `changelog.md`. Us
 
 Put the title and opening sentence in the Docus frontmatter (`title` and `description`). Begin the body with the first task heading. Use the same installation, certificate and recovery Markdown in Operating and in the extracted package. Place each stop condition immediately before the action it governs. Follow the [documentation style guide](../contributing/style.md#documentation-ownership) for pictures and diagrams.
 
-The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. Known historical tags link to their matching source documents. Other requests can open the current manual or the published release list.
+The versioned entry points are `/help?version=<exact-tag>` and `/help/camera?version=<exact-tag>`. The Pages build indexes published release tags and checks their documentation paths. When the site's source commit matches a release, its Help links open the hosted edition. Other indexed releases link to the documentation in their exact tags. Once the Pages build for a new release finishes, check both Help routes with its tag. Unrecognized or missing versions can open the current manual or the published release list.
 
 ## Edit architecture views
 

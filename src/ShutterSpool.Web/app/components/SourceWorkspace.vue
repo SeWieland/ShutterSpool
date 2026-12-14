@@ -4,7 +4,10 @@ import { SourceActivityState, activityPresentation, sourceActivityCounters, sour
 import { onAccessLost, accessGeneration } from '../lib/session';
 import { createReadPool } from '../lib/read-pool';
 import { previewSourceId } from '../lib/workspace-interactions';
+import { documentationUrl } from '../lib/documentation';
 import type { SourceConfigurationPageResponse, SourceConfigurationResponse, SourceDisplayResponse, CaptureInboxItemResponse } from '../api/models';
+const { buildIdentity } = useAppConfig();
+const cameraDocumentation = computed(() => documentationUrl(buildIdentity.version, 'camera'));
 const props = defineProps<{
     gridMaximumDimension?: number;
     sources: SourceConfigurationResponse[];
@@ -998,7 +1001,7 @@ function retryStatus() {
             <section id="source-panel-2" v-show="settingsTab === 'Security'" role="tabpanel" aria-labelledby="source-tab-2" tabindex="0">
                 <fieldset class="source-security" :disabled="busy || conflict || capabilityState !== 'ready'">
                     <legend>Connection profile</legend>
-                    <p>Check the manufacturer’s latest applicable firmware and try standard FTPS first. Firmware updates are optional. <a href="https://github.com/SeWieland/ShutterSpool/blob/main/docs/site/content/use/camera.md#which-cameras-have-been-tested" target="_blank" rel="noopener noreferrer">Camera compatibility guide</a></p>
+                    <p>Check the manufacturer’s latest applicable firmware and try standard FTPS first. Firmware updates are optional. <a :href="cameraDocumentation" target="_blank" rel="noopener noreferrer">Camera compatibility guide</a></p>
                     <label v-for="(label, profile) in profileLabels" :key="profile" class="source-security-choice"><input v-model="connectionProfile" type="radio" name="source-profile" :value="profile" :aria-describedby="profile === 'PlainFtpLan' ? 'source-plain-warning' : profile === 'LegacyFtps' ? 'source-legacy-warning' : undefined" :disabled="!capabilities?.profiles?.some(item => item.profile === profile && item.enabled)" /><span>{{ label }}<small v-if="!capabilities?.profiles?.some(item => item.profile === profile && item.enabled)"> · Unavailable in this deployment</small></span></label>
                     <p>Each Source uses exactly one profile. A change keeps its secret and media, invalidates existing logins and requires every client to reconnect.</p>
                 </fieldset>
