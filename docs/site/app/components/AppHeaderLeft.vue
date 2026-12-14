@@ -1,8 +1,11 @@
 <script setup lang="ts">
 const { edition } = useRuntimeConfig().public
-const label = edition.kind === 'current'
-  ? edition.version || 'Current source'
-  : edition.version ? `Sample ${edition.version}` : 'Unreleased preview'
+let label = 'Unreleased preview'
+if (edition.kind === 'current') {
+  label = edition.version || 'Current source'
+} else if (edition.version) {
+  label = `Sample ${edition.version}`
+}
 </script>
 
 <template>

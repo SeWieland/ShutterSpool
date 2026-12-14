@@ -4,6 +4,7 @@ COPY src/ShutterSpool.Web/package*.json ./
 RUN npm install --global --ignore-scripts "npm@$(node -p 'require("./package.json").engines.npm')" && \
     npm ci --engine-strict --ignore-scripts
 COPY src/ShutterSpool.Web/ ./
+COPY tools/build-git.mjs /source/tools/build-git.mjs
 COPY tools/generate-attribution.mjs /source/tools/generate-attribution.mjs
 COPY deploy/images/compose.yaml /source/deploy/images/compose.yaml
 COPY THIRD-PARTY-NOTICES.md /source/THIRD-PARTY-NOTICES.md

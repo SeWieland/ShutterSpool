@@ -51,6 +51,8 @@ npm run test:static
 
 The static artifact carries [`edition.json`](server/routes/edition.json.get.ts) with its kind, optional version and the producing Git commit. CI names the artifact `docs-site-<sourceCommit>-attempt-<n>` after the checked-out revision and workflow attempt. The archive includes the tested HTML, search data, and assets. Source maps used for coverage stay out of the archive.
 
+Release indexing and its tests use the system Git installation. For a different installation, set `SHUTTERSPOOL_GIT_EXECUTABLE` to the absolute path to Git.
+
 ## Publish the manual
 
 In the repository's Pages settings, select **GitHub Actions** as the source, set the custom domain to `docs.shutterspool.com`, and enforce HTTPS. Restrict the `github-pages` environment to `main`. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)

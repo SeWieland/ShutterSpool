@@ -1,13 +1,11 @@
-import { execFileSync } from 'node:child_process'
 import sftpgo from '../../artifacts/attribution/sftpgo.json' with { type: 'json' }
+import { runBuildGit } from '../../tools/build-git.mjs'
 import { dependencyNotices, licenseInventory } from './scripts/dependency-notices.mjs'
 
 function sourceCommit() {
   if (process.env.SHUTTERSPOOL_SOURCE_COMMIT) return process.env.SHUTTERSPOOL_SOURCE_COMMIT
   try {
-    return execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
-      cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    return runBuildGit(import.meta.dirname, 'rev-parse', '--verify', 'HEAD')
   } catch {
     return ''
   }
