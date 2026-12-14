@@ -86,7 +86,11 @@ function json(bytes, label) {
 
 async function dockerToken(fetchImpl, username, accessToken) {
   const url = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository%3Adrakkan%2Fsftpgo%3Apull';
-  const authorization = username && accessToken ? `Basic ${Buffer.from(`${username}:${accessToken}`).toString('base64')}` : undefined;
+  let authorization;
+  if (username && accessToken) {
+    const credentials = Buffer.from(`${username}:${accessToken}`).toString('base64');
+    authorization = `Basic ${credentials}`;
+  }
   const data = json(await get(fetchImpl, url, authorization, MAX_METADATA_BYTES), 'Docker Hub token');
   if (typeof data.token !== 'string' || !data.token) throw new Error('Docker Hub returned no pull token');
   return data.token;
@@ -153,8 +157,8 @@ export async function generateAttribution({
   sourceRoot = sourceDir,
   outputDir = join(sourceRoot, 'artifacts', 'attribution'),
   fetchImpl = fetch,
-  dockerHubUsername,
-  dockerHubToken,
+  dockerHubUsername = process.env.DOCKERHUB_USERNAME,
+  dockerHubToken = process.env.DOCKERHUB_TOKEN,
 } = {}) {
   const compose = await readFile(join(sourceRoot, 'deploy', 'images', 'compose.yaml'), 'utf8');
   const pinned = readPinnedImage(compose);
@@ -184,11 +188,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     const outputDir = args.length ? resolve(args[1]) : undefined;
     try {
-      const { metadata } = await generateAttribution({
-        outputDir,
-        dockerHubUsername: process.env.DOCKERHUB_USERNAME,
-        dockerHubToken: process.env.DOCKERHUB_TOKEN,
-      });
+      const { metadata } = await generateAttribution({ outputDir });
       console.log(`Generated attribution for ${metadata.image}`);
     } catch (error) {
       console.error(error.message);

@@ -1,4 +1,5 @@
 import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { defineVitestProject } from '@nuxt/test-utils/config';
 import { defineConfig } from 'vitest/config';
 
@@ -52,9 +53,15 @@ export default defineConfig(async () => ({
         ],
         coverage: {
             provider: 'v8',
-            include: ['app/**/*.{ts,vue}', 'scripts/check-bundle.mjs', 'scripts/dependency-notices.mjs'],
+            allowExternal: true,
+            include: [
+                'app/**/*.{ts,vue}',
+                'scripts/check-bundle.mjs',
+                'scripts/dependency-notices.mjs',
+                '../../tools/generate-attribution.mjs',
+            ],
             exclude: ['app/api/**', 'app/**/{tests,__tests__}/**', 'app/**/*.{test,spec}.{ts,vue}'],
-            reporter: ['text-summary', 'lcovonly'],
+            reporter: ['text-summary', ['lcovonly', { projectRoot: fileURLToPath(new URL('../..', import.meta.url)) }]],
             reportOnFailure: true,
         },
     },
