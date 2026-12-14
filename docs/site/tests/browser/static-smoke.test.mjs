@@ -237,6 +237,18 @@ browserTest('Help offers explicit alternatives for an unrecognized version', asy
   await page.getByRole('link', { name: 'Read the unreleased preview' }).waitFor()
 })
 
+browserTest('the current edition labels the manual in the header and Help page', async (page) => {
+  await page.route('**/help', async (route) => {
+    const response = await route.fetch()
+    const html = (await response.text()).replace('kind:"sample"', 'kind:"current"')
+    await route.fulfill({ response, body: html })
+  })
+
+  await page.goto(new URL('/help', origin).href)
+  await page.getByRole('link', { name: 'Current source' }).waitFor()
+  await page.getByRole('link', { name: 'Read the current manual' }).waitFor()
+})
+
 browserTest('a deep link and camera reload stay readable when the search data fails', async (page) => {
   let blockedSearch = false
   await page.route('**/__nuxt_content/docs/sql_dump.txt*', (route) => {

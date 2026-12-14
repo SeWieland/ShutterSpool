@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { edition } = useRuntimeConfig().public
+const label = edition.kind === 'current' ? 'Current source' : edition.version ? `Sample ${edition.version}` : 'Unreleased preview'
 </script>
 
 <template>
@@ -10,7 +11,7 @@ const { edition } = useRuntimeConfig().public
     </NuxtLink>
     <NuxtLink to="/changelog" class="manual-edition">
       <span class="sr-only">Changelog for </span>
-      {{ edition.version ? `Sample ${edition.version}` : 'Unreleased preview' }}
+      {{ label }}
     </NuxtLink>
   </div>
 </template>
