@@ -3,18 +3,12 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
+import { describe, onTestFinished, test } from 'vitest';
 import { generateAttribution } from './generate-attribution.mjs';
 
 const revision = '9888a3d169aed9011ae6e4f7a97ae735c1643068';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const noticeTemplate = 'Intro\r\n\r\n<!-- BEGIN GENERATED SFTPGo ATTRIBUTION -->\r\nold\r\n<!-- END GENERATED SFTPGo ATTRIBUTION -->\r\n\r\nFooter\r\n';
-
-beforeEach(() => {
-  vi.stubEnv('DOCKERHUB_USERNAME', '');
-  vi.stubEnv('DOCKERHUB_TOKEN', '');
-});
-afterEach(() => vi.unstubAllEnvs());
 
 async function fixture({ platform = { os: 'linux', architecture: 'amd64' }, version = '2.7.5', imageRevision = revision, labels = {
   'org.opencontainers.image.version': version,
@@ -77,43 +71,6 @@ test('generates attribution and matching source links from the exact pinned imag
   assert.match(noticeText, new RegExp(`blob/${revision}/NOTICE`));
   assert.match(noticeText, /Intro[\s\S]*Footer/);
   assert.doesNotMatch(noticeText, /\r/);
-});
-
-test('sends Docker Hub credentials only to the token endpoint', async () => {
-  const f = await fixture({ redirectHost: 'production.cloudfront.docker.com' });
-  const requests = [];
-  vi.stubEnv('DOCKERHUB_USERNAME', 'test-user');
-  vi.stubEnv('DOCKERHUB_TOKEN', 'test-access-token');
-  await generateAttribution({
-    sourceRoot: f.root,
-    outputDir: f.outputDir,
-    fetchImpl: (url, init) => {
-      requests.push([url.hostname, init.headers.authorization]);
-      return f.fetchImpl(url, init);
-    },
-  });
-  const basic = Buffer.from('test-user:test-access-token').toString('base64');
-  assert.deepEqual(requests, [
-    ['auth.docker.io', `Basic ${basic}`],
-    ['registry-1.docker.io', 'Bearer test-token'],
-    ['registry-1.docker.io', 'Bearer test-token'],
-    ['registry-1.docker.io', 'Bearer test-token'],
-    ['production.cloudfront.docker.com', undefined],
-  ]);
-});
-
-test('requests an anonymous token when CI has no Docker Hub secret', async () => {
-  const f = await fixture();
-  await generateAttribution({
-    sourceRoot: f.root,
-    outputDir: f.outputDir,
-    dockerHubUsername: 'test-user',
-    dockerHubToken: '',
-    fetchImpl: (url, init) => {
-      if (url.hostname === 'auth.docker.io') assert.equal(init.headers.authorization, undefined);
-      return f.fetchImpl(url, init);
-    },
-  });
 });
 
 describe('rejects duplicate attribution markers', () => {

@@ -157,8 +157,8 @@ export async function generateAttribution({
   sourceRoot = sourceDir,
   outputDir = join(sourceRoot, 'artifacts', 'attribution'),
   fetchImpl = fetch,
-  dockerHubUsername = process.env.DOCKERHUB_USERNAME,
-  dockerHubToken = process.env.DOCKERHUB_TOKEN,
+  dockerHubUsername,
+  dockerHubToken,
 } = {}) {
   const compose = await readFile(join(sourceRoot, 'deploy', 'images', 'compose.yaml'), 'utf8');
   const pinned = readPinnedImage(compose);
@@ -188,7 +188,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     const outputDir = args.length ? resolve(args[1]) : undefined;
     try {
-      const { metadata } = await generateAttribution({ outputDir });
+      const { metadata } = await generateAttribution({
+        outputDir,
+        dockerHubUsername: process.env.DOCKERHUB_USERNAME,
+        dockerHubToken: process.env.DOCKERHUB_TOKEN,
+      });
       console.log(`Generated attribution for ${metadata.image}`);
     } catch (error) {
       console.error(error.message);
