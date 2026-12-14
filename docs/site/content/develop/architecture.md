@@ -1,5 +1,7 @@
 ---
 title: Trace an architecture decision
+seo:
+  description: Follow the project dependencies, camera ingress, protected reads, delivery and recovery decisions in the interactive architecture model.
 navigation:
   title: Architecture
 ---

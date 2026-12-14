@@ -6,14 +6,16 @@ if (!page.value) {
 }
 
 const canonical = new URL(props.path, useSiteConfig().url).href
+const description = page.value.description || page.value.seo?.description
 useHead({ link: [{ rel: 'canonical', href: canonical }] })
 useSeoMeta({
   title: page.value.title,
-  description: page.value.description,
+  description,
   ogTitle: page.value.title,
-  ogDescription: page.value.description,
+  ogDescription: description,
   ogType: 'article',
   ogUrl: canonical,
+  ogImage: new URL('/media/curation-rating.webp', useSiteConfig().url).href,
 })
 </script>
 
