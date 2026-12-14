@@ -52,7 +52,8 @@ function confirmMemberAction(member: Member, message: (label: string) => string)
     if (actionLabel) return window.confirm(message(actionLabel));
 
     const joined = memberJoinDate(member);
-    const label = `the unnamed ${member.role}${joined ? ` who joined ${joined.label}` : ''}`;
+    const joinedSuffix = joined ? ` who joined ${joined.label}` : '';
+    const label = `the unnamed ${member.role}${joinedSuffix}`;
     return window.confirm(`${message(label)}\n\nThis row has no name or verified email. Confirm who the member is before continuing.`);
 }
 function roleChoice(member: Member) { return (member.role === 'Owner' ? 'Administrator' : member.role) as Exclude<WorkspaceRole, 'Owner'>; }

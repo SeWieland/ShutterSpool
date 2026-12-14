@@ -26,7 +26,10 @@ public sealed record WorkspaceMemberResponse(Guid Id, string Issuer, string Subj
     {
         string? name = value?.Trim();
         if (string.IsNullOrEmpty(name) || Guid.TryParse(name, out _)) return null;
-        return name.Length <= 256 ? name : name[..(char.IsHighSurrogate(name[255]) ? 255 : 256)];
+        const int maxLength = 256;
+        if (name.Length <= maxLength) return name;
+        int length = char.IsHighSurrogate(name[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return name[..length];
     }
 }
 /// <summary>Member details available in the workspace administration roster.</summary>

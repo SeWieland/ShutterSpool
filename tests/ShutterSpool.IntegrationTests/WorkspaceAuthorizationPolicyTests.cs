@@ -197,6 +197,19 @@ public sealed partial class ConfigurationApiTests
         long revision = access.GetProperty("revision").GetInt64();
         JsonElement members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
         Assert.Equal(new string('n', 256), Assert.Single(members.GetProperty("items").EnumerateArray()).GetProperty("displayName").GetString());
+
+        const string camera = "\U0001F4F7";
+        foreach ((int prefixLength, string retainedSuffix) in new (int, string)[] { (254, camera), (255, "") })
+        {
+            string prefix = new('n', prefixLength);
+            fixture.SetAuthenticatedDisplayName(prefix + camera);
+            JsonElement updated = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
+            Assert.Equal(revision, updated.GetProperty("revision").GetInt64());
+            members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
+            JsonElement rosterMember = Assert.Single(members.GetProperty("items").EnumerateArray());
+            Assert.Equal(prefix + retainedSuffix, rosterMember.GetProperty("displayName").GetString());
+        }
+
         fixture.SetAuthenticatedDisplayName("Ada Example", "  ada-example  ");
         JsonElement repeated = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
         Assert.Equal(revision, repeated.GetProperty("revision").GetInt64());

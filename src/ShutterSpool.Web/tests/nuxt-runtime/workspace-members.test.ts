@@ -154,10 +154,11 @@ test('member rows show verified contact and available joined dates without expos
     assert.equal(management.members.byId.mock.calls.length, 0);
 });
 
-test('unnamed active members can be managed with explicit identity confirmation', async () => {
-    management.members.get.mockResolvedValue({ items: [member('unnamed', {
-        displayName: null, joinedAt: new Date('2025-03-16T12:30:00Z'),
-    })] });
+test.each([
+    { context: 'with a known date', joinedAt: new Date('2025-03-16T12:30:00Z'), details: ' who joined .*2025' },
+    { context: 'without a known date', joinedAt: null, details: '' },
+])('unnamed active members require explicit identity confirmation $context', async ({ joinedAt, details }) => {
+    management.members.get.mockResolvedValue({ items: [member('unnamed', { displayName: null, joinedAt })] });
     const view = await members();
     const row = view.row('Name unavailable');
     assert.equal(memberMenu(row).attributes('aria-label'), 'More actions for unnamed Viewer');
@@ -165,10 +166,10 @@ test('unnamed active members can be managed with explicit identity confirmation'
     confirm.mockReturnValue(false);
     await view.role('Name unavailable').setValue('Curator');
     await view.act('Save role', row);
-    assert.match(String(confirm.mock.lastCall?.[0]), /Change the role for the unnamed Viewer who joined .*2025 to Curator/);
+    assert.match(String(confirm.mock.lastCall?.[0]), new RegExp(`^Change the role for the unnamed Viewer${details} to Curator`));
     await openMemberMenu(row);
     await selectMemberAction('Remove member…');
-    assert.match(String(confirm.mock.lastCall?.[0]), /Remove the unnamed Viewer who joined .*2025 from this workspace/);
+    assert.match(String(confirm.mock.lastCall?.[0]), new RegExp(`^Remove the unnamed Viewer${details} from this workspace`));
     assert.match(String(confirm.mock.lastCall?.[0]), /no name or verified email/i);
     assert.equal(management.members.byId.mock.calls.length, 0);
 });
