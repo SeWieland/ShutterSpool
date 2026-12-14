@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { useNuxtApp } from '#app';
+import { updateAppConfig, useAppConfig, useNuxtApp } from '#app';
 import { mountSuspended } from '@nuxt/test-utils/runtime';
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, test, vi } from 'vitest';
@@ -360,4 +360,47 @@ test('Profile links to the feedback guide signed out and to a Viewer without lea
     assert.equal(input.element.value, 'unfinished synthetic edit');
     assert.equal(fixtures.depart.mock.calls.length, 0);
     assert.equal(app.assign.mock.calls.length + app.reload.mock.calls.length, 0);
+});
+
+test('About and Profile use the complete installed version before sign-in and for a Viewer', async () => {
+    const config = useNuxtApp().runWithContext(() => useAppConfig());
+    const original = { ...config.buildIdentity };
+    const setBuild = (version: string, sourceCommit: string) =>
+        useNuxtApp().runWithContext(() => updateAppConfig({ buildIdentity: { version, sourceCommit } }));
+    restore.push(() => setBuild(original?.version ?? '', original?.sourceCommit ?? ''));
+    const version = '0.6.1-alpha.12';
+    const documentation = 'https://docs.shutterspool.com/help?version=v0.6.1-alpha.12';
+    setBuild(version, 'a'.repeat(40));
+
+    const app = await shell(first, async () => discovery, async () => ({ role: 'Viewer' }));
+    const checkHelp = () => {
+        const dialog = app.wrapper.get('.about-dialog');
+        assert.equal(dialog.get('.about-version strong').text(), `Version ${version}`);
+        assert.ok(dialog.text().includes('Read the license'));
+        for (const selector of ['#profile-panel', '.about-dialog']) {
+            const link = app.wrapper.get(`${selector} a[href="${documentation}"]`);
+            assert.equal(link.text(), 'Documentation');
+            assert.equal(link.attributes('target'), '_blank');
+            assert.ok(link.attributes('rel')?.split(' ').includes('noreferrer'));
+        }
+    };
+    checkHelp();
+    await app.load();
+    await app.opened();
+    checkHelp();
+
+    setBuild('0.6.0-alpha.1', 'b'.repeat(40));
+    await nextTick();
+    assert.equal(app.wrapper.get('.about-version strong').text(), 'Version 0.6.0-alpha.1');
+    assert.ok(app.wrapper.find('#profile-panel a[href="https://docs.shutterspool.com/help?version=v0.6.0-alpha.1"]').exists());
+
+    setBuild('', 'c'.repeat(40));
+    await nextTick();
+    assert.match(app.wrapper.get('.about-dialog').text(), /Unreleased build.*cccccccccccc/);
+    assert.ok(app.wrapper.find('#profile-panel a[href="https://docs.shutterspool.com/help"]').exists());
+
+    setBuild('', '');
+    await nextTick();
+    assert.match(app.wrapper.get('.about-dialog').text(), /Version unknown/);
+    assert.ok(app.wrapper.find('.about-dialog a[href="https://docs.shutterspool.com/help"]').exists());
 });

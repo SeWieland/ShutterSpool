@@ -30,7 +30,7 @@ RELEASE_INPUTS = (
     "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Directory.Packages.targets",
     "LICENSE", "THIRD-PARTY-NOTICES.md", "deploy/.env.example", "deploy/Server.Dockerfile",
     "deploy/config", "deploy/images", "deploy/package", "global.json", "src", "tools/collect-dotnet-notices.cs",
-    "tools/dotnet-notices", "tools/generate-attribution.mjs",
+    "tools/build-git.mjs", "tools/dotnet-notices", "tools/generate-attribution.mjs",
 )
 DIRECT_COPY_INPUTS = (
     "deploy/package/traefik", "src/ShutterSpool.AppHost/Realms",

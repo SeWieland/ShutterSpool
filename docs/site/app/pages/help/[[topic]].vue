@@ -2,7 +2,7 @@
 import { resolveHelp } from '~~/shared/help.mjs'
 
 const route = useRoute()
-const { edition } = useRuntimeConfig().public
+const { edition, releases } = useRuntimeConfig().public
 const camera = computed(() => route.params.topic === 'camera')
 
 if (route.params.topic && !camera.value) {
@@ -11,7 +11,7 @@ if (route.params.topic && !camera.value) {
 
 const mounted = shallowRef(false)
 const requested = computed(() => mounted.value ? route.query.version : undefined)
-const target = computed(() => resolveHelp(requested.value, camera.value ? 'camera' : 'general', edition.version))
+const target = computed(() => resolveHelp(requested.value, camera.value ? 'camera' : 'general', edition.version, releases))
 const heading = computed(() => camera.value ? 'Camera help' : 'Find help for your version')
 const manualLabel = edition.kind === 'current' ? 'Read the current manual' : 'Read the unreleased preview'
 
@@ -33,12 +33,13 @@ watch(target, (match) => {
     <div aria-live="polite">
       <template v-if="target">
         <p>Documentation for <strong>{{ requested }}</strong> is available.</p>
+        <p v-if="target.topicFallback">This release uses the documentation index for camera help.</p>
         <p><NuxtLink :to="target.href">{{ target.kind === 'archive' ? 'Read this version on GitHub' : 'Open the manual' }}</NuxtLink></p>
       </template>
       <p v-else-if="mounted && requested !== undefined">
         This site has no matching guide for the requested version. Check the version in your installation before choosing other instructions.
       </p>
-      <p v-else>Open Help from your installation to find the guide for its exact version.</p>
+      <p v-else>Your installation’s release version is unavailable here. The current manual may cover a different version.</p>
     </div>
     <ul class="help-choices">
       <li><NuxtLink :to="camera ? '/use/camera' : '/'">{{ manualLabel }}</NuxtLink></li>
