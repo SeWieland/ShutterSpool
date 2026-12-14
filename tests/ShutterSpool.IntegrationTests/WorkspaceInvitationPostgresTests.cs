@@ -412,7 +412,13 @@ public sealed partial class ConfigurationApiTests
         var accept = new WorkspaceInvitationAccept(Guid.NewGuid(), "https://issuer.test", "new-decision", first.Id, first.Revision, EmailVerified: true);
         WorkspaceInvitationResult accepted = await store.ChangeInvitationAsync(accept, token);
         member = accepted.Membership!;
+        DateTimeOffset firstJoin = (await database.Set<WorkspaceAccessOperationEntity>().SingleAsync(item => item.Id == accept.OperationId, token)).RecordedAt;
+        await store.UpdateRosterProfileAsync(member.Id, member.Revision, "Returning member", "returning@example.test", token);
         await store.ChangeAsync(new(Guid.NewGuid(), "https://issuer.test", "operator", member.Id, member.Revision, AccessChangeKind.Remove), token);
+        WorkspaceRosterEntry inactive = Assert.Single(await store.ListRosterAsync(token), entry => entry.Membership.Id == member.Id);
+        Assert.Equal(firstJoin, inactive.JoinedAt);
+        Assert.Null(inactive.VerifiedEmail);
+        Assert.Null((await database.AuthorizationGrants.AsNoTracking().SingleAsync(item => item.Id == member.Id, token)).VerifiedEmail);
         Assert.Equal("accepted", (await store.ChangeInvitationAsync(new WorkspaceInvitationRenew(Guid.NewGuid(), "https://issuer.test", "operator", first.Id, accepted.Offer!.Revision), token)).Status);
         WorkspaceInvitationResult fresh = await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), "https://issuer.test", "operator", new(first.RecipientIssuer, first.RecipientSubject, first.RecipientLabel), WorkspaceRole.Curator), token);
         Assert.Equal("applied", fresh.Status);
@@ -424,6 +430,11 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal("applied", rejoined.Status);
         Assert.Equal(WorkspaceRole.Curator, rejoined.Membership!.Role);
         Assert.Equal(member.Id, rejoined.Membership.Id);
+        await store.UpdateRosterProfileAsync(member.Id, member.Revision, "Stale member", "stale@example.test", token);
+        WorkspaceRosterEntry current = Assert.Single(await store.ListRosterAsync(token), entry => entry.Membership.Id == member.Id);
+        Assert.Equal(firstJoin, current.JoinedAt);
+        Assert.Equal("Returning member", current.Membership.DisplayName);
+        Assert.Null(current.VerifiedEmail);
         Assert.Equal(1, await database.Set<WorkspaceInvitationEntity>().CountAsync(item => item.RecipientIssuer == first.RecipientIssuer && item.RecipientSubject == first.RecipientSubject, token));
     }
 

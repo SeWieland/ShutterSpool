@@ -13,7 +13,7 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261208215817_WorkspaceCameraUploadPreferences";
+        public override string LastMigrationId => "20261213194454_WorkspaceRosterProfile";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -262,6 +262,9 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<DateTimeOffset?>("JoinedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
@@ -274,6 +277,10 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
+
+                    b.Property<string>("VerifiedEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
 
                     b.HasKey("Id");
 

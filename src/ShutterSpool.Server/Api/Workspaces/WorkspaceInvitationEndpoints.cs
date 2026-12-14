@@ -133,8 +133,7 @@ internal static class WorkspaceInvitationEndpoints
         await using AsyncServiceScope scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<WorkspaceContext>().Bind(workspace);
         // A signed access-token claim is required; a browser profile or an arbitrary string is not verification.
-        Claim[] verified = [.. http.User.FindAll("email_verified")];
-        bool emailVerified = verified.Length == 1 && verified[0].ValueType == ClaimValueTypes.Boolean && verified[0].Value == "true";
+        bool emailVerified = WorkspaceIdentityClaims.IsEmailVerified(http.User);
         WorkspaceInvitationResult result;
         try
         {

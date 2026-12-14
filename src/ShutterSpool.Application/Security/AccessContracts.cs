@@ -6,14 +6,16 @@ public interface IAccessGrantStore
 {
     Task<bool> IsActiveAsync(string issuer, string subject, CancellationToken cancellationToken);
     Task<WorkspaceMembership?> GetAsync(string issuer, string subject, CancellationToken cancellationToken);
-    Task<WorkspaceMembership[]> ListAsync(CancellationToken cancellationToken);
-    Task UpdateDisplayNameAsync(string issuer, string subject, string? displayName, CancellationToken cancellationToken);
+    Task<WorkspaceRosterEntry[]> ListRosterAsync(CancellationToken cancellationToken);
+    Task UpdateRosterProfileAsync(Guid membershipId, long expectedRevision, string? displayName, string? verifiedEmail,
+        CancellationToken cancellationToken);
     Task<WorkspaceViewerPolicy> GetViewerPolicyAsync(CancellationToken cancellationToken);
     Task<AccessChangeResult> ChangeAsync(AccessChange change, CancellationToken cancellationToken);
 }
 
 public enum AccessChangeKind { Role, PromoteOwner, Remove, Leave, ViewerPolicy }
 public sealed record WorkspaceMembership(Guid Id, string Issuer, string Subject, WorkspaceRole Role, long Revision, bool IsActive, string? DisplayName = null);
+public sealed record WorkspaceRosterEntry(WorkspaceMembership Membership, string? VerifiedEmail, DateTimeOffset? JoinedAt);
 public sealed record WorkspaceViewerPolicy(bool IncludeUnreleased, long Revision, bool AllowViewerJpegDownloadsAndSharing = false,
     bool RequireDeviceUnlockForOfflineBrowsing = false);
 public sealed record AccessChange(Guid OperationId, string ActorIssuer, string ActorSubject, Guid TargetId,

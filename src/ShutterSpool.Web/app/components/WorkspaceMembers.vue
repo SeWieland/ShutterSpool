@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui';
 import { api, cancellable, handleFailure } from '../lib/api';
 import { accessGeneration, onAccessLost } from '../lib/session';
 import { workspaceAccess, mayAdminister, refreshWorkspaceAccess } from '../lib/workspace-access';
@@ -6,12 +7,20 @@ import { workspaceChangeError, type WorkspaceRole } from '../lib/workspace-permi
 const props = defineProps<{ online: boolean; generation: number }>();
 type Member = NonNullable<NonNullable<Awaited<ReturnType<typeof api.management.members.get>>>['items']>[number];
 const members = ref<Member[]>([]);
+const membersHeading = useTemplateRef('membersHeading');
+const joinedDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const roster = computed(() => members.value.map(member => {
+    const { name, email, actionLabel } = memberIdentity(member);
+    const joined = memberJoinDate(member);
+    return { member, name, email, actionLabel: actionLabel ?? `unnamed ${member.role}`, joined };
+}));
 const roles = reactive<Record<string, Exclude<WorkspaceRole, 'Owner'>>>({});
 const includeUnreleased = ref(false);
 const savedIncludeUnreleased = ref(false);
 const allowJpegSharing = ref(false);
 const requireDeviceUnlock = shallowRef<boolean>();
-const canSetOfflineUnlock = computed(() => workspaceAccess.value?.capabilities.canManageOwners === true && requireDeviceUnlock.value !== undefined);
+const canManageOwners = computed(() => workspaceAccess.value?.capabilities.canManageOwners === true);
+const canSetOfflineUnlock = computed(() => canManageOwners.value && requireDeviceUnlock.value !== undefined);
 const policyRevision = ref<number>();
 const loading = ref(false);
 const busy = ref(false);
@@ -26,10 +35,47 @@ const controlsDisabled = computed(() => busy.value || loading.value || !!error.v
 let sequence = 0;
 let disposed = false;
 let controller: AbortController | undefined;
-function identity(member: Member) { return member.displayName?.trim() || member.subject || 'Identity unavailable'; }
+function memberIdentity(member: Member) {
+    const verifiedEmail = member.verifiedEmail?.trim() || undefined;
+    const name = member.displayName?.trim() || verifiedEmail;
+    const email = verifiedEmail?.toLowerCase() !== name?.toLowerCase() ? verifiedEmail : undefined;
+    return { name, email, actionLabel: email ? `${name} (${email})` : name };
+}
+function memberJoinDate(member: Member) {
+    const date = member.joinedAt;
+    return date instanceof Date && Number.isFinite(date.getTime())
+        ? { value: date.toISOString(), label: joinedDateFormat.format(date) }
+        : undefined;
+}
+function confirmMemberAction(member: Member, message: (label: string) => string) {
+    const { actionLabel } = memberIdentity(member);
+    if (actionLabel) return window.confirm(message(actionLabel));
+
+    const joined = memberJoinDate(member);
+    const joinedSuffix = joined ? ` who joined ${joined.label}` : '';
+    const label = `the unnamed ${member.role}${joinedSuffix}`;
+    return window.confirm(`${message(label)}\n\nThis row has no name or verified email. Confirm who the member is before continuing.`);
+}
 function roleChoice(member: Member) { return (member.role === 'Owner' ? 'Administrator' : member.role) as Exclude<WorkspaceRole, 'Owner'>; }
 function editable(member: Member) {
-    return member.isActive && (member.role !== 'Owner' || workspaceAccess.value?.capabilities.canManageOwners);
+    return member.isActive && (member.role !== 'Owner' || canManageOwners.value);
+}
+function memberActions(member: Member): DropdownMenuItem[] {
+    const disabled = controlsDisabled.value;
+    const actions: DropdownMenuItem[] = [];
+    if (canManageOwners.value) {
+        actions.push(member.role === 'Owner'
+            ? { label: 'Demote Owner…', disabled, onSelect: () => changeRole(member) }
+            : { label: 'Make Owner…', disabled, onSelect: () => promote(member) });
+    }
+    actions.push({ label: 'Remove member…', color: 'error', disabled, onSelect: () => remove(member) });
+    return actions;
+}
+function restoreMenuFocus(event: Event, member: Member) {
+    // Nuxt UI restores focus to the trigger. Use the heading when that trigger is disabled or gone.
+    if (!controlsDisabled.value && members.value.some(current => current.id === member.id && editable(current))) return;
+    event.preventDefault();
+    membersHeading.value?.focus();
 }
 function validMember(member: Member) {
     return member.id && member.issuer && member.subject && Number.isSafeInteger(member.revision)
@@ -146,16 +192,21 @@ async function submit(change?: Pending) {
     } finally { if (isCurrent()) busy.value = false; }
 }
 function changeRole(member: Member) {
-    if (!editable(member) || member.revision == null || !roles[String(member.id)]) return;
-    if (member.role === 'Owner' && !window.confirm(`Demote ${identity(member)} from Owner to ${roles[String(member.id)]}? Another Owner must remain.`)) return;
-    void submit({ kind: 'role', id: String(member.id), role: roles[String(member.id)]!, operationId: crypto.randomUUID(), expectedRevision: member.revision });
+    const role = roles[String(member.id)];
+    if (controlsDisabled.value || !mayAdminister.value || !editable(member) || member.revision == null || !role || role === member.role) return;
+    if (member.role === 'Owner') {
+        if (!confirmMemberAction(member, label => `Demote ${label} from Owner to ${role}? Another Owner must remain.`)) return;
+    } else if (!memberIdentity(member).actionLabel && !confirmMemberAction(member, label => `Change the role for ${label} to ${role}?`)) return;
+    void submit({ kind: 'role', id: String(member.id), role, operationId: crypto.randomUUID(), expectedRevision: member.revision });
 }
 function promote(member: Member) {
-    if (!workspaceAccess.value?.capabilities.canManageOwners || member.role === 'Owner' || member.revision == null || !window.confirm(`Make ${identity(member)} an Owner? Owners can appoint and remove other Owners and control all workspace settings.`)) return;
+    if (controlsDisabled.value || !mayAdminister.value || !canManageOwners.value || !member.isActive || member.role === 'Owner' || member.revision == null) return;
+    if (!confirmMemberAction(member, label => `Make ${label} an Owner? Owners can appoint and remove other Owners and control all workspace settings.`)) return;
     void submit({ kind: 'promote', id: String(member.id), operationId: crypto.randomUUID(), expectedRevision: member.revision });
 }
 function remove(member: Member) {
-    if (!editable(member) || member.revision == null || !window.confirm(`Remove ${identity(member)} from this workspace? Their future access will end. Work already admitted may finish. Another Owner must remain.`)) return;
+    if (controlsDisabled.value || !mayAdminister.value || !editable(member) || member.revision == null) return;
+    if (!confirmMemberAction(member, label => `Remove ${label} from this workspace? Their future access will end. Work already admitted may finish. Another Owner must remain.`)) return;
     void submit({ kind: 'remove', id: String(member.id), operationId: crypto.randomUUID(), expectedRevision: member.revision });
 }
 function savePolicy(change: PolicyChange) {
@@ -201,14 +252,30 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
                     <p id="offline-unlock-description" class="muted">When on, everyone in this workspace must unlock their phone to view offline photos, including when returning to the app.</p>
                 </div>
             </section>
-            <h3>Members</h3>
+            <h3 ref="membersHeading" tabindex="-1">Members</h3>
             <ul class="member-list">
-                <li v-for="member in members" :key="String(member.id)" class="member-row">
-                    <div class="member-identity"><strong>{{ identity(member) }}<template v-if="String(member.id) === workspaceAccess?.membershipId"> · You</template></strong><span>{{ member.role }}{{ member.isActive ? '' : ' · inactive' }}</span><details class="section-disclosure"><summary><UIcon name="i-lucide-chevron-right" class="disclosure-chevron" aria-hidden="true" />Identity details</summary><p>Sign-in issuer: {{ member.issuer }}</p><p>Subject: {{ member.subject }}</p><p>Membership: {{ member.id }}</p></details></div>
+                <li v-for="{ member, name, email, actionLabel, joined } in roster" :key="String(member.id)" class="member-row">
+                    <div class="member-identity">
+                        <strong>{{ name ?? 'Name unavailable' }}<template v-if="String(member.id) === workspaceAccess?.membershipId"> · You</template></strong>
+                        <span v-if="email" class="muted">{{ email }}</span>
+                        <span class="muted">{{ member.role }}{{ member.isActive ? '' : ' · Inactive' }}<template v-if="joined"> · Joined <time :datetime="joined.value">{{ joined.label }}</time></template></span>
+                    </div>
                     <div v-if="editable(member)" class="member-actions">
-                        <label>Role for {{ identity(member) }}<select v-model="roles[String(member.id)]" :disabled="busy || loading || !!error || !!pending || !online"><option>Administrator</option><option>Curator</option><option>Viewer</option></select></label>
-                        <div class="actions"><button type="button" :disabled="busy || loading || !!error || !!pending || !online || roles[String(member.id)] === member.role" @click="changeRole(member)">{{ member.role === 'Owner' ? 'Demote Owner' : 'Save role' }}</button><button type="button" :disabled="busy || loading || !!error || !!pending || !online" @click="remove(member)">Remove member</button></div>
-                        <button v-if="workspaceAccess?.capabilities.canManageOwners && member.role !== 'Owner'" type="button" :disabled="busy || loading || !!error || !!pending || !online" @click="promote(member)">Make Owner…</button>
+                        <label>
+                            {{ member.role === 'Owner' ? 'Demote to' : 'Role' }}
+                            <select v-model="roles[String(member.id)]" :aria-label="member.role === 'Owner' ? `Demote to role for ${actionLabel}` : `Role for ${actionLabel}`" :disabled="controlsDisabled">
+                                <option>Administrator</option>
+                                <option>Curator</option>
+                                <option>Viewer</option>
+                            </select>
+                        </label>
+                        <button v-if="member.role !== 'Owner'" type="button" :disabled="controlsDisabled || roles[String(member.id)] === member.role" @click="changeRole(member)">Save role</button>
+                        <LazyUDropdownMenu :items="memberActions(member)" :disabled="controlsDisabled"
+                            :content="{ align: 'end', onCloseAutoFocus: (event: Event) => restoreMenuFocus(event, member) }">
+                            <button type="button" :aria-label="`More actions for ${actionLabel}`" title="More actions">
+                                <UIcon name="i-lucide-ellipsis" aria-hidden="true" />
+                            </button>
+                        </LazyUDropdownMenu>
                     </div>
                 </li>
             </ul>
@@ -217,3 +284,9 @@ onUnmounted(() => { disposed = true; sequence++; controller?.abort(); pending.va
         </template>
     </section>
 </template>
+
+<style scoped>
+.member-identity { gap: 4px; }
+.member-actions { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; }
+.member-actions label { flex: 1 1 130px; min-width: 0; }
+</style>

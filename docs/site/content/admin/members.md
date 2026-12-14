@@ -18,11 +18,13 @@ Check the saved offer and its setup-email result separately. If the invitation w
 
 ## Change or remove access
 
-In **Settings → Members**, choose **Save role** to change a Viewer, Curator or Administrator’s role. Choose **Remove member** to revoke their membership.
+In **Settings → Members**, select a Viewer, Curator or Administrator’s new **Role** and choose **Save role**. To revoke access, open **More actions** for the member, choose **Remove member…**, and confirm.
 
-A member’s display name can be absent until they use the workspace. In that case, the list shows their stable sign-in subject. Use the member controls to change an existing role. An invitation leaves the existing membership intact.
+The list shows each member’s preferred username or display name alongside their role. A verified email can appear once an active member opens this workspace and their sign-in provider supplies it. The email serves as the member’s label if no name is available. If you see **Name unavailable** for an active member, ask them to open the workspace, then choose **Refresh members**. Confirm who the member is before changing their access. An invitation leaves the existing membership intact.
 
-Only an Owner can appoint, demote or remove another Owner. To hand over ownership, use **Make Owner…** on the active member taking over and confirm. Once the new Owner is in place, you can select the previous Owner’s new role and choose **Demote Owner**. The workspace must keep at least one active Owner.
+When the date is known, **Joined** shows when the member first received access, even if they later rejoined.
+
+Only an Owner can appoint, demote or remove another Owner. To hand over ownership, open **More actions** for the active member taking over, choose **Make Owner…**, and confirm. Once the new Owner is in place, select the previous Owner’s new role under **Demote to**, choose **More actions → Demote Owner…**, and confirm. The workspace must keep at least one active Owner.
 
 For a Viewer, [choose which photographs they can see](./viewers.md).
 

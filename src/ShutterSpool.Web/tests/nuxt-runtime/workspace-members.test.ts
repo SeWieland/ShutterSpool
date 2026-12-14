@@ -55,17 +55,36 @@ function button(scope: SearchScope, label: string) {
     return result;
 }
 function member(id: string, changes = {}) {
-    return { id, subject: id, issuer: 'https://issuer.example.test', role: 'Viewer', revision: 2, isActive: true, ...changes };
+    return { id, subject: `subject-${id}`, issuer: 'https://issuer.example.test', displayName: id, role: 'Viewer', revision: 2, isActive: true, ...changes };
+}
+function memberMenu(scope: SearchScope) {
+    return scope.get<HTMLButtonElement>('button[aria-haspopup="menu"]');
+}
+function menuItems() {
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+async function openMemberMenu(scope: SearchScope) {
+    await memberMenu(scope).trigger('click');
+    await flushPromises();
+}
+async function selectMemberAction(label: string) {
+    const item = menuItems().find(item => item.textContent?.trim() === label);
+    assert.ok(item, `Expected the ${label} menu item`);
+    item.click();
+    await flushPromises();
 }
 async function members() {
     const wrapper = await mountSuspended(WorkspaceMembers, {
-        route: '', props: { online: true, generation: 0 },
+        route: '', props: { online: true, generation: 0 }, attachTo: document.body,
         global: { stubs: { WorkspaceInvitationManagement: true, UIcon: true } },
     });
     unmount = () => wrapper.unmount();
     await flushPromises();
+    await vi.waitFor(() => {
+        assert.equal(wrapper.findAll('.member-actions button[aria-haspopup="menu"]').length, wrapper.findAll('.member-actions').length);
+    });
     function row(id: string) {
-        const match = wrapper.findAll('.member-row').find(item => item.text().includes(`Membership: ${id}`));
+        const match = wrapper.findAll('.member-row').find(item => item.get('strong').text() === id);
         assert.ok(match, `Expected the ${id} member`);
         return match;
     }
@@ -95,19 +114,63 @@ test('background membership reconciliation preserves an unsaved role or Viewer v
     assert.equal(management.viewerPolicy.put.mock.calls.length, 0);
 });
 
-test('member identity uses the IdP display name and falls back to its subject in rows and confirmations', async () => {
+test('member rows show verified contact and available joined dates without exposing sign-in identifiers', async () => {
+    const membershipId = '93e8c1da-48e8-4690-ada9-1a2e8a509573';
+    const subject = 'd83c7fc4-f659-4883-965a-813ef59242bf';
     management.members.get.mockResolvedValue({ items: [
-        member('ada', { displayName: '  Ada Example  ', subject: 'sub-ada', role: 'Curator', revision: 7 }),
-        member('blank', { displayName: '   ', subject: 'sub-blank' }),
-        member('null', { displayName: null, subject: 'sub-null' }),
+        member('ada', { displayName: '  Ada Example  ', verifiedEmail: 'ada@example.test', joinedAt: new Date('2025-03-16T12:30:00Z'), role: 'Curator', revision: 7 }),
+        member(membershipId, { displayName: '   ', subject, verifiedEmail: 'contact@example.test', joinedAt: null }),
+        member('owner', { displayName: 'Lou', role: 'Owner', joinedAt: new Date(NaN) }),
+        member('same', { displayName: ' Same@example.test ', verifiedEmail: 'same@example.test' }),
+        member('inactive', { displayName: null, verifiedEmail: null, isActive: false }),
     ] });
     const view = await members();
-    assert.equal(view.row('ada').get('strong').text(), 'Ada Example');
-    assert.equal(view.row('blank').get('strong').text(), 'sub-blank');
-    assert.equal(view.row('null').get('strong').text(), 'sub-null');
-    confirm.mockReturnValueOnce(false);
-    await view.act('Make Owner…', view.row('ada'));
-    assert.match(String(confirm.mock.lastCall?.[0]), /Make Ada Example an Owner/);
+    const [ada, emailOnly, owner, duplicate, inactive] = view.wrapper.findAll('.member-row');
+    assert.ok(ada && emailOnly && owner && duplicate && inactive);
+    assert.equal(ada.get('strong').text(), 'Ada Example');
+    assert.equal(ada.get('button[aria-haspopup="menu"]').attributes('aria-label'), 'More actions for Ada Example (ada@example.test)');
+    assert.equal(ada.findAll('.member-identity span').some(line => line.text() === 'ada@example.test'), true);
+    assert.equal(ada.get('time').attributes('datetime'), '2025-03-16T12:30:00.000Z');
+    assert.match(ada.get('time').text(), /2025/);
+    assert.match(ada.text(), /Joined/);
+    assert.equal(emailOnly.get('strong').text(), 'contact@example.test');
+    assert.equal(emailOnly.get('select').attributes('aria-label'), 'Role for contact@example.test');
+    assert.equal(owner.get('strong').text(), 'Lou · You');
+    assert.equal(duplicate.text().match(/same@example\.test/gi)?.length, 1);
+    assert.equal(inactive.get('strong').text(), 'Name unavailable');
+    assert.equal(inactive.get('.member-identity span').text(), 'Viewer · Inactive');
+    assert.equal(inactive.find('select').exists(), false);
+    assert.equal(view.wrapper.findAll('.member-row time').length, 1);
+    for (const identifier of [membershipId, subject, 'https://issuer.example.test']) {
+        assert.equal(view.wrapper.html().includes(identifier), false);
+    }
+    confirm.mockReturnValueOnce(false).mockReturnValueOnce(false);
+    await openMemberMenu(ada);
+    await selectMemberAction('Make Owner…');
+    assert.match(String(confirm.mock.lastCall?.[0]), /Make Ada Example \(ada@example\.test\) an Owner/);
+    await openMemberMenu(emailOnly);
+    await selectMemberAction('Remove member…');
+    assert.match(String(confirm.mock.lastCall?.[0]), /Remove contact@example\.test from this workspace/);
+    assert.equal(management.members.byId.mock.calls.length, 0);
+});
+
+test.each([
+    { context: 'with a known date', joinedAt: new Date('2025-03-16T12:30:00Z'), details: ' who joined .*2025' },
+    { context: 'without a known date', joinedAt: null, details: '' },
+])('unnamed active members require explicit identity confirmation $context', async ({ joinedAt, details }) => {
+    management.members.get.mockResolvedValue({ items: [member('unnamed', { displayName: null, joinedAt })] });
+    const view = await members();
+    const row = view.row('Name unavailable');
+    assert.equal(memberMenu(row).attributes('aria-label'), 'More actions for unnamed Viewer');
+
+    confirm.mockReturnValue(false);
+    await view.role('Name unavailable').setValue('Curator');
+    await view.act('Save role', row);
+    assert.match(String(confirm.mock.lastCall?.[0]), new RegExp(`^Change the role for the unnamed Viewer${details} to Curator`));
+    await openMemberMenu(row);
+    await selectMemberAction('Remove member…');
+    assert.match(String(confirm.mock.lastCall?.[0]), new RegExp(`^Remove the unnamed Viewer${details} from this workspace`));
+    assert.match(String(confirm.mock.lastCall?.[0]), /no name or verified email/i);
     assert.equal(management.members.byId.mock.calls.length, 0);
 });
 
@@ -299,7 +362,7 @@ test('membership reads keep edits made during a delayed read and explain drafts 
     policy = { includeUnreleased: false, revision: 5 };
     await view.act('Refresh members');
     assert.equal(view.role('changed').element.value, 'Administrator');
-    assert.doesNotMatch(view.wrapper.text(), /Membership: removed/);
+    assert.equal(view.wrapper.findAll('.member-row strong').some(name => name.text() === 'removed'), false);
     assert.equal(view.row('inactive').find('select').exists(), false);
     assert.equal(view.role('unchanged').element.value, 'Curator');
     assert.equal(view.visibility().element.value, 'false');
@@ -337,17 +400,26 @@ test('only an Owner can promote, promotion uses a separate explicit confirmation
     management.members.get.mockResolvedValue({ items: [member('target', { role: 'Curator', revision: 7 }), member('other')] });
     management.members.byId.mockReturnValue({ promoteOwner: { post: promote }, role: { post: changeRole } });
     const view = await members();
-    const stale = button(view.row('target'), 'Make Owner…');
+    await openMemberMenu(view.row('target'));
+    const stalePromotion = menuItems().find(item => item.textContent?.trim() === 'Make Owner…');
+    assert.ok(stalePromotion);
     workspaceAccess.value!.capabilities.canManageOwners = false;
-    await stale.trigger('click');
+    stalePromotion.click();
+    await flushPromises();
     assert.equal(promote.mock.calls.length, 0);
     assert.equal(confirm.mock.calls.length, 0);
-    assert.doesNotMatch(view.wrapper.text(), /Make Owner/);
+    await openMemberMenu(view.row('target'));
+    assert.deepEqual(menuItems().map(item => item.textContent?.trim()), ['Remove member…']);
+    menuItems()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    await vi.waitFor(() => assert.ok(document.activeElement === memberMenu(view.row('target')).element, 'Escape restores focus to the member menu button'));
     workspaceAccess.value!.capabilities.canManageOwners = true;
     await nextTick();
     await view.role('other').setValue('Curator');
-    await view.act('Make Owner…', view.row('target'));
+    await openMemberMenu(view.row('target'));
+    await selectMemberAction('Make Owner…');
     assert.equal(promote.mock.calls.length, 1);
+    assert.deepEqual(management.members.byId.mock.calls, [['target']]);
     assert.equal(promote.mock.calls[0]?.[0].confirmed, true);
     assert.equal(promote.mock.calls[0]?.[0].expectedRevision, 7);
     assert.match(String(confirm.mock.lastCall?.[0]), /Owners can appoint and remove other Owners/);
@@ -359,4 +431,70 @@ test('only an Owner can promote, promotion uses a separate explicit confirmation
     await flushPromises();
     assert.equal(changeRole.mock.calls.length, 0);
     assert.equal(promote.mock.calls.length, 2);
+});
+
+test('member actions distinguish Owners and Administrators and use the selected role for demotion', async () => {
+    const changeRole = vi.fn().mockResolvedValue({ status: 'applied' });
+    management.members.get.mockResolvedValue({ items: [member('Lou', { role: 'Owner', revision: 6 }), member('Rae'), member('Lee', { isActive: false })] });
+    management.members.byId.mockReturnValue({ role: { post: changeRole } });
+    const view = await members();
+    const owner = view.row('Lou');
+    const viewer = view.row('Rae');
+    const trigger = memberMenu(owner);
+    assert.equal(trigger.attributes('aria-label'), 'More actions for Lou');
+    assert.equal(view.role('Lou').attributes('aria-label'), 'Demote to role for Lou');
+    assert.equal(owner.findAll('button').some(item => item.text() === 'Save role'), false);
+    assert.equal(view.row('Lee').find('button').exists(), false);
+
+    await view.role('Lou').setValue('Viewer');
+    trigger.element.focus();
+    await trigger.trigger('keydown', { key: 'ArrowDown' });
+    await flushPromises();
+    assert.equal(trigger.attributes('aria-expanded'), 'true');
+    assert.deepEqual(menuItems().map(item => item.textContent?.trim()), ['Demote Owner…', 'Remove member…']);
+    await selectMemberAction('Demote Owner…');
+    assert.match(String(confirm.mock.lastCall?.[0]), /Demote Lou from Owner to Viewer/);
+    assert.deepEqual(management.members.byId.mock.calls, [['Lou']]);
+    assert.deepEqual(changeRole.mock.calls.map(([body]) => [body.role, body.expectedRevision]), [['Viewer', 6]]);
+
+    workspaceAccess.value = { ...mockOwner, role: 'Administrator', capabilities: { ...mockOwner.capabilities, canManageOwners: false } };
+    await nextTick();
+    assert.equal(owner.find('select').exists(), false);
+    assert.equal(owner.find('button').exists(), false);
+    await openMemberMenu(viewer);
+    await view.wrapper.setProps({ online: false });
+    const [offlineRemoval] = menuItems();
+    assert.ok(offlineRemoval);
+    assert.equal(offlineRemoval.getAttribute('aria-disabled'), 'true');
+    offlineRemoval.click();
+    assert.equal(confirm.mock.calls.length, 1);
+    offlineRemoval.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    await openMemberMenu(viewer);
+    assert.equal(memberMenu(viewer).attributes('aria-expanded'), 'false');
+    assert.equal(menuItems().length, 0);
+    assert.equal(view.role('Rae').element.disabled, true);
+});
+
+test('removing a member uses the row revision and keeps keyboard focus in the roster', async () => {
+    const removing = Promise.withResolvers<{ status: string }>();
+    const remove = vi.fn().mockReturnValue(removing.promise);
+    management.members.get.mockResolvedValueOnce({ items: [member('Rae', { revision: 9 })] })
+        .mockResolvedValueOnce({ items: [member('Rae', { revision: 10, isActive: false })] });
+    management.members.byId.mockReturnValue({ remove: { post: remove } });
+    const view = await members();
+    await openMemberMenu(view.row('Rae'));
+    await selectMemberAction('Remove member…');
+    assert.match(String(confirm.mock.lastCall?.[0]), /Remove Rae from this workspace/);
+    assert.deepEqual(management.members.byId.mock.calls, [['Rae']]);
+    assert.equal(remove.mock.lastCall?.[0].expectedRevision, 9);
+    assert.ok(remove.mock.lastCall?.[0].operationId);
+    const heading = view.wrapper.get('h3[tabindex="-1"]');
+    await vi.waitFor(() => assert.ok(document.activeElement === heading.element, 'Focus moves to the roster heading while the menu button is disabled'));
+
+    removing.resolve({ status: 'applied' });
+    await flushPromises();
+    assert.equal(view.row('Rae').find('button').exists(), false);
+    assert.match(view.row('Rae').text(), /Inactive/);
+    assert.ok(document.activeElement === heading.element, 'Focus stays in the roster after the member menu is removed');
 });

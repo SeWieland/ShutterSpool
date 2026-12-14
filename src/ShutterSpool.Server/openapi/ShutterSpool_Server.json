@@ -15314,7 +15314,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/WorkspaceMemberResponse"
+              "$ref": "#/components/schemas/WorkspaceRosterEntryResponse"
             }
           }
         },
@@ -15568,6 +15568,66 @@
           },
           "confirmed": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkspaceRosterEntryResponse": {
+        "required": [
+          "id",
+          "issuer",
+          "subject",
+          "role",
+          "revision",
+          "isActive",
+          "displayName",
+          "verifiedEmail",
+          "joinedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verifiedEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "joinedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false

@@ -270,17 +270,20 @@ internal sealed partial class EfAccessGrantStore : IWorkspaceInvitationStore
         if (terms is not null && (terms.Version is null || terms.Text is null || !change.AcceptTerms || change.TermsVersion != terms.Version))
             return InvitationResult(change, "termsRequired", offer, member, now);
         bool existing = member?.IsActive == true;
-        if (!existing) member = GrantInvitedRole(offer, member);
+        if (!existing) member = GrantInvitedRole(offer, member, now);
         offer.Status = Accepted;
         offer.Revision++;
         return InvitationResult(change, existing ? ExistingMember : Applied, offer, member, now);
     }
 
-    private AuthorizationGrant GrantInvitedRole(WorkspaceInvitationEntity offer, AuthorizationGrant? member)
+    private AuthorizationGrant GrantInvitedRole(WorkspaceInvitationEntity offer, AuthorizationGrant? member, DateTimeOffset now)
     {
         if (member is null)
         {
-            member = new() { Issuer = offer.RecipientIssuer, Subject = offer.RecipientSubject, Role = offer.Role, IsActive = true };
+            member = new()
+            {
+                Issuer = offer.RecipientIssuer, Subject = offer.RecipientSubject, Role = offer.Role, IsActive = true, JoinedAt = now,
+            };
             database.AuthorizationGrants.Add(member);
             return member;
         }

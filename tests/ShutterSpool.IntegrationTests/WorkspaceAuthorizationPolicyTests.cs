@@ -113,8 +113,9 @@ public sealed class WorkspaceAuthorizationPolicyTests
         }
         public Task<WorkspaceViewerPolicy> GetViewerPolicyAsync(CancellationToken cancellationToken) => Task.FromResult(new WorkspaceViewerPolicy(false, 0));
         public Task<bool> IsActiveAsync(string issuer, string subject, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<WorkspaceMembership[]> ListAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task UpdateDisplayNameAsync(string issuer, string subject, string? displayName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<WorkspaceRosterEntry[]> ListRosterAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task UpdateRosterProfileAsync(Guid membershipId, long expectedRevision, string? displayName, string? verifiedEmail,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<AccessChangeResult> ChangeAsync(AccessChange change, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
@@ -147,17 +148,73 @@ public sealed partial class ConfigurationApiTests
     }
 
     [Fact]
+    public async Task Roster_shows_only_current_verified_email_to_workspace_administrators()
+    {
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using var database = new ShutterSpoolDbContext(fixture.Database.Options);
+        var viewer = new AuthorizationGrant { Issuer = "https://issuer.test", Subject = "viewer", Role = WorkspaceRole.Viewer, IsActive = true };
+        database.AuthorizationGrants.Add(viewer);
+        await database.SaveChangesAsync(token);
+
+        const string email = "studio-viewer@example.test";
+        fixture.SetAuthenticatedDisplayName("Studio viewer", email: email, verified: "true", subject: viewer.Subject);
+        using var access = await fixture.Client.GetAsync("/management/access", token);
+        Assert.Equal(HttpStatusCode.OK, access.StatusCode);
+        Assert.DoesNotContain(email, await access.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        using var forbidden = await fixture.Client.GetAsync("/management/members", token);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.DoesNotContain(email, await forbidden.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+
+        fixture.SetAuthenticatedDisplayName(null);
+        using var roster = await fixture.Client.GetAsync("/management/members", token);
+        Assert.True(roster.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.Equal(email, (await ViewerFrom(roster)).GetProperty("verifiedEmail").GetString());
+
+        // A string-shaped verification claim must not preserve or replace the verified address.
+        fixture.SetAuthenticatedDisplayName("Studio viewer", email: "other@example.test", verified: "true",
+            verificationType: ClaimValueTypes.String, subject: viewer.Subject);
+        using var refreshed = await fixture.Client.GetAsync("/management/access", token);
+        refreshed.EnsureSuccessStatusCode();
+        fixture.SetAuthenticatedDisplayName(null);
+        using var currentRoster = await fixture.Client.GetAsync("/management/members", token);
+        Assert.Equal(JsonValueKind.Null, (await ViewerFrom(currentRoster)).GetProperty("verifiedEmail").ValueKind);
+
+        async Task<JsonElement> ViewerFrom(HttpResponseMessage response)
+        {
+            JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            return Assert.Single(body.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == viewer.Id);
+        }
+    }
+
+    [Fact]
     public async Task Access_caches_and_clears_bounded_authenticated_display_name_without_permission_revision_change()
     {
         await using var fixture = await ConfigurationApiFixture.CreateAsync();
         CancellationToken token = TestContext.Current.CancellationToken;
-        fixture.SetAuthenticatedDisplayName("  " + new string('n', 300) + "  ");
+        fixture.SetAuthenticatedDisplayName("  " + new string('n', 300) + "  ", Guid.NewGuid().ToString());
         JsonElement access = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
         long revision = access.GetProperty("revision").GetInt64();
         JsonElement members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
         Assert.Equal(new string('n', 256), Assert.Single(members.GetProperty("items").EnumerateArray()).GetProperty("displayName").GetString());
+
+        const string camera = "\U0001F4F7";
+        foreach ((int prefixLength, string retainedSuffix) in new (int, string)[] { (254, camera), (255, "") })
+        {
+            string prefix = new('n', prefixLength);
+            fixture.SetAuthenticatedDisplayName(prefix + camera);
+            JsonElement updated = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
+            Assert.Equal(revision, updated.GetProperty("revision").GetInt64());
+            members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
+            JsonElement rosterMember = Assert.Single(members.GetProperty("items").EnumerateArray());
+            Assert.Equal(prefix + retainedSuffix, rosterMember.GetProperty("displayName").GetString());
+        }
+
+        fixture.SetAuthenticatedDisplayName("Ada Example", "  ada-example  ");
         JsonElement repeated = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
         Assert.Equal(revision, repeated.GetProperty("revision").GetInt64());
+        members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
+        Assert.Equal("ada-example", Assert.Single(members.GetProperty("items").EnumerateArray()).GetProperty("displayName").GetString());
         fixture.SetAuthenticatedDisplayName(null);
         JsonElement cleared = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/access", token);
         Assert.Equal(revision, cleared.GetProperty("revision").GetInt64());
@@ -167,5 +224,15 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal("https://issuer.test", member.Issuer);
         Assert.Equal("operator", member.Subject);
         Assert.Equal(WorkspaceRole.Owner, member.Role);
+
+        database.AuthorizationGrants.Add(new()
+        {
+            Issuer = member.Issuer, Subject = "previous-owner", Role = WorkspaceRole.Owner, IsActive = false,
+            DisplayName = Guid.NewGuid().ToString(),
+        });
+        await database.SaveChangesAsync(token);
+        members = await fixture.Client.GetFromJsonAsync<JsonElement>("/management/members", token);
+        JsonElement inactive = Assert.Single(members.GetProperty("items").EnumerateArray(), item => !item.GetProperty("isActive").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, inactive.GetProperty("displayName").ValueKind);
     }
 }

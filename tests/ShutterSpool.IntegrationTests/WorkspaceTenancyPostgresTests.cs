@@ -56,7 +56,7 @@ public sealed partial class WorkspaceTenancyPostgresTests
             WorkspaceOperator.RunAsync(["--workspace-terms", name, workspace.Id.ToString(), "unpublished"], fixture.Configuration, token));
         await WorkspaceOperator.RunAsync(["--workspace-terms", name, workspace.Id.ToString(), initialTerms.Version!], fixture.Configuration, token);
         var store = new EfAccessGrantStore(database);
-        var owner = Assert.Single(await store.ListAsync(token));
+        var owner = Assert.Single(await store.ListRosterAsync(token)).Membership;
         var change = await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
             new(owner.Issuer, "pending-recipient", "Synthetic assignee")), token);
         Assert.Equal("applied", change.Status);

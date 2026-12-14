@@ -28,7 +28,7 @@ public sealed partial class WorkspaceTenancyHttpTests
         {
             var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
             var store = new EfAccessGrantStore(database);
-            WorkspaceMembership owner = Assert.Single(await store.ListAsync(Token));
+            WorkspaceMembership owner = Assert.Single(await store.ListRosterAsync(Token)).Membership;
             offer = (await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
                 new(Issuer, "invited-http", "private-contact-label")), Token)).Offer!;
         }
@@ -90,7 +90,7 @@ public sealed partial class WorkspaceTenancyHttpTests
         database.Add(new WorkspaceInvitationTermsEntity { WorkspaceId = workspace.Id });
         await database.SaveChangesAsync(Token);
         var store = new EfAccessGrantStore(database);
-        WorkspaceMembership owner = Assert.Single(await store.ListAsync(Token));
+        WorkspaceMembership owner = Assert.Single(await store.ListRosterAsync(Token)).Membership;
         WorkspaceInvitation offer = (await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
             new(Issuer, "trial-http", "synthetic tester"), WorkspaceRole.Administrator), Token)).Offer!;
         using HttpClient client = fixture.Client("trial-http");
@@ -163,7 +163,7 @@ public sealed partial class WorkspaceTenancyHttpTests
         {
             var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
             var store = new EfAccessGrantStore(database);
-            WorkspaceMembership owner = Assert.Single(await store.ListAsync(Token));
+            WorkspaceMembership owner = Assert.Single(await store.ListRosterAsync(Token)).Membership;
             offer = (await store.ChangeInvitationAsync(new WorkspaceInvitationCreate(Guid.NewGuid(), owner.Issuer, owner.Subject,
                 new(Issuer, "unverified", "Synthetic unverified")), Token)).Offer!;
         }

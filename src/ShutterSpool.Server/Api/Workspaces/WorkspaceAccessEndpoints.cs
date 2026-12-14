@@ -20,9 +20,30 @@ public sealed record WorkspaceAccessResponse(Guid MembershipId, string Role, lon
 public sealed record WorkspaceMemberResponse(Guid Id, string Issuer, string Subject, string Role, long Revision, bool IsActive, string? DisplayName)
 {
     internal static WorkspaceMemberResponse From(WorkspaceMembership item) => new(item.Id, item.Issuer, item.Subject,
-        item.Role.ToString(), item.Revision, item.IsActive, item.DisplayName);
+        item.Role.ToString(), item.Revision, item.IsActive, ReadableDisplayName(item.DisplayName));
+
+    internal static string? ReadableDisplayName(string? value)
+    {
+        string? name = value?.Trim();
+        if (string.IsNullOrEmpty(name) || Guid.TryParse(name, out _)) return null;
+        const int maxLength = 256;
+        if (name.Length <= maxLength) return name;
+        int length = char.IsHighSurrogate(name[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return name[..length];
+    }
 }
-public sealed record WorkspaceMembersResponse(WorkspaceMemberResponse[] Items);
+/// <summary>Member details available in the workspace administration roster.</summary>
+public sealed record WorkspaceRosterEntryResponse(Guid Id, string Issuer, string Subject, string Role, long Revision, bool IsActive,
+    string? DisplayName, string? VerifiedEmail, DateTimeOffset? JoinedAt)
+{
+    internal static WorkspaceRosterEntryResponse From(WorkspaceRosterEntry entry)
+    {
+        WorkspaceMemberResponse member = WorkspaceMemberResponse.From(entry.Membership);
+        return new(member.Id, member.Issuer, member.Subject, member.Role, member.Revision, member.IsActive, member.DisplayName,
+            entry.VerifiedEmail, entry.JoinedAt);
+    }
+}
+public sealed record WorkspaceMembersResponse(WorkspaceRosterEntryResponse[] Items);
 public sealed record SafeDeliveryResponse(Guid Id, Guid AssetId, string State, bool CanRetry);
 public sealed record SafeDeliverySummaryResponse(SafeDeliveryResponse[] Items, bool Truncated);
 public sealed record WorkspaceMemberChangeRequest(Guid OperationId, long ExpectedRevision);
@@ -55,20 +76,20 @@ public static class WorkspaceAccessEndpoints
             http.Response.Headers.CacheControl = "private, no-store";
             WorkspaceMembership member = access.Membership!;
             WorkspaceViewerPolicy policy = access.ViewerPolicy!;
-            string? displayName = http.User.FindFirstValue(ClaimTypes.Name) ?? http.User.FindFirstValue("name");
-            displayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
-            if (displayName?.Length > 256)
-                displayName = displayName[..(char.IsHighSurrogate(displayName[255]) ? 255 : 256)];
-            if (member.DisplayName != displayName)
-                await store.UpdateDisplayNameAsync(member.Issuer, member.Subject, displayName, token);
+            string? displayName = WorkspaceMemberResponse.ReadableDisplayName(http.User.FindFirstValue("preferred_username"))
+                ?? WorkspaceMemberResponse.ReadableDisplayName(http.User.FindFirstValue(ClaimTypes.Name))
+                ?? WorkspaceMemberResponse.ReadableDisplayName(http.User.FindFirstValue("name"));
+            await store.UpdateRosterProfileAsync(member.Id, member.Revision, displayName, WorkspaceIdentityClaims.VerifiedEmail(http.User), token);
             return Results.Ok(new WorkspaceAccessResponse(member.Id, member.Role.ToString(), member.Revision,
                 new(member.Role != WorkspaceRole.Viewer, access.IsAdministrator, access.IsAdministrator,
                     member.Role == WorkspaceRole.Owner), WorkspaceViewerPolicyResponse.From(policy)));
         }).RequireAuthorization(WorkspacePolicies.Member).Produces<WorkspaceAccessResponse>()
             .Produces(401).ProducesProblem(403).ProducesProblem(503);
-        management.MapGet("/members", async (IAccessGrantStore store, CancellationToken token) =>
-            Results.Ok(new WorkspaceMembersResponse([.. (await store.ListAsync(token)).Select(WorkspaceMemberResponse.From)])))
-            .RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceMembersResponse>();
+        management.MapGet("/members", async (HttpContext http, IAccessGrantStore store, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(new WorkspaceMembersResponse([.. (await store.ListRosterAsync(token)).Select(WorkspaceRosterEntryResponse.From)]));
+        }).RequireAuthorization(WorkspacePolicies.Administer).Produces<WorkspaceMembersResponse>();
         management.MapGet("/viewer-policy", (WorkspaceAccessContext access, HttpContext http) =>
         {
             http.Response.Headers.CacheControl = "private, no-store";

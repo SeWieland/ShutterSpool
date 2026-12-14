@@ -20,16 +20,20 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
         return grant is null ? null : Membership(grant);
     }
 
-    public async Task<WorkspaceMembership[]> ListAsync(CancellationToken cancellationToken) =>
+    public async Task<WorkspaceRosterEntry[]> ListRosterAsync(CancellationToken cancellationToken) =>
         [.. (await database.AuthorizationGrants.AsNoTracking().OrderBy(item => item.Subject).ThenBy(item => item.Id).ToArrayAsync(cancellationToken))
-            .Select(Membership)];
+            .Select(item => new WorkspaceRosterEntry(Membership(item), item.IsActive ? item.VerifiedEmail : null, item.JoinedAt))];
 
-    public async Task UpdateDisplayNameAsync(string issuer, string subject, string? displayName, CancellationToken cancellationToken)
+    public async Task UpdateRosterProfileAsync(Guid membershipId, long expectedRevision, string? displayName, string? verifiedEmail,
+        CancellationToken cancellationToken)
     {
         if (displayName?.Length > 256) throw new ArgumentException("Display names must be at most 256 characters.", nameof(displayName));
-        // Update only the label so concurrent permission changes cannot be overwritten.
-        await database.AuthorizationGrants.Where(item => item.Issuer == issuer && item.Subject == subject && item.IsActive)
-            .ExecuteUpdateAsync(update => update.SetProperty(item => item.DisplayName, displayName), cancellationToken);
+        if (verifiedEmail?.Length > 254) throw new ArgumentException("Email addresses must be at most 254 characters.", nameof(verifiedEmail));
+        // A request admitted before removal or rejoining cannot repopulate stale profile data.
+        await database.AuthorizationGrants.Where(item => item.Id == membershipId && item.Revision == expectedRevision && item.IsActive
+                && (item.DisplayName != displayName || item.VerifiedEmail != verifiedEmail))
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.DisplayName, displayName)
+                .SetProperty(item => item.VerifiedEmail, verifiedEmail), cancellationToken);
     }
 
     public async Task<WorkspaceViewerPolicy> GetViewerPolicyAsync(CancellationToken cancellationToken)
@@ -139,6 +143,9 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
         if (target.Role == WorkspaceRole.Owner && !await HasOtherOwnerAsync(target.Id, token))
             return new(change.OperationId, "lastOwner", Membership(target));
         target.IsActive = false;
+        target.VerifiedEmail = null;
+        // A profile write can commit after the target was read with a null email.
+        database.Entry(target).Property(item => item.VerifiedEmail).IsModified = true;
         target.Revision++;
         return new(change.OperationId, Applied, Membership(target));
     }
@@ -183,7 +190,11 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
         if (await database.AuthorizationGrants.AnyAsync(token)
             || await database.Set<WorkspaceAccessOperationEntity>().AnyAsync(item => item.Id == operation, token))
             throw new InvalidOperationException("An uncompleted initial setup cannot replace existing workspace authority or its operation record.");
-        var owner = new AuthorizationGrant { Issuer = issuer, Subject = subject, Role = WorkspaceRole.Owner, IsActive = true, IsBootstrap = true };
+        DateTimeOffset now = await DatabaseNowAsync(token);
+        var owner = new AuthorizationGrant
+        {
+            Issuer = issuer, Subject = subject, Role = WorkspaceRole.Owner, IsActive = true, IsBootstrap = true, JoinedAt = now,
+        };
         string beforeState = JsonSerializer.Serialize(new { Target = (WorkspaceMembership?)null,
             Policy = ViewerPolicy(policy) });
         database.AuthorizationGrants.Add(owner);
@@ -191,7 +202,7 @@ internal sealed partial class EfAccessGrantStore(ShutterSpoolDbContext database,
         database.Set<WorkspaceAccessOperationEntity>().Add(new()
         {
             Id = operation, Kind = "operator-setup", ActorIssuer = "host-operator", ActorSubject = operatorIdentity,
-            TargetId = owner.Id, RecordedAt = DateTimeOffset.UtcNow,
+            TargetId = owner.Id, RecordedAt = now,
             Request = JsonSerializer.Serialize(new { TargetIssuer = issuer, TargetSubject = subject, OperatorIdentity = operatorIdentity }),
             Result = JsonSerializer.Serialize(result), BeforeState = beforeState,
             AfterState = JsonSerializer.Serialize(new { Target = Membership(owner),
