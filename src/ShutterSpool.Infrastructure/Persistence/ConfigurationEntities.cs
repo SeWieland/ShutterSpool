@@ -117,6 +117,8 @@ internal sealed class AuthorizationGrant
     public bool IsBootstrap { get; set; }
     public required WorkspaceRole Role { get; set; }
     public string? DisplayName { get; set; }
+    public string? VerifiedEmail { get; set; }
+    public DateTimeOffset? JoinedAt { get; init; }
     public long Revision { get; set; }
 }
 
@@ -266,6 +268,7 @@ internal sealed partial class ShutterSpoolDbContext
             entity.HasIndex(grant => new { grant.Issuer, grant.Subject }).IsUnique();
             entity.Property(grant => grant.Role).HasConversion<string>().HasMaxLength(32);
             entity.Property(grant => grant.DisplayName).HasMaxLength(256);
+            entity.Property(grant => grant.VerifiedEmail).HasMaxLength(254);
         });
         modelBuilder.Entity<WorkspaceViewerPolicyEntity>(entity =>
         {

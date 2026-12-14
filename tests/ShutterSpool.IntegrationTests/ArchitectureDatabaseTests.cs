@@ -74,8 +74,8 @@ public sealed class ArchitectureDatabaseTests
         await using var database = new ShutterSpoolDbContext(fixture.Options);
         await new DatabaseInitializer(database).InitializeAsync(fixture.SpoolRoot, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("20261025211318_InitialCreate", database.Database.GetMigrations().First());
-        Assert.EndsWith("_WorkspaceCameraUploadPreferences", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
-        Assert.Equal(7, database.Database.GetMigrations().Count());
+        Assert.EndsWith("_WorkspaceRosterProfile", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
+        Assert.Equal(8, database.Database.GetMigrations().Count());
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
         Assert.False(database.Database.HasPendingModelChanges());
         Assert.Null(database.Model.FindEntityType("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationRecipientEntity"));
@@ -121,6 +121,52 @@ public sealed class ArchitectureDatabaseTests
         Assert.False(policy.AllowViewerJpegDownloadsAndSharing);
         Assert.Equal(0, policy.Revision);
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(token));
+    }
+
+    [Fact]
+    public async Task Roster_profile_migration_backfills_only_proven_first_grants_and_preserves_permissions()
+    {
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var database = new ShutterSpoolDbContext(fixture.Options);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261208215817_WorkspaceCameraUploadPreferences", token);
+
+        Guid bootstrap = Guid.NewGuid(), rejoined = Guid.NewGuid(), unknown = Guid.NewGuid();
+        DateTimeOffset opened = new(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset joined = opened.AddHours(1);
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO authorization_grants ("Id", "Issuer", "Subject", "Role", "IsActive", "IsBootstrap", "Revision", "DisplayName")
+            VALUES ({bootstrap}, 'https://issuer.test', 'owner', 'Owner', true, true, 0, 'Studio owner'),
+                ({rejoined}, 'https://issuer.test', 'curator', 'Curator', true, false, 4, 'Studio curator'),
+                ({unknown}, 'https://issuer.test', 'viewer', 'Viewer', false, false, 2, NULL)
+            """, token);
+        database.Set<WorkspaceAccessOperationEntity>().AddRange(
+            Operation("operator-setup", bootstrap, opened, """{"Target":null}""", $$$"""{"Target":{"Id":"{{{bootstrap}}}"}}"""),
+            Operation("invitation-accept", Guid.NewGuid(), joined,
+                """{"Membership":null}""", $$$"""{"Membership":{"Id":"{{{rejoined}}}"}}"""),
+            Operation("invitation-accept", Guid.NewGuid(), joined.AddDays(1),
+                $$$"""{"Membership":{"Id":"{{{rejoined}}}","IsActive":false}}""", $$$"""{"Membership":{"Id":"{{{rejoined}}}"}}"""),
+            Operation("invitation-accept", Guid.NewGuid(), joined.AddDays(1),
+                $$$"""{"Membership":{"Id":"{{{unknown}}}","IsActive":false}}""", $$$"""{"Membership":{"Id":"{{{unknown}}}"}}"""));
+        await database.SaveChangesAsync(token);
+        await migrator.MigrateAsync(cancellationToken: token);
+
+        var roster = (await new EfAccessGrantStore(database).ListRosterAsync(token)).ToDictionary(item => item.Membership.Id);
+        Assert.Equal(opened, roster[bootstrap].JoinedAt);
+        Assert.Equal(joined, roster[rejoined].JoinedAt);
+        Assert.Null(roster[unknown].JoinedAt);
+        Assert.Equal(new WorkspaceMembership(rejoined, "https://issuer.test", "curator", WorkspaceRole.Curator, 4, true, "Studio curator"),
+            roster[rejoined].Membership);
+        Assert.False(roster[unknown].Membership.IsActive);
+        Assert.All(roster.Values, item => Assert.Null(item.VerifiedEmail));
+
+        static WorkspaceAccessOperationEntity Operation(string kind, Guid target, DateTimeOffset recordedAt, string before, string after) =>
+            new()
+            {
+                Id = Guid.NewGuid(), Kind = kind, TargetId = target, RecordedAt = recordedAt, ActorIssuer = "https://issuer.test",
+                ActorSubject = "synthetic", Request = "{}", Result = """{"Status":"applied"}""", BeforeState = before, AfterState = after,
+            };
     }
 
     [Fact]

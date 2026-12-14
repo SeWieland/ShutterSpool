@@ -1115,10 +1115,14 @@ public sealed partial class ConfigurationApiTests
             return fixture;
         }
 
-        public void SetAuthenticatedDisplayName(string? displayName)
+        public void SetAuthenticatedDisplayName(string? displayName, string? preferredUsername = null, string? email = null,
+            string? verified = null, string verificationType = ClaimValueTypes.Boolean, string subject = "operator")
         {
-            List<Claim> claims = [new(ClaimTypes.NameIdentifier, "operator"), new(ClaimTypes.Role, "shutterspool-admin")];
+            List<Claim> claims = [new(ClaimTypes.NameIdentifier, subject), new(ClaimTypes.Role, "shutterspool-admin")];
             if (displayName is not null) claims.Add(new(ClaimTypes.Name, displayName));
+            if (preferredUsername is not null) claims.Add(new("preferred_username", preferredUsername));
+            if (email is not null) claims.Add(new("email", email));
+            if (verified is not null) claims.Add(new("email_verified", verified, verificationType));
             var token = new JwtSecurityToken(
                 issuer: "https://issuer.test",
                 audience: "shutterspool",

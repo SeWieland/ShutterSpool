@@ -2381,6 +2381,15 @@ export function createWorkspaceOwnerPromotionRequestFromDiscriminatorValue(parse
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {WorkspaceRosterEntryResponse}
+ */
+// @ts-ignore
+export function createWorkspaceRosterEntryResponseFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoWorkspaceRosterEntryResponse;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {WorkspaceSummaryResponse}
  */
 // @ts-ignore
@@ -4699,7 +4708,7 @@ export function deserializeIntoWorkspaceMemberRoleRequest(workspaceMemberRoleReq
 // @ts-ignore
 export function deserializeIntoWorkspaceMembersResponse(workspaceMembersResponse: Partial<WorkspaceMembersResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
-        "items": n => { workspaceMembersResponse.items = n.getCollectionOfObjectValues<WorkspaceMemberResponse>(createWorkspaceMemberResponseFromDiscriminatorValue); },
+        "items": n => { workspaceMembersResponse.items = n.getCollectionOfObjectValues<WorkspaceRosterEntryResponse>(createWorkspaceRosterEntryResponseFromDiscriminatorValue); },
     }
 }
 /**
@@ -4792,6 +4801,25 @@ export function deserializeIntoWorkspaceOwnerPromotionRequest(workspaceOwnerProm
         "confirmed": n => { workspaceOwnerPromotionRequest.confirmed = n.getBooleanValue(); },
         "expectedRevision": n => { workspaceOwnerPromotionRequest.expectedRevision = n.getNumberValue(); },
         "operationId": n => { workspaceOwnerPromotionRequest.operationId = n.getGuidValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param WorkspaceRosterEntryResponse The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoWorkspaceRosterEntryResponse(workspaceRosterEntryResponse: Partial<WorkspaceRosterEntryResponse> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "displayName": n => { workspaceRosterEntryResponse.displayName = n.getStringValue(); },
+        "id": n => { workspaceRosterEntryResponse.id = n.getGuidValue(); },
+        "isActive": n => { workspaceRosterEntryResponse.isActive = n.getBooleanValue(); },
+        "issuer": n => { workspaceRosterEntryResponse.issuer = n.getStringValue(); },
+        "joinedAt": n => { workspaceRosterEntryResponse.joinedAt = n.getDateValue(); },
+        "revision": n => { workspaceRosterEntryResponse.revision = n.getNumberValue(); },
+        "role": n => { workspaceRosterEntryResponse.role = n.getStringValue(); },
+        "subject": n => { workspaceRosterEntryResponse.subject = n.getStringValue(); },
+        "verifiedEmail": n => { workspaceRosterEntryResponse.verifiedEmail = n.getStringValue(); },
     }
 }
 /**
@@ -8609,7 +8637,7 @@ export function serializeWorkspaceMemberRoleRequest(writer: SerializationWriter,
 // @ts-ignore
 export function serializeWorkspaceMembersResponse(writer: SerializationWriter, workspaceMembersResponse: Partial<WorkspaceMembersResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!workspaceMembersResponse || isSerializingDerivedType) { return; }
-    writer.writeCollectionOfObjectValues<WorkspaceMemberResponse>("items", workspaceMembersResponse.items, serializeWorkspaceMemberResponse);
+    writer.writeCollectionOfObjectValues<WorkspaceRosterEntryResponse>("items", workspaceMembersResponse.items, serializeWorkspaceRosterEntryResponse);
 }
 /**
  * Serializes information the current object
@@ -8702,6 +8730,25 @@ export function serializeWorkspaceOwnerPromotionRequest(writer: SerializationWri
     writer.writeBooleanValue("confirmed", workspaceOwnerPromotionRequest.confirmed);
     writer.writeNumberValue("expectedRevision", workspaceOwnerPromotionRequest.expectedRevision);
     writer.writeGuidValue("operationId", workspaceOwnerPromotionRequest.operationId);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param WorkspaceRosterEntryResponse The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeWorkspaceRosterEntryResponse(writer: SerializationWriter, workspaceRosterEntryResponse: Partial<WorkspaceRosterEntryResponse> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!workspaceRosterEntryResponse || isSerializingDerivedType) { return; }
+    writer.writeStringValue("displayName", workspaceRosterEntryResponse.displayName);
+    writer.writeGuidValue("id", workspaceRosterEntryResponse.id);
+    writer.writeBooleanValue("isActive", workspaceRosterEntryResponse.isActive);
+    writer.writeStringValue("issuer", workspaceRosterEntryResponse.issuer);
+    writer.writeDateValue("joinedAt", workspaceRosterEntryResponse.joinedAt);
+    writer.writeNumberValue("revision", workspaceRosterEntryResponse.revision);
+    writer.writeStringValue("role", workspaceRosterEntryResponse.role);
+    writer.writeStringValue("subject", workspaceRosterEntryResponse.subject);
+    writer.writeStringValue("verifiedEmail", workspaceRosterEntryResponse.verifiedEmail);
 }
 /**
  * Serializes information the current object
@@ -9666,7 +9713,7 @@ export interface WorkspaceMembersResponse extends Parsable {
     /**
      * The items property
      */
-    items?: WorkspaceMemberResponse[] | null;
+    items?: WorkspaceRosterEntryResponse[] | null;
 }
 export interface WorkspaceOfferAcceptanceResponse extends Parsable {
     /**
@@ -9807,6 +9854,44 @@ export interface WorkspaceOwnerPromotionRequest extends Parsable {
      * The operationId property
      */
     operationId?: Guid | null;
+}
+export interface WorkspaceRosterEntryResponse extends Parsable {
+    /**
+     * The displayName property
+     */
+    displayName?: string | null;
+    /**
+     * The id property
+     */
+    id?: Guid | null;
+    /**
+     * The isActive property
+     */
+    isActive?: boolean | null;
+    /**
+     * The issuer property
+     */
+    issuer?: string | null;
+    /**
+     * The joinedAt property
+     */
+    joinedAt?: Date | null;
+    /**
+     * The revision property
+     */
+    revision?: number | null;
+    /**
+     * The role property
+     */
+    role?: string | null;
+    /**
+     * The subject property
+     */
+    subject?: string | null;
+    /**
+     * The verifiedEmail property
+     */
+    verifiedEmail?: string | null;
 }
 export interface WorkspaceSummaryResponse extends Parsable {
     /**

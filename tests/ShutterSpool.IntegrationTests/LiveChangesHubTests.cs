@@ -590,8 +590,9 @@ public sealed class LiveChangesHubTests(WorkspaceWebApplicationFactory factory)
         public Task<WorkspaceMembership?> GetAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             Unavailable ? throw new InvalidOperationException("synthetic authority store outage")
                 : Task.FromResult<WorkspaceMembership?>(new(Guid.Empty, issuer, subject, WorkspaceRole.Owner, 0, true));
-        public Task<WorkspaceMembership[]> ListAsync(CancellationToken token) => throw new NotSupportedException();
-        public Task UpdateDisplayNameAsync(string issuer, string subject, string? displayName, CancellationToken token) => Task.CompletedTask;
+        public Task<WorkspaceRosterEntry[]> ListRosterAsync(CancellationToken token) => throw new NotSupportedException();
+        public Task UpdateRosterProfileAsync(Guid membershipId, long expectedRevision, string? displayName, string? verifiedEmail,
+            CancellationToken token) => Task.CompletedTask;
         public Task<WorkspaceViewerPolicy> GetViewerPolicyAsync(CancellationToken token) => Task.FromResult(new WorkspaceViewerPolicy(false, 0));
         public Task<AccessChangeResult> ChangeAsync(AccessChange change, CancellationToken token) => throw new NotSupportedException();
     }
