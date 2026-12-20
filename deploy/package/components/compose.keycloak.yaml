@@ -1,6 +1,6 @@
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     env_file: [./config/identity.env]
     environment:
       KC_PROXY_TRUSTED_ADDRESSES: ${IDENTITY_PROXY_SUBNET:?Set the trusted identity-proxy subnet}
@@ -15,7 +15,7 @@ services:
       - ./package/identity-entrypoint.sh:/opt/identity-entrypoint.sh:ro
     secrets: [postgres-password, keycloak-admin-password]
   keycloak-reconciler:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     env_file: [./config/identity.env]
     entrypoint: [/bin/sh, /opt/identity-entrypoint.sh]
     command: [reconcile]
