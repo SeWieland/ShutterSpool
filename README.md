@@ -1,33 +1,29 @@
 # ShutterSpool
 
-[![SonarQube Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=shutterspool_shutterspool&metric=alert_status&branch=main)](https://sonarcloud.io/summary/overall?id=shutterspool_shutterspool&branch=main)
-[![SonarQube Coverage](https://sonarcloud.io/api/project_badges/measure?project=shutterspool_shutterspool&metric=coverage&branch=main)](https://sonarcloud.io/summary/overall?id=shutterspool_shutterspool&branch=main)
+ShutterSpool helps you move photos straight from a compatible camera into your editing and sharing workflow. Send a shot from the camera, review it in your browser, and deliver the originals to folders you choose.
 
-Receive camera media, keep it safe, optionally curate each capture, then deliver the right originals to the configured destinations.
+## How it fits your workflow
 
-ShutterSpool sits between your camera and the places your photographs should end up.
-It takes durable responsibility for accepted originals, lets you choose what to release, and keeps delivery outcomes visible when connections fail.
-The spool is temporary storage with recoverable Trash and explicit retention policies; it is not your permanent photo archive.
+- 📱 **Save a JPEG to your phone.** Send a shot from an FTPS-capable camera and download its JPEG from Gallery in your phone’s browser.
+- 🗂️ **Send RAW and JPEG to different folders.** Route RAW originals to your editing folder and JPEGs to a sharing folder on local storage or a WebDAV server.
+- ⭐ **Choose what goes out.** Rate and tag photos before releasing them, or set your camera source to release automatically.
 
-The current runtime is a modular monolith: six .NET projects and a Nuxt application, developed together with Aspire.
-PostgreSQL owns workflow state; the spool keeps original bytes; Valkey and previews are disposable.
-Camera FTP/FTPS ingress, local/WebDAV delivery and the responsive web workspace are implemented.
-See the guides below for their configuration and compatibility limits.
+ShutterSpool holds originals while you work. Keep a separate copy for long-term storage.
 
-## Start here
+## Find your guide
 
-Find the [guide for your task](docs/README.md) in Use Cases, Workspace Administration, Operating ShutterSpool or Development.
-The [public roadmap](docs/site/content/roadmap.md) covers photo libraries, home storage and new sources.
-To prepare a workspace for camera uploads, [connect the first camera](docs/site/content/admin/index.md). Check [camera compatibility](docs/site/content/use/camera.md#which-cameras-have-been-tested) for tested models and firmware.
-For a basic installation, start with the [packaged setup TL;DR](deploy/README.md#tldr).
-For upgrades, backups and recovery, use the [operator procedures](deploy/operations/README.md). A locally built package is not a published release.
+Open the [ShutterSpool Manual](https://docs.shutterspool.com/) or jump to your task.
 
-Developers can [understand the architecture](docs/architecture/system-boundaries.md),
-[follow a photograph through the code](docs/site/content/develop/architecture.md), then
-[run the development environment](src/ShutterSpool.AppHost/README.md).
-The [source map](src/README.md) and [test guide](tests/README.md) locate implementation and checks.
+- [Connect your camera and see tested models](https://docs.shutterspool.com/use/camera/)
+- [Save a photo to your phone](https://docs.shutterspool.com/use/)
+- [Rate and release a RAW+JPEG shot](https://docs.shutterspool.com/use/delivery/)
+- [Set up a camera in your workspace](https://docs.shutterspool.com/admin/)
+- [Install and operate ShutterSpool](https://docs.shutterspool.com/operate/)
+- [Run ShutterSpool from source](https://docs.shutterspool.com/develop/) · [Contribute to the project](CONTRIBUTING.md)
 
-For development setup, checks and contribution guidance, see [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+See what’s planned in the [public roadmap](https://docs.shutterspool.com/roadmap/).
+
+For instructions that match this revision, see the [guides in this repository](docs/README.md).
 
 ## License
 
