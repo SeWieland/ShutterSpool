@@ -67,10 +67,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/docs-coverage"
           node --test --experimental-test-coverage \
             --test-coverage-include 'build/**' --test-coverage-include 'shared/**' \
-            --test-coverage-include 'model/manual-view.mjs' \
+            --test-coverage-include 'model/manual-view.mjs' --test-coverage-include '../../tools/build-git.mjs' \
             --test-reporter spec --test-reporter-destination stdout \
             --test-reporter lcov --test-reporter-destination "$RUNNER_TEMP/docs-node.info" tests/*.test.mjs model/tests/*.test.mjs
-          sed 's@^SF:@SF:docs/site/@' "$RUNNER_TEMP/docs-node.info" > "$RUNNER_TEMP/docs-coverage/docs-node.info"
+          sed -e 's@^SF:@SF:docs/site/@' -e 's@^SF:docs/site/\.\./\.\./@SF:@' "$RUNNER_TEMP/docs-node.info" > "$RUNNER_TEMP/docs-coverage/docs-node.info"
       - name: Install Chromium
         run: npx --no playwright install --with-deps chromium
       - name: Build and verify the static manual

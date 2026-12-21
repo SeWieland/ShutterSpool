@@ -1,3 +1,13 @@
 {
-  "version": "v0.0.0-docs-sample.1"
+  "version": "v0.0.0-docs-sample.1",
+  "releases": {
+    "v0.0.0-docs-sample.2": {
+      "general": "docs/README.md",
+      "camera": "docs/site/content/use/camera.md#which-cameras-have-been-tested"
+    },
+    "v0.1.0-alpha.1": {
+      "general": "docs/README.md",
+      "camera": "docs/camera-compatibility.md"
+    }
+  }
 }

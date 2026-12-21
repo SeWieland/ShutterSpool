@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import manualMarkdown, { prepareOperatorPage } from './build/markdown-links.mjs'
+import { publishedReleases } from './build/published-releases.mjs'
 import { requireSourceCommit } from './build/source-commit.mjs'
 import { operatorPages } from './shared/operator-pages.mjs'
 import sample from './build/release.example.json'
@@ -14,6 +15,9 @@ const markdownRevision = createHash('sha256')
 const sourceCommit = requireSourceCommit(process.env.SHUTTERSPOOL_DOCS_SOURCE_COMMIT)
 const publishedBuild = process.env.SHUTTERSPOOL_DOCS_PUBLISHED === '1'
 const sampleBuild = !publishedBuild && process.env.SHUTTERSPOOL_DOCS_SAMPLE === '1'
+const published = publishedBuild
+  ? publishedReleases(process.env.SHUTTERSPOOL_DOCS_RELEASE_TAGS ?? '', sourceCommit)
+  : { releases: {}, version: null }
 const coverageBuild = Boolean(process.env.SHUTTERSPOOL_DOCS_BROWSER_COVERAGE)
 const github = {
   owner: 'SeWieland',
@@ -51,9 +55,10 @@ export default defineNuxtConfig({
     public: {
       edition: {
         kind: publishedBuild ? 'current' : sampleBuild ? 'sample' : 'preview',
-        version: sampleBuild ? sample.version : null,
+        version: sampleBuild ? sample.version : published.version,
         sourceCommit,
       },
+      releases: sampleBuild ? sample.releases : published.releases,
     },
   },
   content: {

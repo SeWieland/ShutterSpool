@@ -102,7 +102,7 @@ Borders provide separation on the dark surfaces; avoid decorative depth.
 
 Settings and Profile use icon-only 44px targets with accessible names and tooltips. Profile opens a viewport-bounded native popover with the signed-in identity, workspace and role, or multiple workspace choices with the current one marked.
 Received Invitations and About & licenses follow the membership section; Sign out is separated at the bottom. Known nonzero invitation counts appear beside Invitations and as a small Profile badge; failed discovery never implies zero.
-Profile provides About & licenses before and after sign-in. Open attribution in a native dialog without navigating away or disturbing workspace drafts.
+Profile provides Documentation and About & licenses before and after sign-in. Show the installed version and its Documentation link first in About. Open About in a native dialog without navigating away or disturbing workspace drafts.
 Keep a labeled Close action, keyboard focus within the dialog while open, Escape dismissal and focus return to Profile. Source and license links are underlined and open separately from the workspace.
 
 Startup uses one quiet Opening ShutterSpool… presentation through session restoration, callback completion and access discovery, without artificial delays.

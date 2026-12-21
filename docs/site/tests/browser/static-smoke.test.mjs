@@ -217,10 +217,10 @@ browserTest('a reader can reach Feedback from the camera guide and use either ch
   assert.ok(await article.getByRole('link', { name: 'report privately to the project' }).isVisible())
 }, { viewport: { width: 360, height: 800 } })
 
-for (const [path, destination] of [['/help', '/'], ['/help/camera', '/use/camera']]) {
+for (const [path, destination] of [['/help', '/'], ['/help/camera', '/use/camera#which-cameras-have-been-tested']]) {
   browserTest(`${path} opens the exact current hosted edition`, async (page) => {
     await page.goto(new URL(`${path}?version=${sample.version}`, origin).href)
-    await page.waitForURL(url => url.pathname === destination && !url.search)
+    await page.waitForURL(url => url.pathname + url.hash === destination && !url.search)
   })
 }
 
@@ -228,6 +228,15 @@ browserTest('archived camera Help links to its exact historical Markdown', async
   await page.goto(new URL('/help/camera?version=v0.1.0-alpha.1', origin).href)
   const archive = page.getByRole('link', { name: 'Read this version on GitHub' })
   assert.equal(await archive.getAttribute('href'), 'https://github.com/SeWieland/ShutterSpool/blob/v0.1.0-alpha.1/docs/camera-compatibility.md')
+})
+
+browserTest('versioned Help uses a newly indexed archive in the static build', async (page) => {
+  const tag = 'v0.0.0-docs-sample.2'
+  for (const [route, destination] of [['/help', 'docs/README.md'], ['/help/camera', 'docs/site/content/use/camera.md#which-cameras-have-been-tested']]) {
+    await page.goto(new URL(`${route}?version=${tag}`, origin).href)
+    assert.equal(await page.getByRole('link', { name: 'Read this version on GitHub' }).getAttribute('href'),
+      `https://github.com/SeWieland/ShutterSpool/blob/${tag}/${destination}`)
+  }
 })
 
 browserTest('Help offers explicit alternatives for an unrecognized version', async (page) => {
@@ -240,13 +249,28 @@ browserTest('Help offers explicit alternatives for an unrecognized version', asy
 browserTest('the current edition labels the manual in the header and Help page', async (page) => {
   await page.route('**/help', async (route) => {
     const response = await route.fetch()
-    const html = (await response.text()).replace('kind:"sample"', 'kind:"current"')
+    const html = (await response.text()).replace(`kind:"sample",version:"${sample.version}"`, 'kind:"current",version:""')
     await route.fulfill({ response, body: html })
   })
 
   await page.goto(new URL('/help', origin).href)
   await page.getByRole('link', { name: 'Current source' }).waitFor()
+  await page.getByText('The current manual may cover a different version', { exact: false }).waitFor()
   await page.getByRole('link', { name: 'Read the current manual' }).waitFor()
+})
+
+browserTest('the changelog links its matching release tag when the edition is published', async (page) => {
+  const tag = 'v0.6.0-alpha.1'
+  await page.route('**/changelog', async (route) => {
+    const response = await route.fetch()
+    const html = (await response.text()).replace(`kind:"sample",version:"${sample.version}"`, `kind:"current",version:"${tag}"`)
+    await route.fulfill({ response, body: html })
+  })
+
+  await page.goto(new URL('/changelog', origin).href)
+  await page.getByRole('link', { name: `Changelog for ${tag}` }).waitFor()
+  assert.equal(await page.getByRole('link', { name: `${tag} release notes` }).getAttribute('href'),
+    `https://github.com/SeWieland/ShutterSpool/releases/tag/${tag}`)
 })
 
 browserTest('a deep link and camera reload stay readable when the search data fails', async (page) => {

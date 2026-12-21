@@ -10,9 +10,16 @@ import {
 } from "./lib/session";
 import { getPageWorkspaceId, bindInitialWorkspace, workspaceSelection, withWorkspace, type WorkspaceMembership } from './lib/workspace-context';
 import { workspaceAccess, workspaceAccessVersion, workspaceAccessError, workspaceRevoked, refreshWorkspaceAccess, discardWorkspacePrivateState } from './lib/workspace-access';
+import { documentationUrl } from './lib/documentation';
 const route = useRoute();
 const router = useRouter();
-const { sftpgo } = useAppConfig();
+const { sftpgo, buildIdentity } = useAppConfig();
+const documentation = computed(() => documentationUrl(buildIdentity.version));
+const installedVersion = computed(() => {
+    if (buildIdentity.version) return `Version ${buildIdentity.version}`;
+    if (buildIdentity.sourceCommit) return `Unreleased build · ${buildIdentity.sourceCommit.slice(0, 12)}`;
+    return 'Version unknown';
+});
 const workspace = ref<{ requestDeparture: () => boolean } | null>(null);
 const memberships = shallowRef<WorkspaceMembership[]>([]);
 const selectedWorkspaceId = shallowRef(getPageWorkspaceId() ?? '');
@@ -198,6 +205,7 @@ onUnmounted(() => { clearInterval(accessTimer); discoveryController?.abort(); st
                                     <template v-else><button v-for="item in memberships" :key="item.id" type="button" :aria-current="activeWorkspace?.id === item.id ? 'true' : undefined" @click="switchWorkspace(item.id)"><span>{{ item.name }}</span><span v-if="activeWorkspace?.id === item.id" class="muted">Current · {{ workspaceAccess?.role }}</span></button></template>
                                 </div>
                                 <button v-if="session" type="button" @click="openInvitations"><UIcon name="i-lucide-mail" />Invitations<span v-if="invitationCount" class="invitation-count">{{ invitationCount }}</span></button>
+                                <a :href="documentation" target="_blank" rel="noopener noreferrer"><UIcon name="i-lucide-book-open" />Documentation</a>
                                 <a href="https://docs.shutterspool.com/feedback" target="_blank" rel="noopener noreferrer"><UIcon name="i-lucide-message-square" />Feedback</a>
                                 <button type="button" @click="openAbout"><UIcon name="i-lucide-info" />About &amp; licenses</button>
                                 <button v-if="session" class="profile-signout" type="button" @click="leaveSession"><UIcon name="i-lucide-log-out" />Sign out</button>
@@ -206,6 +214,7 @@ onUnmounted(() => { clearInterval(accessTimer); discoveryController?.abort(); st
             </header>
             <dialog ref="aboutDialog" class="discard-dialog about-dialog" aria-labelledby="about-title" @close="restoreProfileFocus">
                 <div class="about-heading"><h2 id="about-title">About &amp; licenses</h2><button type="button" @click="aboutDialog?.close()">Close</button></div>
+                <p class="about-version"><strong>{{ installedVersion }}</strong><a :href="documentation" target="_blank" rel="noopener noreferrer">Documentation</a></p>
                 <p>ShutterSpool is licensed under the MIT License. <a href="https://github.com/SeWieland/ShutterSpool/blob/778eb89e41cb148081a0a50fd49203cd2a9a2602/LICENSE" target="_blank" rel="noopener noreferrer">Read the license</a>.</p>
                 <p>SFTPGo® is a registered trademark of Nicola Murino. Copyright Nicola Murino and contributors. ShutterSpool is not affiliated with or endorsed by Nicola Murino or the SFTPGo project.</p>
                 <p>The packaged camera FTP/FTPS edge uses SFTPGo v{{ sftpgo.version.replace(/^v/, '') }}, licensed under GNU AGPL-3.0-only with additional terms. Read the <a :href="sftpgo.license" target="_blank" rel="noopener noreferrer">license</a> and <a :href="sftpgo.notice" target="_blank" rel="noopener noreferrer">notice</a>.</p>

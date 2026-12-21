@@ -37,6 +37,8 @@ Keep bearer tokens, private previews and curation drafts in memory; short-lived 
 
 ## Run and sign in
 
+**Profile → About & licenses** shows the installed product version. The released image builds the SPA and Server from the same version and commit inputs that identify the Compose package. **Profile → Documentation** and camera setup Help hand the installed tag to the [manual's versioned entry points](../../docs/site/README.md#author-content). Development builds use the system Git installation to show their source revision. For a different installation, set `SHUTTERSPOOL_GIT_EXECUTABLE` to the absolute path to Git.
+
 Link to `/?login=1` on the application origin to open interactive sign-in directly. The app removes the login flag before sending the browser to the identity provider.
 
 Use the [Developing lifecycle](../../docs/site/content/develop/index.md#check-the-running-workspace) for the Server-served SPA. For a trusted-phone check, use HTTPS for both the app and issuer and follow the [operator identity setup](../../deploy/README.md). Preserve the exact redirect and sign-out origins, PKCE S256 and previously provisioned workspace grants. Use the hub logging constraints in the [operator guide](../../deploy/operations/README.md) when testing through a proxy.

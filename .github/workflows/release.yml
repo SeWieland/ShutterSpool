@@ -164,6 +164,19 @@ jobs:
               --repo SeWieland/ShutterSpool.Infrastructure --ref main
           fi
 
+  refresh-manual:
+    name: Refresh the manual's release index
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Request Pages build from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run manual-pages.yml --repo "$REPOSITORY" --ref main
+
   mobile-changes:
     name: Check Android release inputs
     needs: [preflight, publish]
