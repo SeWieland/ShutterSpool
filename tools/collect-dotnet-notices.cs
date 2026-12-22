@@ -20,8 +20,14 @@ try
     using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Join(fallbackDirectory, "manifest.json")));
     var fallbacks = manifest.RootElement.EnumerateArray()
         .SelectMany(group => group.GetProperty("packages").EnumerateArray()
-            .Select(package => (Package: package.GetString()!, Documents: group.GetProperty("documents"))))
-        .ToDictionary(entry => entry.Package, entry => entry.Documents, StringComparer.OrdinalIgnoreCase);
+            .Select(package => (Package: package.GetString()!, Rule: group)))
+        .ToDictionary(entry => entry.Package, entry => entry.Rule, StringComparer.OrdinalIgnoreCase);
+    using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+        MaxResponseContentBufferSize = 1024 * 1024
+    };
+    var sourceCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
     var target = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
     var libraries = deps.RootElement.GetProperty("libraries");
     var index = new List<string> { "ShutterSpool bundled .NET dependencies", "" };
@@ -79,9 +85,9 @@ try
                 hasLicense |= isLicense;
             }
 
-            if (fallbacks.TryGetValue(library.Name, out var upstreamDocuments))
+            if (fallbacks.TryGetValue(library.Name, out var rule) || fallbacks.TryGetValue(identity[0], out rule))
             {
-                foreach (var file in upstreamDocuments.EnumerateArray())
+                foreach (var file in rule.GetProperty("documents").EnumerateArray())
                 {
                     var name = file.GetProperty("file").GetString()!;
                     if (!IsSafeName(name))
@@ -89,7 +95,59 @@ try
                         throw new InvalidDataException($"Invalid upstream license or notice name '{name}'.");
                     }
 
-                    RecordDocument(name, File.ReadAllBytes(Path.Join(fallbackDirectory, name)), file.GetProperty("source").GetString()!);
+                    var reviewed = File.ReadAllBytes(Path.Join(fallbackDirectory, name));
+                    var source = file.GetProperty("source").GetString()!;
+                    if (rule.TryGetProperty("repository", out var repository))
+                    {
+                        // A version-independent rule approves reviewed text, not an arbitrary new license.
+                        // Only the commit ID comes from the package; the repository and paths are maintained here.
+                        var repositoryName = repository.GetString()!;
+                        var expectedUrl = $"https://github.com/{repositoryName}";
+                        var provenance = metadata.Element(ns + "repository");
+                        var commit = (string?)provenance?.Attribute("commit") ?? "";
+                        var url = ((string?)provenance?.Attribute("url") ?? "").TrimEnd('/');
+                        if (url.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                            url = url[..^4];
+                        if (!Regex.IsMatch(repositoryName, @"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+                            || !string.Equals(url, expectedUrl, StringComparison.OrdinalIgnoreCase)
+                            || (string?)provenance?.Attribute("type") != "git"
+                            || !Regex.IsMatch(commit, @"^[0-9a-fA-F]{40}$")
+                            || (string?)license?.Attribute("type") != "expression"
+                            || license?.Value != rule.GetProperty("licenseExpression").GetString())
+                        {
+                            throw new InvalidDataException("The license expression or repository provenance changed; review the upstream license and notices.");
+                        }
+
+                        var prefix = $"{expectedUrl}/blob/";
+                        if (!source.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Invalid reviewed upstream source URL.");
+                        var pinned = source[prefix.Length..].Split('/', 2);
+                        if (pinned.Length != 2 || !Regex.IsMatch(pinned[0], @"^[0-9a-fA-F]{40}$")
+                            || pinned[1].Split('/').Any(segment => !IsSafeName(segment) || segment is "." or ".."))
+                            throw new InvalidDataException("Invalid reviewed upstream source revision or path.");
+
+                        // A previously reviewed commit is already pinned; otherwise retrieve the precise
+                        // package's source document and fail closed if any reviewed bytes changed.
+                        if (!string.Equals(commit, pinned[0], StringComparison.OrdinalIgnoreCase))
+                        {
+                            var raw = $"https://raw.githubusercontent.com/{repositoryName}/{commit}/{pinned[1]}";
+                            if (!sourceCache.TryGetValue(raw, out var current))
+                            {
+                                current = await http.GetByteArrayAsync(raw);
+                                sourceCache.Add(raw, current);
+                            }
+                            if (!reviewed.AsSpan().SequenceEqual(current))
+                                throw new InvalidDataException($"Upstream license or notice '{name}' changed; review the new text.");
+                        }
+                        source = $"{prefix}{commit}/{pinned[1]}";
+                    }
+                    else if (!rule.GetProperty("packages").EnumerateArray().Any(package =>
+                                 string.Equals(package.GetString(), library.Name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        throw new InvalidDataException("A version-independent fallback needs a repository and license expression.");
+                    }
+
+                    RecordDocument(name, reviewed, source);
                     hasLicense |= file.GetProperty("license").GetBoolean();
                 }
             }
@@ -101,7 +159,7 @@ try
 
             index.Add("");
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
             throw new InvalidDataException($"{library.Name}: {exception.Message}", exception);
         }
