@@ -14,7 +14,7 @@ dotnet restore ShutterSpool.slnx --locked-mode
 ```
 
 Review and commit the affected lockfiles with the version change, including changes in downstream projects that reference the updated dependencies.
-If the Server's NuGet notice check fails after the update, verify the upstream license and notices at the new package's source revision before updating the matching entries in the [notice manifest](tools/dotnet-notices/manifest.json).
+The Server's NuGet notice collector reads packaged license and notice files. For packages with a reviewed standard license expression and repository rule, it checks that the package's exact upstream commit has the same reviewed license and notice text; routine version bumps need no manifest edit. If the check fails, review the changed expression, provenance or documents before updating the [notice manifest](tools/dotnet-notices/manifest.json). Other fallbacks remain version-specific.
 
 Restore, typecheck, test and build the frontend from `src/ShutterSpool.Web` using the [Web instructions](src/ShutterSpool.Web/README.md#build-and-check).
 There is no root `package.json`.

@@ -87,6 +87,56 @@ class DotnetNoticeTests(unittest.TestCase):
         self.assertEqual(notice.read_bytes(), b"Third-party copyright\n")
         self.assertIn(b"Exact upstream license with copyright\n", contents)
 
+    def repository_fallback(self, package, commit):
+        (self.fallbacks / "upstream.txt").write_bytes(b"Reviewed upstream license with copyright\n")
+        (self.fallbacks / "upstream-notice.txt").write_bytes(b"Reviewed upstream third-party notice\n")
+        (self.fallbacks / "manifest.json").write_text(json.dumps([{
+            "packages": [package],
+            "repository": "example/project",
+            "licenseExpression": "MIT",
+            "documents": [
+                {"file": "upstream.txt", "source": f"https://github.com/example/project/blob/{commit}/LICENSE", "license": True},
+                {"file": "upstream-notice.txt", "source": f"https://github.com/example/project/blob/{commit}/NOTICE", "license": False},
+            ],
+        }]), encoding="utf-8")
+
+    def test_standard_package_version_can_change_without_manifest_edit(self):
+        commit = "a" * 40
+        self.repository_fallback("Standard", commit)
+        self.deps_manifest({"Standard/9.0.0": {"runtime": {"lib/net11.0/Standard.dll": {}}}})
+        self.package("Standard", "9.0.0", f'<license type="expression">MIT</license>'
+                     f'<repository type="git" url="https://github.com/example/project.git" commit="{commit}"/>'
+                     "<copyright>Copyright test contributor</copyright>",
+                     {"NOTICE": b"Package-supplied notice\n"})
+        result = self.collect()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        index = self.index_path.read_text(encoding="utf-8")
+        self.assertIn("Standard/9.0.0", index)
+        self.assertIn("Copyright test contributor", index)
+        self.assertIn(f"https://github.com/example/project/blob/{commit}/LICENSE", index)
+        contents = {path.read_bytes() for path in self.output.rglob("*") if path.is_file()}
+        self.assertIn(b"Reviewed upstream license with copyright\n", contents)
+        self.assertIn(b"Reviewed upstream third-party notice\n", contents)
+        self.assertIn(b"Package-supplied notice\n", contents)
+
+    def test_repository_fallback_rejects_changed_license_or_unverified_origin(self):
+        commit = "a" * 40
+        for number, (expression, url, revision) in enumerate([
+            ("Apache-2.0", "https://github.com/example/project", commit),
+            ("MIT", "https://github.com/other/project", commit),
+            ("MIT", "https://github.com/example/project", "main"),
+        ]):
+            with self.subTest(expression=expression, url=url, revision=revision):
+                version = f"1.0.{number}"
+                self.repository_fallback("Standard", commit)
+                self.deps_manifest({f"Standard/{version}": {"runtime": {"lib/net11.0/Standard.dll": {}}}})
+                self.package("Standard", version, f'<license type="expression">{expression}</license>'
+                             f'<repository type="git" url="{url}" commit="{revision}"/>', {})
+                result = self.collect()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("license expression or repository provenance changed", result.stderr)
+                self.assertFalse(self.index_path.exists())
+
     def test_rejects_expression_when_only_an_older_version_has_license_text(self):
         self.deps_manifest({"Missing/1.2.3": {"runtime": {"lib/net11.0/Missing.dll": {}}}})
         self.package("Missing", "1.2.3", '<license type="expression">MIT</license>', {
