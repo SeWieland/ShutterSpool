@@ -37,6 +37,13 @@ internal sealed partial class ImaginaryPreviewGenerator(ICommittedOriginalReader
         CancellationToken cancellationToken) => TransformAsync(source, sharedLease,
             (jpeg, original, display, token) => RequestWebPAsync(jpeg, original, display, size, token), cancellationToken);
 
+    public async Task<IPreviewGeneration> ReserveAsync(CancellationToken cancellationToken)
+    {
+        if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken))
+            throw new TimeoutException("Preview generation is busy.");
+        return new ReservedGeneration(this, generationGate);
+    }
+
     public async Task<DownloadFile> GenerateAsync(Func<CancellationToken, Task<DownloadFile>> openOriginal,
         int maximumDimension, CancellationToken token)
     {
@@ -74,39 +81,55 @@ internal sealed partial class ImaginaryPreviewGenerator(ICommittedOriginalReader
     private async Task<T> TransformAsync<T>(PreviewSource source, IOriginalAssetLockLease? sharedLease,
         Func<Stream, CommittedOriginal, PreviewSize, CancellationToken, Task<T>> transform, CancellationToken cancellationToken)
     {
-        if (source.Size is <= 0 or > MaximumInputBytes) throw new PreviewPermanentException("Preview source exceeds its input limit.");
-        if (!await generationGate.WaitAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken))
-            throw new TimeoutException("Preview generation is busy.");
-        try
-        {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
-            await using var original = new CommittedOriginal(sharedLease is null
-                ? await originals.OpenReadAsync(source.AssetId, source.SpoolKey, deadline.Token)
-                : await originals.OpenReadAsync(source.AssetId, source.SpoolKey, sharedLease, deadline.Token));
-            SeekableMedia seekable;
-            try { seekable = await SeekableMediaStream.OpenAsync(original.Stream, source.Size, MaximumInputBytes, workspace, quota, deadline.Token); }
-            catch (Exception error) when (error is MediaUnreadableException or MediaSizeLimitException or MediaSizeMismatchException or InvalidDataException or EndOfStreamException)
-            {
-                throw new PreviewPermanentException("Preview source size does not match its committed metadata.", error);
-            }
-            await using (seekable)
-            {
-                if (!ReferenceEquals(seekable.Stream, original.Stream)) await original.ReleaseAsync();
-                PreviewSize display;
-                try { display = ValidateJpegDimensions(seekable.Stream, orient: true); }
-                catch (Exception error) when (error is InvalidDataException or MediaSizeLimitException)
-                {
-                    throw new PreviewPermanentException("Invalid or oversized JPEG preview source.", error);
-                }
+        using IPreviewGeneration reservation = await ReserveAsync(cancellationToken);
+        return await TransformReservedAsync(source, sharedLease, transform, cancellationToken);
+    }
 
-                return await transform(seekable.Stream, original, display, deadline.Token);
-            }
-        }
-        finally
+    private async Task<T> TransformReservedAsync<T>(PreviewSource source, IOriginalAssetLockLease? sharedLease,
+        Func<Stream, CommittedOriginal, PreviewSize, CancellationToken, Task<T>> transform, CancellationToken cancellationToken)
+    {
+        if (source.Size is <= 0 or > MaximumInputBytes) throw new PreviewPermanentException("Preview source exceeds its input limit.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(settings.GenerationTimeoutSeconds));
+        await using var original = new CommittedOriginal(sharedLease is null
+            ? await originals.OpenReadAsync(source.AssetId, source.SpoolKey, deadline.Token)
+            : await originals.OpenReadAsync(source.AssetId, source.SpoolKey, sharedLease, deadline.Token));
+        SeekableMedia seekable;
+        try { seekable = await SeekableMediaStream.OpenAsync(original.Stream, source.Size, MaximumInputBytes, workspace, quota, deadline.Token); }
+        catch (Exception error) when (error is MediaUnreadableException or MediaSizeLimitException or MediaSizeMismatchException or InvalidDataException or EndOfStreamException)
         {
-            generationGate.Release();
+            throw new PreviewPermanentException("Preview source size does not match its committed metadata.", error);
         }
+        await using (seekable)
+        {
+            if (!ReferenceEquals(seekable.Stream, original.Stream)) await original.ReleaseAsync();
+            PreviewSize display;
+            try { display = ValidateJpegDimensions(seekable.Stream, orient: true); }
+            catch (Exception error) when (error is InvalidDataException or MediaSizeLimitException)
+            {
+                throw new PreviewPermanentException("Invalid or oversized JPEG preview source.", error);
+            }
+            return await transform(seekable.Stream, original, display, deadline.Token);
+        }
+    }
+
+    private sealed class ReservedGeneration(ImaginaryPreviewGenerator generator, PreviewGenerationGate generationGate) : IPreviewGeneration
+    {
+        private PreviewGenerationGate? _gate = generationGate;
+
+        public async Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
+            CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_gate is null, this);
+            try
+            {
+                return await generator.TransformReservedAsync(source, sharedLease,
+                    (jpeg, original, display, token) => generator.RequestWebPAsync(jpeg, original, display, size, token), cancellationToken);
+            }
+            finally { Dispose(); }
+        }
+
+        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
     }
 
     private async Task<byte[]> RequestWebPAsync(Stream jpeg, CommittedOriginal original, PreviewSize display, PreviewSize size,

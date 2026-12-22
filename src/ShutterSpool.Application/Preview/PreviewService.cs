@@ -44,6 +44,24 @@ public interface IPreviewGenerator
     Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, CancellationToken cancellationToken);
     Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease sharedLease,
         CancellationToken cancellationToken) => GenerateAsync(source, size, cancellationToken);
+    Task<IPreviewGeneration> ReserveAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IPreviewGeneration>(new DirectPreviewGeneration(this));
+}
+
+public interface IPreviewGeneration : IDisposable
+{
+    Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
+        CancellationToken cancellationToken);
+}
+
+internal sealed class DirectPreviewGeneration(IPreviewGenerator generator) : IPreviewGeneration
+{
+    public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease? sharedLease,
+        CancellationToken cancellationToken) => sharedLease is null
+        ? generator.GenerateAsync(source, size, cancellationToken)
+        : generator.GenerateAsync(source, size, sharedLease, cancellationToken);
+
+    public void Dispose() { }
 }
 
 public sealed record PreviewPrewarmWork(Guid AssetId, Guid CaptureId, PreviewProfile Profile, Guid LeaseId, int AttemptCount,
@@ -97,13 +115,10 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
 
         try
         {
-            using IDisposable? slot = await EnterRequestAsync(cancellationToken);
             PreviewResolution resolution = await sources.ResolveAsync(captureId, cancellationToken);
             if (!resolution.CaptureExists) return new(PreviewState.Missing);
             if (resolution.Source is null) return new(resolution.SourceUnavailable ? PreviewState.Unavailable : PreviewState.Pending);
 
-            using IDisposable? use = useGate?.TryEnter(resolution.Source.AssetId);
-            if (useGate is not null && use is null) return new(PreviewState.Unavailable);
             var (lockedSource, cached) = await CacheCurrentSourceAsync(captureId, resolution.Source, profile, size, cancellationToken);
             if (cached is not null)
                 return new(PreviewState.Ready, cached.Content, resolution.Source.AssetId, cached.Published);
@@ -138,12 +153,9 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
         PreviewSize size = SizeFor(profile);
         try
         {
-            using IDisposable? slot = await EnterRequestAsync(cancellationToken);
             PreviewResolution resolution = await sources.ResolveAsync(captureId, cancellationToken);
             if (!resolution.CaptureExists || resolution.Source?.AssetId != expectedAssetId)
                 return new(resolution.SourceUnavailable ? PreviewWarmOutcome.Retry : PreviewWarmOutcome.Obsolete);
-            using IDisposable? use = useGate?.TryEnter(expectedAssetId);
-            if (useGate is not null && use is null) return new(PreviewWarmOutcome.Retry);
             var (lockedSource, cached) = await CacheCurrentSourceAsync(captureId, resolution.Source, profile, size, cancellationToken);
             if (cached is not null)
                 return new(PreviewWarmOutcome.Ready, cached.Published);
@@ -163,12 +175,28 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
         }
     }
 
-    private async Task<IDisposable?> EnterRequestAsync(CancellationToken cancellationToken) =>
-        useGate is null ? null : await useGate.EnterRequestAsync(TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
-
     private async Task<(LockedPreviewSource Source, CachedPreview? Cached)> CacheCurrentSourceAsync(Guid captureId, PreviewSource source,
         PreviewProfile profile, PreviewSize size, CancellationToken cancellationToken)
     {
+        string key = CreateCacheKey(captureId, source.AssetId, profile, size);
+        var result = await ReadOrGenerateCurrentSourceAsync(captureId, source, profile, size, key, null, cancellationToken);
+        if (result.Source != LockedPreviewSource.Current || result.Cached is not null) return result;
+
+        // Wait for generation admission without retaining a database connection or an active Asset use.
+        // Once admitted, check source identity and the cache again before opening the original.
+        using IDisposable? slot = useGate is null ? null : await useGate.EnterGenerationAsync(
+            TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
+        using IPreviewGeneration generation = await generator.ReserveAsync(cancellationToken);
+        return await ReadOrGenerateCurrentSourceAsync(captureId, source, profile, size, key, generation, cancellationToken);
+    }
+
+    private async Task<(LockedPreviewSource Source, CachedPreview? Cached)> ReadOrGenerateCurrentSourceAsync(Guid captureId,
+        PreviewSource source, PreviewProfile profile, PreviewSize size, string key, IPreviewGeneration? generation,
+        CancellationToken cancellationToken)
+    {
+        using IDisposable? use = useGate?.TryEnter(source.AssetId);
+        if (useGate is not null && use is null) return (LockedPreviewSource.SourceUnavailable, null);
+
         await using IOriginalAssetLockLease? sharedLease = assetLock is null ? null
             : await assetLock.AcquireSharedAsync(source.AssetId, source.SpoolKey, cancellationToken);
         if (sharedLease is not null)
@@ -176,7 +204,12 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
             var lockedSource = await sources.CheckLockedAsync(captureId, sharedLease, cancellationToken);
             if (lockedSource != LockedPreviewSource.Current) return (lockedSource, null);
         }
-        return (LockedPreviewSource.Current, await EnsureCachedAsync(captureId, source, profile, size, sharedLease, cancellationToken));
+
+        byte[]? content = await cache.ReadAsync(key, size, cancellationToken);
+        if (content is not null) return (LockedPreviewSource.Current, new(content, false));
+        if (generation is null) return (LockedPreviewSource.Current, null);
+        return (LockedPreviewSource.Current, await GenerateAndCacheAsync(captureId, source, profile, size, key,
+            generation, sharedLease, cancellationToken));
     }
 
     private PreviewSize SizeFor(PreviewProfile profile) => profile switch
@@ -190,21 +223,16 @@ public sealed class PreviewService(IPreviewSourceResolver sources, IPreviewCache
     public static string CreateCacheKey(Guid captureId, Guid assetId, PreviewProfile profile, PreviewSize size) =>
         $"{captureId:N}/{assetId:N}/{profile.ToString().ToLowerInvariant()}-{size.Width:D5}x{size.Height:D5}.webp";
 
-    private async Task<CachedPreview> EnsureCachedAsync(Guid captureId, PreviewSource source, PreviewProfile profile,
-        PreviewSize size, IOriginalAssetLockLease? sharedLease, CancellationToken cancellationToken)
+    private async Task<CachedPreview> GenerateAndCacheAsync(Guid captureId, PreviewSource source, PreviewProfile profile,
+        PreviewSize size, string key, IPreviewGeneration generation, IOriginalAssetLockLease? sharedLease,
+        CancellationToken cancellationToken)
     {
-        string key = CreateCacheKey(captureId, source.AssetId, profile, size);
-        byte[]? content = await cache.ReadAsync(key, size, cancellationToken);
-        if (content is not null) return new(content, false);
-
         activity?.Preparing(captureId, source.AssetId, profile, DateTimeOffset.UtcNow);
         using var renewal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task renewals = activity is null ? Task.CompletedTask : RenewActivityAsync(captureId, source.AssetId, profile, renewal.Token);
         try
         {
-            content = sharedLease is null
-                ? await generator.GenerateAsync(source, size, cancellationToken)
-                : await generator.GenerateAsync(source, size, sharedLease, cancellationToken);
+            byte[] content = await generation.GenerateAsync(source, size, sharedLease, cancellationToken);
             bool published = await cache.WriteAsync(key, content, cancellationToken);
             return new(content, published);
         }

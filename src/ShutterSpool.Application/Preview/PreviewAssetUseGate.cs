@@ -4,13 +4,14 @@ public sealed class PreviewAssetUseGate
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<Guid, State> _states = [];
-    private readonly SemaphoreSlim _requestSlot = new(1, 1);
+    private readonly SemaphoreSlim _generationSlot = new(1, 1);
 
-    public async Task<IDisposable> EnterRequestAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    // Keep generation from consuming all of a workspace's original-lock database connections.
+    public async Task<IDisposable> EnterGenerationAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (!await _requestSlot.WaitAsync(timeout, cancellationToken))
-            throw new TimeoutException("The workspace preview queue is busy.");
-        return new Lease(() => _requestSlot.Release());
+        if (!await _generationSlot.WaitAsync(timeout, cancellationToken))
+            throw new TimeoutException("The workspace preview generation queue is busy.");
+        return new Lease(() => _generationSlot.Release());
     }
 
     public IDisposable? TryEnter(Guid assetId)

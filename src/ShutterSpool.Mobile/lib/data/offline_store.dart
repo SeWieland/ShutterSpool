@@ -128,11 +128,15 @@ class OfflineStore {
   Future<Uint8List?> read(
     OfflineScope scope,
     String id, {
+    required String source,
     required bool best,
+    String minimumRendition = 'grid',
   }) => _channel.invokeMethod<Uint8List>('read', {
     ..._scope(scope),
     'id': id,
+    'source': source,
     'best': best,
+    'minimumRendition': minimumRendition,
   });
 
   Future<void> touch(OfflineScope scope, String id, String source) =>

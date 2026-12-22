@@ -45,6 +45,8 @@ Grouping uses trustworthy embedded time, camera identity and variant evidence fr
 
 Preview adapters resolve the current primary JPEG and derive into disposable cache storage. Keep cache identity tied to the Asset, profile and dimensions. Durable prewarm work does not establish that a preview is ready; read only valid output for the current identity.
 
+Valid cached previews are available independently of Imaginary generation. A cache miss waits for workspace generation capacity and the shared Imaginary limit without holding the original's database lock. After admission, recheck both the source and cache under the original lock before generating and publishing. The workspace generation limit leaves connections available for ordinary workflow and cache reads.
+
 ## Destination delivery boundaries
 
 PostgreSQL owns claims and completion. Provider adapters publish and report exactly what they proved. Use [release and delivery](../../docs/site/content/develop/architecture.md#what-survives-an-uncertain-destination-write) for the worker and retry boundary.

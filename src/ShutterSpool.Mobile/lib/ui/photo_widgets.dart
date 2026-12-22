@@ -229,9 +229,20 @@ class _PhotoPreviewState extends State<PhotoPreview> {
       widget.id,
       detail: widget.detail,
       abortTrigger: request.future,
+      onLocalFallback: (bytes) {
+        if (mounted &&
+            !request.isCompleted &&
+            _frame == null &&
+            _current(epoch, revision)) {
+          _showPreview(bytes);
+        }
+      },
     );
     if (identical(_previewRequest, request)) _previewRequest = null;
-    if (!mounted || !_current(epoch, revision) || result.state == 'discarded') {
+    if (!mounted ||
+        request.isCompleted ||
+        !_current(epoch, revision) ||
+        result.state == 'discarded') {
       return;
     }
 
@@ -251,6 +262,13 @@ class _PhotoPreviewState extends State<PhotoPreview> {
       });
       return;
     }
+    if (result.state != 'fallback' ||
+        (_frame == null && _cancelCandidate == null)) {
+      _showPreview(bytes);
+    }
+  }
+
+  void _showPreview(Uint8List bytes) {
     if (_quality == _PreviewQuality.inspection ||
         _decoding == _PreviewQuality.inspection) {
       return;
@@ -264,7 +282,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     _cancelCandidate?.call();
     _decode(
       bytes,
-      model.offline && widget.detail
+      widget.model.offline && widget.detail
           ? _PreviewQuality.inspection
           : _PreviewQuality.fit,
     );
@@ -530,7 +548,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
           Icons.image_not_supported_outlined,
         ),
         'retryable' => placeholder(
-          'Preview connection unavailable',
+          'Preview temporarily unavailable',
           Icons.image_not_supported_outlined,
         ),
         _ => placeholder(

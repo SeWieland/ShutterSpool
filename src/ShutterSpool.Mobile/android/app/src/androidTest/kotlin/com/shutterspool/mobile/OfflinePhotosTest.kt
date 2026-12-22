@@ -25,7 +25,9 @@ class OfflinePhotosTest {
         fun admit(id: String, bytes: ByteArray = pixels) {
             call("admit", "id" to id, "source" to "jpeg", "metadata" to id, "rendition" to "inspection", "bytes" to bytes)
         }
-        fun read(id: String) = call("read", "id" to id, "best" to true) as ByteArray?
+        fun read(id: String, source: String = "jpeg", minimum: String = "grid") =
+            call("read", "id" to id, "source" to source, "best" to true,
+                "minimumRendition" to minimum) as ByteArray?
         try {
             confirm("all", true)
             assertFalse((call("policy") as Map<*, *>)["workspace"].toString().contains("Private"))
@@ -54,6 +56,13 @@ class OfflinePhotosTest {
             store = OfflinePhotos(dir)
             assertEquals("one", call("selected"))
             assertArrayEquals(pixels, read("first"))
+            assertNull(read("first", source = "changed"))
+            call("admit", "id" to "gridOnly", "source" to "jpeg", "metadata" to "gridOnly",
+                "rendition" to "grid", "bytes" to byteArrayOf(8))
+            assertArrayEquals(byteArrayOf(8), read("gridOnly"))
+            assertNull(read("gridOnly", minimum = "detail"))
+            assertArrayEquals(pixels, read("first", minimum = "detail"))
+            call("apply", "sources" to mapOf("gridOnly" to null))
             confirm("released", null)
             assertEquals(true, (call("policy") as Map<*, *>)["requireUnlock"])
             assertNull(read("first"))

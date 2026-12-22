@@ -236,7 +236,7 @@ public sealed class PreviewServiceTests
     }
 
     [Fact]
-    public async Task Interactive_and_background_previews_wait_before_acquiring_an_original_lock()
+    public async Task Queued_interactive_and_background_misses_release_original_locks_until_generation_can_start()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         Guid assetId = Guid.NewGuid();
@@ -245,20 +245,127 @@ public sealed class PreviewServiceTests
         var useGate = new PreviewAssetUseGate();
         var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate, assetLock: locks);
         Guid captureId = Guid.NewGuid();
-        using IDisposable slot = await useGate.EnterRequestAsync(TimeSpan.Zero, token);
+        using IDisposable slot = await useGate.EnterGenerationAsync(TimeSpan.Zero, token);
 
         Task<PreviewResult> read = service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token);
         Task<PreviewWarmOutcome> warm = service.WarmAsync(captureId, assetId, PreviewProfile.Grid, token);
 
         Assert.False(read.IsCompleted);
         Assert.False(warm.IsCompleted);
-        Assert.Equal(0, locks.SharedAcquisitions);
+        Assert.Equal(2, locks.SharedAcquisitions);
+        Assert.True(locks.LastLease!.Disposed);
+        Assert.Equal(0, adapters.GenerationCount);
         slot.Dispose();
 
         Assert.Equal(PreviewState.Ready, (await read).State);
         Assert.Equal(PreviewWarmOutcome.Ready, await warm);
-        Assert.Equal(2, locks.SharedAcquisitions);
+        Assert.Equal(4, locks.SharedAcquisitions);
         Assert.Equal(1, adapters.GenerationCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cached_variants_remain_available_during_stalled_generation(bool prewarm)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid captureId = Guid.NewGuid();
+        Guid assetId = Guid.NewGuid();
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
+        var useGate = new PreviewAssetUseGate();
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate,
+            assetLock: new FakeOriginalAssetLock());
+        var other = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/other", 3)) };
+        var otherService = new PreviewService(other, other, other, new PreviewSettings(), useGate: useGate,
+            assetLock: new FakeOriginalAssetLock());
+        Guid otherCaptureId = Guid.NewGuid();
+        adapters.Cache[PreviewService.CreateCacheKey(captureId, assetId, PreviewProfile.Grid, new(480, 480))] = [1];
+        adapters.Cache[PreviewService.CreateCacheKey(captureId, assetId, PreviewProfile.Detail, new(4096, 4096))] = [2];
+        other.Cache[PreviewService.CreateCacheKey(otherCaptureId, other.Resolution.Source!.AssetId,
+            PreviewProfile.Detail, new(2048, 2048))] = [3];
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        adapters.OnGenerateAsync = async cancellationToken =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            throw new HttpRequestException("Synthetic image service outage.");
+        };
+        Task stalled = prewarm
+            ? service.WarmAsync(captureId, assetId, PreviewProfile.Detail, token)
+            : service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Task<PreviewResult> grid = service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token);
+            Task<PreviewResult> detail = service.GetAsync(captureId, PreviewProfile.Detail, 4096, token);
+            Task<PreviewResult> otherDetail = otherService.GetAsync(otherCaptureId, PreviewProfile.Detail, cancellationToken: token);
+            Task<PreviewWarmResult> cachedWarm = service.WarmWithPublicationAsync(captureId, assetId, PreviewProfile.Grid, token);
+
+            await Task.WhenAll(grid, detail, otherDetail, cachedWarm).WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(new byte[] { 1 }, (await grid).Content);
+            Assert.Equal(new byte[] { 2 }, (await detail).Content);
+            Assert.Equal(new byte[] { 3 }, (await otherDetail).Content);
+            Assert.Equal(new(PreviewWarmOutcome.Ready, Published: false), await cachedWarm);
+            Assert.False(stalled.IsCompleted);
+            Assert.Equal(1, adapters.GenerationCount);
+            Assert.Equal(0, other.GenerationCount);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await stalled;
+        }
+
+        if (prewarm)
+            Assert.Equal(PreviewWarmOutcome.Retry, await (Task<PreviewWarmOutcome>)stalled);
+        else
+            Assert.Equal(PreviewState.Retry, (await (Task<PreviewResult>)stalled).State);
+        adapters.OnGenerateAsync = null;
+        Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Detail,
+            cancellationToken: token)).State);
+        Assert.Equal(2, adapters.GenerationCount);
+    }
+
+    [Fact]
+    public async Task A_source_changed_while_waiting_for_generation_is_checked_again()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid assetId = Guid.NewGuid();
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
+        var useGate = new PreviewAssetUseGate();
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate,
+            assetLock: new FakeOriginalAssetLock());
+        using IDisposable slot = await useGate.EnterGenerationAsync(TimeSpan.Zero, token);
+        Task<PreviewResult> queued = service.GetAsync(Guid.NewGuid(), PreviewProfile.Grid, cancellationToken: token);
+        Assert.False(queued.IsCompleted);
+        adapters.Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/new", 3));
+        slot.Dispose();
+
+        Assert.Equal(PreviewState.Pending, (await queued).State);
+        Assert.Equal(0, adapters.GenerationCount);
+        Assert.Empty(adapters.Cache);
+    }
+
+    [Fact]
+    public async Task Queued_generation_does_not_delay_a_removal_fence_or_resume_inside_it()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid assetId = Guid.NewGuid();
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
+        var useGate = new PreviewAssetUseGate();
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate,
+            assetLock: new FakeOriginalAssetLock());
+        using IDisposable slot = await useGate.EnterGenerationAsync(TimeSpan.Zero, token);
+        Task<PreviewWarmOutcome> queued = service.WarmAsync(Guid.NewGuid(), assetId, PreviewProfile.Grid, token);
+        Assert.False(queued.IsCompleted);
+
+        using IDisposable fence = await useGate.FenceAsync(assetId, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        slot.Dispose();
+
+        Assert.Equal(PreviewWarmOutcome.Retry, await queued);
+        Assert.Equal(0, adapters.GenerationCount);
     }
 
     [Fact]
@@ -280,7 +387,7 @@ public sealed class PreviewServiceTests
             cancellationToken: TestContext.Current.CancellationToken)).State);
         Assert.Equal(2, adapters.ResolutionCount);
         Assert.Same(locks.LastLease, adapters.CheckedLease);
-        Assert.Equal(2, locks.SharedAcquisitions);
+        Assert.Equal(3, locks.SharedAcquisitions);
         Assert.Equal(1, adapters.GenerationCount);
     }
 
@@ -337,6 +444,7 @@ public sealed class PreviewServiceTests
         public PreviewResolution Resolution { get; set; } = new(false, null);
         public Func<PreviewResolution?>? ResolveChange { get; init; }
         public Action? OnGenerate { get; set; }
+        public Func<CancellationToken, Task>? OnGenerateAsync { get; set; }
         public bool FailGeneration { get; set; }
         public bool FailWrite { get; set; }
         public bool DeclineWrite { get; set; }
@@ -377,12 +485,13 @@ public sealed class PreviewServiceTests
             Cache[key] = content;
             return Task.FromResult(true);
         }
-        public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, CancellationToken cancellationToken)
+        public async Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, CancellationToken cancellationToken)
         {
             GenerationCount++;
             if (FailGeneration) throw new HttpRequestException("Synthetic Imaginary outage.");
             OnGenerate?.Invoke();
-            return Task.FromResult(new byte[] { 1, 2, 3 });
+            if (OnGenerateAsync is not null) await OnGenerateAsync(cancellationToken);
+            return [1, 2, 3];
         }
         public Task<byte[]> GenerateAsync(PreviewSource source, PreviewSize size, IOriginalAssetLockLease sharedLease,
             CancellationToken cancellationToken)

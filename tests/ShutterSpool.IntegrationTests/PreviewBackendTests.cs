@@ -275,6 +275,56 @@ public sealed class PreviewBackendTests
     }
 
     [Fact]
+    public async Task Saturated_Imaginary_capacity_does_not_hold_queued_original_leases_or_block_cached_reads()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        byte[] jpeg = JpegHeader(1, 1);
+        var source = new PreviewSource(Guid.NewGuid(), "spool/test", jpeg.Length);
+        var settings = new PreviewSettings { MaxConcurrentGenerations = 1 };
+        using var gate = new PreviewGenerationGate(settings);
+        var handler = new BlockingHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://imaginary.test/") };
+        var backend = new ImaginaryPreviewGenerator(new MemoryOriginal(jpeg), client, settings, gate);
+        var cache = new MemoryPreviewCache(settings);
+        var originals = new PreviewOriginalLeaseProbe(source);
+        var service = new PreviewService(originals, cache, backend, settings,
+            useGate: new PreviewAssetUseGate(), assetLock: originals);
+        Guid captureId = Guid.NewGuid();
+        byte[] cached = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+        await cache.WriteAsync(PreviewService.CreateCacheKey(captureId, source.AssetId, PreviewProfile.Grid,
+            new(480, 480)), cached, token);
+
+        Task<byte[]> first = backend.GenerateAsync(source, new(480, 480), token);
+        Task<PreviewResult>? queued = null;
+        try
+        {
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            queued = service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+            Assert.False(queued.IsCompleted);
+            Assert.Equal(0, originals.ActiveLeases);
+            Assert.Equal(1, handler.Requests);
+
+            PreviewResult hit = await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token)
+                .WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(PreviewState.Ready, hit.State);
+            Assert.Equal(cached, hit.Content);
+            Assert.Equal(0, originals.ActiveLeases);
+            Assert.Equal(1, handler.Requests);
+            Assert.False(queued.IsCompleted);
+        }
+        finally
+        {
+            handler.Release.TrySetResult(true);
+            await first;
+            if (queued is not null) await queued;
+        }
+
+        Assert.Equal(PreviewState.Ready, (await queued!).State);
+        Assert.Equal(2, handler.Requests);
+        Assert.Equal(0, originals.ActiveLeases);
+    }
+
+    [Fact]
     public async Task Nonseekable_preview_original_is_spooled_with_a_bounded_buffer()
     {
         byte[] jpeg = JpegHeader(1, 1);
@@ -529,6 +579,42 @@ public sealed class PreviewBackendTests
     private sealed class MemoryOriginal(byte[] bytes) : ICommittedOriginalReader
     {
         public Task<Stream> OpenReadAsync(string spoolKey, CancellationToken cancellationToken) => Task.FromResult<Stream>(new MemoryStream(bytes));
+    }
+
+    private sealed class PreviewOriginalLeaseProbe(PreviewSource source) : IPreviewSourceResolver, IOriginalAssetLock
+    {
+        public int ActiveLeases { get; private set; }
+
+        public Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken) =>
+            Task.FromResult(new PreviewResolution(true, source));
+
+        public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease,
+            CancellationToken cancellationToken) => Task.FromResult(LockedPreviewSource.Current);
+
+        public Task<IOriginalAssetLockLease> AcquireSharedAsync(Guid assetId, string storageKey, CancellationToken cancellationToken)
+        {
+            ActiveLeases++;
+            return Task.FromResult<IOriginalAssetLockLease>(new Lease(assetId, storageKey, () => ActiveLeases--));
+        }
+
+        public Task<IOriginalAssetLockLease> AcquireExclusiveAsync(Guid assetId, string storageKey, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<bool> IsAvailableAsync(IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
+
+        private sealed class Lease(Guid assetId, string storageKey, Action release) : IOriginalAssetLockLease
+        {
+            private Action? _release = release;
+            public Guid AssetId => assetId;
+            public string StorageKey => storageKey;
+            public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class NonSeekableOriginal(byte[] bytes) : ICommittedOriginalReader

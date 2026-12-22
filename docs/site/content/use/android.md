@@ -7,6 +7,8 @@ description: Open a shoot without service and inspect focus when you’re back o
 
 While connected in the [Android development app](../../../../src/ShutterSpool.Mobile/README.md#connect-and-sign-in), open your workspace and view the photographs you will need. Once the app confirms workspace access and policy, it saves eligible previews. A shot seen only in the grid will open at thumbnail size.
 
+The app shows a matching saved preview first, even when connected. If only a thumbnail is available, you can still see it while the app requests a larger preview. A temporary preview service outage can delay that upgrade. Photos without a saved copy may remain unavailable until the service recovers.
+
 When offline, reopen the same workspace to browse, pan or zoom. Reconnect before editing or releasing a shot. If [device unlock is required](../admin/viewers.md#require-device-unlock-for-offline-browsing), unlock with Android’s screen lock or biometrics. After cancelling, tap **Unlock offline photos** to try again. A phone without a screen lock must reconnect or set one up.
 
 The grid shows the last successful workspace access check. After reconnecting, checks for individual photographs may still be pending. The app removes a cached preview when it confirms you can no longer see the shot or its primary JPEG changed. A phone that stays offline can retain a withdrawn photograph indefinitely.

@@ -165,6 +165,7 @@ class _CachedPhotos extends InboxModel {
     String id, {
     bool detail = false,
     Future<void>? abortTrigger,
+    ValueChanged<Uint8List>? onLocalFallback,
   }) async => (state: 'ready', bytes: previewBytes);
 
   @override
