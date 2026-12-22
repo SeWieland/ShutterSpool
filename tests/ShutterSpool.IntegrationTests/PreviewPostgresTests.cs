@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Spool;
 using ShutterSpool.Infrastructure.Persistence;
 using ShutterSpool.Infrastructure.Preview;
 using ShutterSpool.Infrastructure.Spool;
@@ -58,12 +59,16 @@ public sealed class PreviewPostgresTests
             await database.Database.ExecuteSqlAsync($"INSERT INTO captures (\"Id\", \"SourceId\", \"NormalizedStem\") VALUES ({captureId}, {sourceId}, {"shot"})", TestContext.Current.CancellationToken);
             await AddMembershipAsync(database, rawId, captureId, "RAW", true);
 
-            var settings = new PreviewSettings();
+            var settings = new PreviewSettings { MaxConcurrentGenerations = 1 };
             using var gate = new PreviewGenerationGate(settings);
             var spool = new FileSystemSpool(new FileSystemSpoolOptions { RootPath = root, ReservedBytes = 0 });
             // The source check must work with the only connection held by the original lock.
+            var useGate = new PreviewAssetUseGate();
+            var cache = new FileSystemPreviewCache(configuration);
+            var generator = new ImaginaryPreviewGenerator(spool, http, settings, gate);
+            var originals = new PostgresOriginalAssetLock(dataSource);
             var previews = new PreviewService(new EfPreviewSourceResolver(database), new FileSystemPreviewCache(configuration),
-                new ImaginaryPreviewGenerator(spool, http, settings, gate), settings, assetLock: new PostgresOriginalAssetLock(dataSource));
+                generator, settings, useGate: useGate, assetLock: originals);
             Assert.Equal(PreviewState.Pending, (await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
 
             await AddAssetAsync(database, jpegId, sourceId, spoolKey, jpeg.Length);
@@ -79,9 +84,36 @@ public sealed class PreviewPostgresTests
             Assert.Equal(PreviewState.Ready, (await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
             Assert.Equal(1, handler.Requests);
 
+            // Exhaust the shared generation limit from outside this workspace. The queued miss must
+            // release the workspace's sole connection so that cached reads can still use it.
+            CancellationToken token = TestContext.Current.CancellationToken;
+            await using var waitingDatabase = new ShutterSpoolDbContext(options);
+            var observed = new ObservedPreviewSource(new EfPreviewSourceResolver(waitingDatabase));
+            var waitingPreviews = new PreviewService(observed, cache, generator, settings, useGate: useGate, assetLock: originals);
+            Assert.True(await gate.WaitAsync(TimeSpan.Zero, token));
+            Task<PreviewResult>? queued = null;
+            try
+            {
+                queued = waitingPreviews.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+                await observed.Checked.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+                PreviewResult hit = await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token)
+                    .WaitAsync(TimeSpan.FromSeconds(5), token);
+                Assert.Equal(PreviewState.Ready, hit.State);
+                Assert.Equal(ImaginaryHandler.WebP, hit.Content);
+                Assert.False(queued.IsCompleted);
+                Assert.Equal(1, handler.Requests);
+            }
+            finally
+            {
+                gate.Release();
+                if (queued is not null) await queued;
+            }
+            Assert.Equal(PreviewState.Ready, (await queued!).State);
+            Assert.Equal(2, handler.Requests);
+
             Directory.Delete(Path.Combine(root, "previews"), recursive: true);
             Assert.Equal(PreviewState.Ready, (await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken)).State);
-            Assert.Equal(2, handler.Requests);
+            Assert.Equal(3, handler.Requests);
             Assert.Equal(jpeg, await File.ReadAllBytesAsync(originalPath, TestContext.Current.CancellationToken));
         }
         finally
@@ -97,6 +129,22 @@ public sealed class PreviewPostgresTests
 
     private static Task AddMembershipAsync(ShutterSpoolDbContext database, Guid assetId, Guid captureId, string role, bool primary) =>
         database.Database.ExecuteSqlAsync($"INSERT INTO capture_assets (\"AssetId\", \"CaptureId\", \"Role\", \"IsPrimary\", \"GroupingReason\") VALUES ({assetId}, {captureId}, {role}, {primary}, {"synthetic"})");
+
+    private sealed class ObservedPreviewSource(IPreviewSourceResolver inner) : IPreviewSourceResolver
+    {
+        public TaskCompletionSource Checked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken) =>
+            inner.ResolveAsync(captureId, cancellationToken);
+
+        public async Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease,
+            CancellationToken cancellationToken)
+        {
+            LockedPreviewSource state = await inner.CheckLockedAsync(captureId, sharedLease, cancellationToken);
+            Checked.TrySetResult();
+            return state;
+        }
+    }
 
     private sealed class ImaginaryHandler(byte[] expectedOriginal) : HttpMessageHandler
     {

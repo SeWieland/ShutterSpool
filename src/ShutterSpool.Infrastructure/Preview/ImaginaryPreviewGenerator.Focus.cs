@@ -12,7 +12,7 @@ internal sealed partial class ImaginaryPreviewGenerator
         ArgumentOutOfRangeException.ThrowIfGreaterThan(x, 10000);
         ArgumentOutOfRangeException.ThrowIfNegative(y);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(y, 10000);
-        using IDisposable? slot = useGate is null ? null : await useGate.EnterRequestAsync(
+        using IDisposable? slot = useGate is null ? null : await useGate.EnterGenerationAsync(
             TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
         return await TransformAsync(source, null, ExtractAsync, cancellationToken);
 

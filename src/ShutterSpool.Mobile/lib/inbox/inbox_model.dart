@@ -82,7 +82,7 @@ class InboxModel extends ChangeNotifier {
   int _offlineGeneration = 0;
   int _observation = 0;
   final _decisions = <String, ({int order, String? source})>{};
-  var _frames = Expando<({int generation, _PreviewKey key})>();
+  var _frames = Expando<({int generation, _PreviewKey key, bool stored})>();
   OfflineScope? get _scope => switch ((identity, workspaceId)) {
     (final identity?, final workspace?) => (
       identity: identity,
@@ -142,6 +142,7 @@ class InboxModel extends ChangeNotifier {
   var _previewScope = Completer<void>();
   var _inspectionPreviewScope = Completer<void>();
   _PreviewKey? _rejectedInspection;
+  final _rejectedPreviews = <String, ({String source, int revision})>{};
   var _previewSlot = Completer<void>();
   Timer? _periodic;
   Timer? _expiry;
@@ -531,7 +532,11 @@ class InboxModel extends ChangeNotifier {
       final photos = await offlineStore!.photos(scope);
       if (generation != _offlineGeneration) return;
       workspace = information;
-      items = photos;
+      items = photos.where((row) {
+        final rejected = _rejectedPreviews[row['id']];
+        return rejected == null ||
+            rejected.source != row['offlinePreviewSourceAssetId'];
+      }).toList();
       _byId = {for (final row in items) row['id'] as String: row};
       detail = _byId[openId];
       if (detail == null) openId = null;
@@ -607,22 +612,26 @@ class InboxModel extends ChangeNotifier {
     if (scope == null ||
         row == null ||
         !canBrowse ||
-        frame?.generation != _offlineGeneration ||
-        frame?.key !=
-            (id: id, rendition: rendition, sourceAssetId: sourceAssetId) ||
+        frame == null ||
+        frame.generation != _offlineGeneration ||
+        frame.key.id != id ||
+        frame.key.sourceAssetId != sourceAssetId ||
+        _rejectedPreviews[id]?.source == sourceAssetId ||
+        (frame.key.rendition != rendition &&
+            !(detail && frame.key.rendition == _PreviewRendition.grid)) ||
         row['offlinePreviewSourceAssetId'] != sourceAssetId ||
         !_currentRow(row)) {
       return;
     }
     try {
-      if (offline) {
+      if (offline || frame.stored) {
         await offlineStore!.touch(scope, id, sourceAssetId);
       } else if (_admitting) {
         await offlineStore!.admit(
           scope,
           row,
           sourceAssetId,
-          rendition.name,
+          frame.key.rendition.name,
           bytes,
         );
       }
@@ -747,6 +756,7 @@ class InboxModel extends ChangeNotifier {
     _admitting = false;
     _offlineGeneration++;
     _decisions.clear();
+    _rejectedPreviews.clear();
     lastWorkspaceCheck = null;
     photoChecksIncomplete = false;
     _clearPrivate();
@@ -1434,7 +1444,7 @@ class InboxModel extends ChangeNotifier {
   }
 
   void _invalidatePreviews() {
-    _frames = Expando<({int generation, _PreviewKey key})>();
+    _frames = Expando<({int generation, _PreviewKey key, bool stored})>();
     _resetPreviewRequests();
     _resetInspectionPreview();
     previewEpoch++;
@@ -1474,10 +1484,12 @@ class InboxModel extends ChangeNotifier {
     String id, {
     bool detail = false,
     Future<void>? abortTrigger,
+    ValueChanged<Uint8List>? onLocalFallback,
   }) => _preview(
     id,
     detail ? _PreviewRendition.detail : _PreviewRendition.grid,
     abortTrigger,
+    onLocalFallback: onLocalFallback,
   );
 
   Future<PreviewData> inspectionPreview(
@@ -1488,14 +1500,17 @@ class InboxModel extends ChangeNotifier {
   Future<PreviewData> _preview(
     String id,
     _PreviewRendition rendition,
-    Future<void>? abortTrigger,
-  ) async {
+    Future<void>? abortTrigger, {
+    ValueChanged<Uint8List>? onLocalFallback,
+  }) async {
     final detail = rendition != _PreviewRendition.grid;
     final inspection = rendition == _PreviewRendition.inspection;
     final open = this.detail;
-    final visible = detail
-        ? open != null && open['id'] == id && !previewWithdrawn(open)
-        : _byId.containsKey(id);
+    final visibleRow = detail ? open : _byId[id];
+    final visible =
+        visibleRow != null &&
+        visibleRow['id'] == id &&
+        !previewWithdrawn(visibleRow);
     final workspace = workspaceId;
     if (offline) {
       final scope = _scope;
@@ -1506,7 +1521,7 @@ class InboxModel extends ChangeNotifier {
       }
       final generation = _offlineGeneration;
       final bytes = await _stored(
-        (store) => store.read(scope, id, best: detail),
+        (store) => store.read(scope, id, source: source, best: detail),
       );
       if (bytes == null ||
           !offline ||
@@ -1519,6 +1534,7 @@ class InboxModel extends ChangeNotifier {
       _frames[bytes] = (
         generation: generation,
         key: (id: id, rendition: rendition, sourceAssetId: source),
+        stored: true,
       );
       return (state: 'ready', bytes: bytes);
     }
@@ -1531,23 +1547,106 @@ class InboxModel extends ChangeNotifier {
     final key = sourceAssetId == null
         ? '$id/$detail'
         : '$id/$detail/$sourceAssetId';
-    if (!inspection) {
-      if (previews.remove(key) case final cached?) {
-        previews[key] = cached;
-        return (state: 'ready', bytes: cached);
-      }
-      final previous = _previewStates[key];
-      if (previous != null && previous != 'ready') {
-        return (state: previous, bytes: null);
-      }
-    }
     final loadKey = (
       id: id,
       rendition: rendition,
       sourceAssetId: sourceAssetId,
     );
+    final rejected = _rejectedPreviews[id];
+    final localRejected = rejected != null && rejected.source == sourceAssetId;
+    if (localRejected && rejected.revision == previewRevision) {
+      return (state: 'missing', bytes: null);
+    }
     if (_rejectedInspection == loadKey) {
       return (state: 'unavailable', bytes: null);
+    }
+    final requestScope = inspection ? _inspectionPreviewScope : _previewScope;
+    final detailRead = inspection ? null : _detailRead;
+    final generation = _offlineGeneration;
+    var cancelled = false;
+    if (abortTrigger != null) {
+      unawaited(abortTrigger.then((_) => cancelled = true));
+    }
+    bool current() =>
+        !cancelled &&
+        generation == _offlineGeneration &&
+        _currentPreview(loadKey, workspace, requestScope, detailRead);
+    const discarded = (state: 'discarded', bytes: null);
+    if (!current()) return discarded;
+
+    if (!inspection && !localRejected) {
+      if (previews.remove(key) case final cached?) {
+        previews[key] = cached;
+        return (state: 'ready', bytes: cached);
+      }
+    }
+
+    // The current authorized metadata binds the local pixels to the immutable
+    // primary JPEG. A fresh rendition is needed only if local quality is lower.
+    Uint8List? fallback;
+    final localScope = _scope;
+    if (!localRejected &&
+        _admitting &&
+        localScope != null &&
+        sourceAssetId != null &&
+        visibleRow['offlinePreviewSourceAssetId'] == sourceAssetId) {
+      final local = await _stored(
+        (store) => store.read(
+          localScope,
+          id,
+          source: sourceAssetId,
+          best: detail,
+          minimumRendition: rendition.name,
+        ),
+      );
+      if (!current()) return discarded;
+      if (local != null) {
+        _frames[local] = (generation: generation, key: loadKey, stored: true);
+        return (state: 'ready', bytes: local);
+      }
+      if (rendition == _PreviewRendition.detail) {
+        fallback = await _stored<Uint8List?>(
+          (store) =>
+              store.read(localScope, id, source: sourceAssetId, best: true),
+        );
+        if (!current()) return discarded;
+        if (fallback != null) {
+          _frames[fallback] = (
+            generation: generation,
+            key: loadKey,
+            stored: true,
+          );
+        }
+      }
+    }
+    if (!localRejected &&
+        rendition == _PreviewRendition.detail &&
+        fallback == null) {
+      fallback =
+          previews[sourceAssetId == null
+              ? '$id/false'
+              : '$id/false/$sourceAssetId'];
+    }
+    if (fallback != null && onLocalFallback != null) {
+      // The memory path can reach this point during a widget's initState.
+      // Paint only after initialization and recheck the current view.
+      await Future<void>.value();
+      if (!current()) return discarded;
+      onLocalFallback(fallback);
+      if (!current()) return discarded;
+    }
+
+    PreviewData withFallback(PreviewData result) =>
+        fallback != null &&
+            result.bytes == null &&
+            const {'retryable', 'pending', 'unavailable'}.contains(result.state)
+        ? (state: 'fallback', bytes: fallback)
+        : result;
+    if (!inspection) {
+      final previous = _previewStates[key];
+      if (previous != null && previous != 'ready') {
+        return withFallback((state: previous, bytes: null));
+      }
     }
     final load = _previewLoads.putIfAbsent(loadKey, () {
       final load = _PreviewLoad();
@@ -1555,26 +1654,107 @@ class InboxModel extends ChangeNotifier {
         loadKey,
         workspace,
         key,
-        inspection ? _inspectionPreviewScope : _previewScope,
-        inspection ? null : _detailRead,
+        requestScope,
+        detailRead,
         load.cancel,
       );
       return load;
     });
     load.consumers++;
     try {
-      return abortTrigger == null
+      final result = abortTrigger == null
           ? await load.result
           : await Future.any<PreviewData>([
               load.result,
-              abortTrigger.then((_) => (state: 'discarded', bytes: null)),
+              abortTrigger.then((_) => discarded),
             ]);
+      return current() ? withFallback(result) : discarded;
     } finally {
       load.consumers--;
       if (load.consumers == 0 && identical(_previewLoads[loadKey], load)) {
         _previewLoads.remove(loadKey);
         load.cancel.complete();
       }
+    }
+  }
+
+  bool _currentPreview(
+    _PreviewKey key,
+    String workspace,
+    Completer<void> scope,
+    Completer<void>? detailRead,
+  ) {
+    final (:id, :rendition, :sourceAssetId) = key;
+    final inspection = rendition == _PreviewRendition.inspection;
+    if (!active ||
+        offline ||
+        access == null ||
+        workspaceId != workspace ||
+        !identical(
+          inspection ? _inspectionPreviewScope : _previewScope,
+          scope,
+        )) {
+      return false;
+    }
+    if (rendition == _PreviewRendition.grid) {
+      final row = _byId[id];
+      return row != null &&
+          _currentRow(row) &&
+          !previewWithdrawn(row) &&
+          row['offlinePreviewSourceAssetId'] == sourceAssetId;
+    }
+    final photo = detail;
+    return openId == id &&
+        (inspection || identical(_detailRead, detailRead)) &&
+        photo != null &&
+        photo['id'] == id &&
+        _currentRow(photo) &&
+        previewSourceId(photo) == sourceAssetId &&
+        !previewWithdrawn(photo);
+  }
+
+  Future<void> _rejectPreviewSource(
+    String id,
+    String source, {
+    _PreviewKey? rejectedInspection,
+  }) async {
+    final newlyRejected = _rejectedPreviews[id]?.source != source;
+    final generation = _offlineGeneration;
+    final detailRead = _detailRead;
+    final scope = _scope;
+    final rejection = (source: source, revision: previewRevision);
+    _rejectedPreviews[id] = rejection;
+    // A bound 404 rejects the pixels, not necessarily the Capture. Fence all
+    // outstanding frames before checking its current authorized metadata.
+    _invalidatePreviews();
+    _rejectedInspection = rejectedInspection;
+    final removal = scope == null || offlineStore == null
+        ? null
+        : _stored((store) async {
+            await store.apply(scope, {id: null});
+            return true;
+          });
+    _notify();
+    if (removal != null) {
+      final removed = await removal;
+      if (removed != true && generation == _offlineGeneration) {
+        _admitting = false;
+      }
+    }
+    if (generation != _offlineGeneration ||
+        !active ||
+        access == null ||
+        _rejectedPreviews[id] != rejection) {
+      return;
+    }
+    if (rejectedInspection != null) {
+      if (openId != id || !identical(_detailRead, detailRead)) return;
+      // Reopening checks current metadata. Permit fresh regular requests
+      // afterwards, but never serve the rejected pixels from local storage.
+      _rejectedPreviews[id] = (source: source, revision: previewRevision - 1);
+      unawaited(_open(id, rejectedInspection: rejectedInspection));
+    } else if (newlyRejected) {
+      unawaited(refresh());
     }
   }
 
@@ -1590,29 +1770,9 @@ class InboxModel extends ChangeNotifier {
     final detail = rendition != _PreviewRendition.grid;
     final inspection = rendition == _PreviewRendition.inspection;
     final generation = _offlineGeneration;
-    bool current() {
-      if (cancellation.isCompleted ||
-          !identical(
-            inspection ? _inspectionPreviewScope : _previewScope,
-            scope,
-          )) {
-        return false;
-      }
-      if (!detail) {
-        final row = _byId[id];
-        return row != null &&
-            _currentRow(row) &&
-            row['offlinePreviewSourceAssetId'] == sourceAssetId;
-      }
-      final photo = this.detail;
-      return openId == id &&
-          (inspection || identical(_detailRead, detailRead)) &&
-          photo != null &&
-          photo['id'] == id &&
-          _currentRow(photo) &&
-          previewSourceId(photo) == sourceAssetId &&
-          !previewWithdrawn(photo);
-    }
+    bool current() =>
+        !cancellation.isCompleted &&
+        _currentPreview(loadKey, workspace, scope, detailRead);
 
     final abort = Future.any([
       cancellation.future,
@@ -1663,21 +1823,44 @@ class InboxModel extends ChangeNotifier {
             _admitting &&
             generation == _offlineGeneration &&
             preview.state == 'ready') {
-          _frames[bytes] = (generation: generation, key: loadKey);
+          _frames[bytes] = (
+            generation: generation,
+            key: loadKey,
+            stored: false,
+          );
+        }
+        if (bytes != null &&
+            bytes.length <= _previewBudget &&
+            preview.state == 'ready' &&
+            _rejectedPreviews[id]?.source == sourceAssetId) {
+          _rejectedPreviews.remove(id);
         }
         if (inspection) {
           if (preview.state == 'missing') {
             // A bound request can return 404 when the primary JPEG changes.
-            unawaited(_open(id, rejectedInspection: loadKey));
+            if (sourceAssetId != null) {
+              await _rejectPreviewSource(
+                id,
+                sourceAssetId,
+                rejectedInspection: loadKey,
+              );
+            } else {
+              unawaited(_open(id, rejectedInspection: loadKey));
+            }
             return (state: 'discarded', bytes: null);
           }
           return bytes == null || bytes.length <= _previewBudget
               ? preview
               : (state: 'unavailable', bytes: null);
         }
+        if (preview.state == 'missing' && sourceAssetId != null) {
+          await _rejectPreviewSource(id, sourceAssetId);
+          return (state: 'discarded', bytes: null);
+        }
         if (bytes == null || bytes.length > _previewBudget) {
           if (retryUnavailable &&
-              preview.state == 'unavailable' &&
+              (preview.state == 'unavailable' ||
+                  preview.state == 'retryable') &&
               attempt < _retryDelays.length) {
             continue;
           }
@@ -1699,9 +1882,12 @@ class InboxModel extends ChangeNotifier {
         return preview;
       } catch (error) {
         if (!current()) return (state: 'discarded', bytes: null);
-        if (await _handleMemberReadFailure(error) || !current()) {
+        if (error is ApiFailure &&
+            error.status == 403 &&
+            await _handleMemberReadFailure(error)) {
           return (state: 'discarded', bytes: null);
         }
+        if (!current()) return (state: 'discarded', bytes: null);
         if (error is ApiFailure && error.accessUnavailable) {
           _clearPrivate();
           _accessProblem = error.toString();

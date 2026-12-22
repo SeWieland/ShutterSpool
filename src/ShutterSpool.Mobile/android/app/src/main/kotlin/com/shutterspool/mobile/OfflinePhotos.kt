@@ -151,7 +151,8 @@ internal class OfflinePhotos(directory: File) : AutoCloseable {
                         while (it.moveToNext()) add(it.getString(0))
                     }
                 }
-                "read" -> return read(scope, id, args["best"] == true)
+                "read" -> return read(scope, id, args["source"] as String,
+                    args["best"] == true, quality(args["minimumRendition"]))
                 "touch" -> sql("""UPDATE photos SET viewed=$NEXT_VIEW WHERE scope=? AND capture=? AND source=?
                     AND eligible=1 AND scope IN (SELECT scope FROM scopes WHERE selected=1 AND locked=0)""",
                     scope, id, args["source"] as String)
@@ -248,12 +249,7 @@ internal class OfflinePhotos(directory: File) : AutoCloseable {
         val bytes = args["bytes"] as ByteArray
         require(bytes.size in 1..4 * 1024 * 1024)
         val source = args["source"] as String
-        val quality = when (args["rendition"]) {
-            "grid" -> 0
-            "detail" -> 1
-            "inspection" -> 2
-            else -> throw IllegalArgumentException("Unsupported preview")
-        }
+        val quality = quality(args["rendition"])
         sql("""INSERT INTO photos(scope,capture,source,metadata,viewed,eligible) VALUES(?,?,?,?,$NEXT_VIEW,1)
             ON CONFLICT(scope,capture) DO UPDATE SET metadata=excluded.metadata,viewed=excluded.viewed
             WHERE source=excluded.source AND eligible=1""", scope, id, source, args["metadata"] as String)
@@ -264,13 +260,21 @@ internal class OfflinePhotos(directory: File) : AutoCloseable {
         trim()
     }
 
-    private fun read(scope: String, id: String, best: Boolean): ByteArray? {
+    private fun quality(rendition: Any?): Int = when (rendition) {
+        "grid" -> 0
+        "detail" -> 1
+        "inspection" -> 2
+        else -> throw IllegalArgumentException("Unsupported preview")
+    }
+
+    private fun read(scope: String, id: String, source: String, best: Boolean, minimumQuality: Int): ByteArray? {
         val order = if (best) "DESC" else "ASC"
         // Android's default CursorWindow cannot hold a full inspection preview.
         val query = """SELECT pixels FROM previews JOIN photos ON photo=pk JOIN scopes USING(scope)
-            WHERE scope=? AND capture=? AND eligible=1 AND selected=1 AND locked=0 ORDER BY quality $order LIMIT 1"""
+            WHERE scope=? AND capture=? AND source=? AND quality>=? AND eligible=1
+            AND selected=1 AND locked=0 ORDER BY quality $order LIMIT 1"""
         val fd = try {
-            DatabaseUtils.blobFileDescriptorForQuery(db, query, arrayOf(scope, id))
+            DatabaseUtils.blobFileDescriptorForQuery(db, query, arrayOf(scope, id, source, minimumQuality.toString()))
         } catch (_: SQLiteDoneException) {
             null
         } ?: return null

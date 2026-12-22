@@ -189,36 +189,42 @@ void main() {
     },
   );
 
-  test(
-    'a preview placeholder preserves the Server pending and missing states',
-    () async {
-      final api = CompanionApi(
-        Uri.parse('https://photos.example'),
-        (_) async => 'synthetic',
-        client: MockClient(
-          (request) async => request.url.path.contains('/pending/')
-              ? http.Response(
-                  '<svg/>',
-                  200,
-                  headers: {
-                    'content-type': 'image/svg+xml',
-                    'x-preview-state': 'pending',
-                  },
-                )
-              : http.Response('{}', 404),
-        ),
-      );
-      addTearDown(api.close);
-      expect(await api.preview('pending', 'workspace'), (
-        state: 'pending',
-        bytes: null,
-      ));
-      expect(await api.preview('missing', 'workspace'), (
-        state: 'missing',
-        bytes: null,
-      ));
-    },
-  );
+  test('a preview placeholder preserves the Server pending, retry and missing states', () async {
+    final api = CompanionApi(
+      Uri.parse('https://photos.example'),
+      (_) async => 'synthetic',
+      client: MockClient((request) async {
+        final state = request.url.pathSegments[2];
+        return state == 'missing'
+            ? http.Response('{}', 404)
+            : http.Response(
+                '<svg/>',
+                200,
+                headers: {
+                  'content-type': 'image/svg+xml',
+                  'x-preview-state': state,
+                },
+              );
+      }),
+    );
+    addTearDown(api.close);
+    expect(await api.preview('pending', 'workspace'), (
+      state: 'pending',
+      bytes: null,
+    ));
+    expect(await api.preview('missing', 'workspace'), (
+      state: 'missing',
+      bytes: null,
+    ));
+    expect(await api.preview('retry', 'workspace'), (
+      state: 'retryable',
+      bytes: null,
+    ));
+    expect(await api.preview('unavailable', 'workspace'), (
+      state: 'unavailable',
+      bytes: null,
+    ));
+  });
 
   testWidgets('a stalled preview 503 body preserves the response status', (
     tester,

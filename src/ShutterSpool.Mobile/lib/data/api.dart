@@ -215,7 +215,14 @@ class CompanionApi {
     if (mediaType == 'image/webp' && bytes.isNotEmpty) {
       return (state: 'ready', bytes: bytes);
     }
-    return (state: state == 'pending' ? 'pending' : 'unavailable', bytes: null);
+    return (
+      state: switch (state) {
+        'pending' => 'pending',
+        'retry' => 'retryable',
+        _ => 'unavailable',
+      },
+      bytes: null,
+    );
   }
 
   Future<FocusRegion> focusRegion(

@@ -277,6 +277,7 @@ class _VisiblePreviews extends InboxModel {
     String id, {
     bool detail = false,
     Future<void>? abortTrigger,
+    ValueChanged<Uint8List>? onLocalFallback,
   }) async => (state: 'ready', bytes: previewBytes);
 
   @override
@@ -405,6 +406,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(model.displayed['2'], '2-asset');
   });
+
+  testWidgets(
+    'memory-only grid paints during detail widget initialization while detail is delayed',
+    (tester) async {
+      final detail = Completer<PreviewData>();
+      var requests = 0;
+      final api = _Api(
+        previewResponse: (_) async => ++requests == 1
+            ? (state: 'ready', bytes: previewBytes)
+            : detail.future,
+      );
+      api.photos.first['offlinePreviewSourceAssetId'] = 'amber-asset';
+      final inbox = InboxModel(api);
+      try {
+        await inbox.choose({'id': 'studio'});
+        expect((await inbox.preview('amber')).bytes, previewBytes);
+        await inbox.open('amber');
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PhotoPreview(
+                model: inbox,
+                capture: inbox.detail!,
+                detail: true,
+              ),
+            ),
+          ),
+        );
+        final photo = _preview('amber');
+        await _decodeGridPreview(tester, photo, previewBytes, detail: true);
+        final frame = _gridImage(tester, photo).image;
+        expect(frame, isNotNull);
+        expect(requests, 2);
+        expect(detail.isCompleted, isFalse);
+        detail.complete((state: 'retryable', bytes: null));
+        await tester.pumpAndSettle();
+        expect(_gridImage(tester, photo).image, same(frame));
+      } finally {
+        if (!detail.isCompleted) {
+          detail.complete((state: 'retryable', bytes: null));
+        }
+        await _exit(tester);
+        inbox.dispose();
+      }
+    },
+  );
 
   for (final detail in [false, true]) {
     testWidgets(
@@ -820,6 +867,83 @@ void main() {
     await _exit(tester);
   });
 
+  testWidgets(
+    'a generation retry after metadata refresh preserves the painted grid until source withdrawal',
+    (tester) async {
+      var outage = false;
+      var requests = 0;
+      final api = _Api(
+        previewHttp: (request) async {
+          if (request.url.path.contains('/amber/')) requests++;
+          if (outage) {
+            return http.Response(
+              '<svg/>',
+              200,
+              headers: {
+                'content-type': 'image/svg+xml',
+                'x-preview-state': 'retry',
+              },
+            );
+          }
+          return http.Response.bytes(
+            previewBytes,
+            200,
+            headers: {'content-type': 'image/webp'},
+          );
+        },
+      );
+      api.photos.first['offlinePreviewSourceAssetId'] = 'amber-asset';
+      await _launch(tester, api, _Exporter());
+      final photo = _preview('amber');
+      final image = find.descendant(of: photo, matching: find.byType(RawImage));
+      for (
+        var attempt = 0;
+        attempt < 20 && image.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      final frame = _gridImage(tester, photo).image;
+      expect(frame, isNotNull);
+      final revision = tester.widget<PhotoPreview>(photo).revision;
+      expect(requests, 1);
+
+      // The test app has no native storage plug-in. The paint survives even
+      // after refresh clears the model's in-memory request cache.
+      outage = true;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PhotoPreview>(photo).revision,
+        greaterThan(revision),
+      );
+      expect(requests, 2);
+      expect(_gridImage(tester, photo).image, same(frame));
+
+      outage = false;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(requests, 3);
+      expect(_gridImage(tester, photo).image, same(frame));
+
+      api.photos.first['retention'] = {
+        'disposition': 'active',
+        'captureRevision': 8,
+        'availableOriginals': [
+          {'assetId': 'amber-asset', 'state': 'pendingRemoval'},
+        ],
+      };
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(image, findsNothing);
+      expect(requests, 3);
+      await _exit(tester);
+    },
+  );
+
   testWidgets('a new arrival keeps the decoded frame on a moved tile', (
     tester,
   ) async {
@@ -1079,7 +1203,9 @@ void main() {
       );
       double angle(Finder layer) {
         final matrix = tester.widget<Transform>(layer).transform;
-        return math.atan2(matrix.entry(1, 0), matrix.entry(0, 0)) * 180 / math.pi;
+        return math.atan2(matrix.entry(1, 0), matrix.entry(0, 0)) *
+            180 /
+            math.pi;
       }
 
       await tester.pumpWidget(
@@ -1102,7 +1228,9 @@ void main() {
 
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
       await tester.pumpAndSettle();
       expect(angle(layers.first), 0);
       expect(angle(layers.last), 0);
