@@ -1,45 +1,43 @@
 [
   {
     "packages": [
-      "MetadataExtractor/2.9.3"
+      "MetadataExtractor/2.10.0"
     ],
     "documents": [
       {
         "file": "metadata-extractor-LICENSE.txt",
-        "source": "https://github.com/drewnoakes/metadata-extractor-dotnet/blob/15be36f1f918e6cdba0bfa8feb7af7f8ac13b69f/LICENSE",
+        "source": "https://github.com/drewnoakes/metadata-extractor-dotnet/blob/b25e9ed8bb09a43b9c353b6bfb1a5b0f89aaa959/LICENSE",
         "license": true
       }
     ]
   },
   {
     "packages": [
-      "Microsoft.AspNetCore.Authentication.JwtBearer/11.0.0",
-      "Microsoft.AspNetCore.OpenApi/11.0.0"
+      "Microsoft.AspNetCore.Authentication.JwtBearer/11.0.1",
+      "Microsoft.AspNetCore.OpenApi/11.0.1"
     ],
     "documents": [
       {
         "file": "dotnet-LICENSE.txt",
-        "source": "https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/aspnetcore/LICENSE.txt",
+        "source": "https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/aspnetcore/LICENSE.txt",
         "license": true
       }
     ]
   },
   {
     "packages": [
-      "Microsoft.Bcl.Cryptography/10.0.16"
+      "Microsoft.Bcl.Cryptography/11.0.1"
     ],
     "documents": [
       {
         "file": "dotnet-LICENSE.txt",
-        "source": "https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT",
+        "source": "https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/runtime/LICENSE.TXT",
         "license": true
       }
     ]
   },
   {
     "packages": [
-      "Microsoft.EntityFrameworkCore/11.0.0",
-      "Microsoft.EntityFrameworkCore.Abstractions/11.0.0",
       "Microsoft.EntityFrameworkCore.Relational/11.0.0"
     ],
     "documents": [
@@ -52,29 +50,42 @@
   },
   {
     "packages": [
-      "Microsoft.Extensions.AmbientMetadata.Application/11.0.1",
-      "Microsoft.Extensions.Caching.Hybrid/11.0.1",
-      "Microsoft.Extensions.Compliance.Abstractions/11.0.1",
-      "Microsoft.Extensions.Compliance.Redaction/11.0.1",
-      "Microsoft.Extensions.DependencyInjection.AutoActivation/11.0.1",
-      "Microsoft.Extensions.Diagnostics.ExceptionSummarization/11.0.1",
-      "Microsoft.Extensions.Http.Diagnostics/11.0.1",
-      "Microsoft.Extensions.Http.Resilience/11.0.1",
-      "Microsoft.Extensions.Resilience/11.0.1",
-      "Microsoft.Extensions.ServiceDiscovery/11.0.1",
-      "Microsoft.Extensions.ServiceDiscovery.Abstractions/11.0.1",
-      "Microsoft.Extensions.Telemetry/11.0.1",
-      "Microsoft.Extensions.Telemetry.Abstractions/11.0.1"
+      "Microsoft.EntityFrameworkCore/11.0.1",
+      "Microsoft.EntityFrameworkCore.Abstractions/11.0.1"
+    ],
+    "documents": [
+      {
+        "file": "efcore-LICENSE.txt",
+        "source": "https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/efcore/LICENSE.txt",
+        "license": true
+      }
+    ]
+  },
+  {
+    "packages": [
+      "Microsoft.Extensions.AmbientMetadata.Application/11.1.0",
+      "Microsoft.Extensions.Caching.Hybrid/11.1.0",
+      "Microsoft.Extensions.Compliance.Abstractions/11.1.0",
+      "Microsoft.Extensions.Compliance.Redaction/11.1.0",
+      "Microsoft.Extensions.DependencyInjection.AutoActivation/11.1.0",
+      "Microsoft.Extensions.Diagnostics.ExceptionSummarization/11.1.0",
+      "Microsoft.Extensions.Http.Diagnostics/11.1.0",
+      "Microsoft.Extensions.Http.Resilience/11.1.0",
+      "Microsoft.Extensions.Resilience/11.1.0",
+      "Microsoft.Extensions.ServiceDiscovery/11.1.0",
+      "Microsoft.Extensions.ServiceDiscovery.Abstractions/11.1.0",
+      "Microsoft.Extensions.Telemetry/11.1.0",
+      "Microsoft.Extensions.Telemetry.Abstractions/11.1.0"
     ],
     "documents": [
       {
         "file": "extensions-LICENSE.txt",
-        "source": "https://github.com/dotnet/extensions/blob/1e8c914781cf8378f3bbb547bcb024518a2be74c/LICENSE",
+        "source": "https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/LICENSE",
         "license": true
       },
       {
         "file": "extensions-THIRD-PARTY-NOTICES.txt",
-        "source": "https://github.com/dotnet/extensions/blob/1e8c914781cf8378f3bbb547bcb024518a2be74c/THIRD-PARTY-NOTICES.TXT",
+        "source": "https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/THIRD-PARTY-NOTICES.TXT",
         "license": false
       }
     ]
@@ -154,30 +165,30 @@
   },
   {
     "packages": [
-      "RESPite/3.5.0",
-      "StackExchange.Redis/3.5.0"
+      "RESPite/3.6.0",
+      "StackExchange.Redis/3.6.0"
     ],
     "documents": [
       {
         "file": "stackexchange-redis-LICENSE.txt",
-        "source": "https://github.com/seredis/StackExchange.Redis/blob/cf3ba8078581176aee48bcd0d6900c1fe737e047/LICENSE",
+        "source": "https://github.com/seredis/StackExchange.Redis/blob/6501556e5519b583bd7d4dba134ad94fd23daf73/LICENSE",
         "license": true
       },
       {
         "file": "stackexchange-redis-THIRD-PARTY-NOTICES.md",
-        "source": "https://github.com/seredis/StackExchange.Redis/blob/cf3ba8078581176aee48bcd0d6900c1fe737e047/THIRD-PARTY-NOTICES.md",
+        "source": "https://github.com/seredis/StackExchange.Redis/blob/6501556e5519b583bd7d4dba134ad94fd23daf73/THIRD-PARTY-NOTICES.md",
         "license": false
       }
     ]
   },
   {
     "packages": [
-      "System.IO.Hashing/10.0.15"
+      "System.IO.Hashing/11.0.1"
     ],
     "documents": [
       {
         "file": "dotnet-LICENSE.txt",
-        "source": "https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/runtime/LICENSE.TXT",
+        "source": "https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/runtime/LICENSE.TXT",
         "license": true
       }
     ]

@@ -2,7 +2,7 @@
   "descriptionHash": "2A4792B18CF0165DCBB923824DA41C8744D2B137F54E8BF820E8488DE2C4BBCCF4008BBA91719727745514698743287E5AB2814484AC5BE702A81E54CCE63033",
   "descriptionLocation": "../../../ShutterSpool.Server/openapi/ShutterSpool_Server.json",
   "lockFileVersion": "1.0.0",
-  "kiotaVersion": "1.39.0",
+  "kiotaVersion": "1.40.0",
   "clientClassName": "ShutterSpoolClient",
   "typeAccessModifier": "Public",
   "clientNamespaceName": "ShutterSpool.Api",
