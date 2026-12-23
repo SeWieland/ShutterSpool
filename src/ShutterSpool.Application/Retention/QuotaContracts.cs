@@ -38,6 +38,8 @@ public sealed record SpoolQuotaSettings(
     public void Validate()
     {
         if (Revision < 0) throw new ArgumentOutOfRangeException(nameof(Revision));
+        if (CameraUploads is { MaximumUploadBytes: <= 0 } or { MaximumConcurrentTransfers: <= 0 } or { InitialUploadBytes: <= 0 })
+            throw new ArgumentOutOfRangeException(nameof(CameraUploads));
         bool anyCapacity = QuotaBytes is not null || HighWatermarkBytes is not null || RecoveryTargetBytes is not null;
         if (anyCapacity && (QuotaBytes is null || HighWatermarkBytes is null || RecoveryTargetBytes is null))
             throw new ArgumentException("Quota and both watermarks must be configured together.");

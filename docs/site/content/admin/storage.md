@@ -11,8 +11,10 @@ Automatic cleanup is a separate choice. Before enabling it, [check which origina
 
 ## Set camera upload limits
 
-In **Settings → Storage → Camera uploads**, set **Maximum file size** and **Simultaneous uploads**, then choose **Review changes** and **Save settings**. The installation and the workspace’s configured storage allowance bound both sliders. Your changes apply to new uploads.
+In **Settings → Storage → Camera uploads**, set **Maximum file size**, **Simultaneous uploads** and **Upload start size**, then choose **Review changes** and **Save settings**. The workspace’s configured storage allowance and the installation’s camera connection limit bound the sliders. Your changes apply to new uploads.
 
 All Sources share the upload slots. One Source can use every free slot. On each FTP or FTPS endpoint, the same number limits open sessions per Source, including idle sessions. Only active transfers use upload slots.
 
-Each upload reserves a small amount of space when it starts and asks for more as the file arrives. More slots can reduce the starting reservation while leaving the maximum file size unchanged. If a file exceeds the selected size, raise the limit within the available range before retrying. Ask the installation operator if you need a higher ceiling or allocation. If space or slots run out, retry when they are available. The camera controls how it reports the failure and whether it retries automatically.
+Choose an upload start size that reflects the typical largest file size of standard shots across all Sources in the workspace. The slider normally offers 1–100 MiB in 1 MiB steps, within the file size and workspace capacity limits. Each upload reserves up to this amount, limited by the file cap and its share of configured capacity, and asks for more as the file arrives. Lowering the upload start size or the maximum file size can increase the selectable number of simultaneous uploads. A smaller storage allowance can reduce the effective starting size. Saved preferences are restored as the constraints relax. The installation connection limit defaults to 16. An operator can raise it up to 128 by configuring sufficient camera connections and passive ports, then restarting the instance.
+
+If a file exceeds **Maximum file size**, raise that limit within the available range before retrying. Ask the installation operator if you need a higher connection ceiling or allocation. If space or slots run out, retry when they are available. The camera controls how it reports the failure and whether it retries automatically.

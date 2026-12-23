@@ -10,6 +10,7 @@ public sealed record CameraUploadCorrelation(Guid LoginId, string Username, stri
 
 public sealed record CameraAdmissionLimits(long MaximumUploadBytes, int MaximumConcurrentTransfers, int TransferTimeoutSeconds)
 {
+    public long InitialUploadBytes { get; init; } = Retention.CameraUploadPreferences.DefaultInitialUploadBytes;
     public int? QuotaRevision { get; init; }
     public long? CapacityBytes { get; init; }
 }

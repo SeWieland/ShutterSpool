@@ -19,16 +19,20 @@ public sealed class CameraIngressSettings
     public int InternalPort { get; init; } = 8081;
     public bool InternalListenOnAllInterfaces { get; init; }
     public long MaximumUploadBytes { get; init; } = CameraUploadPreferences.DefaultUploadBytes;
-    public long DefaultUploadBytes { get; init; } = CameraUploadPreferences.DefaultUploadBytes;
+    public long? DefaultUploadBytes { get; init; }
+    public long InitialUploadBytes { get; init; } = CameraUploadPreferences.DefaultInitialUploadBytes;
     public int? MaximumConcurrentTransfers { get; init; }
     public int? EdgeTransferCeiling { get; init; }
     public int MaximumSessionsPerSource { get; init; } = 128;
-    public int TransferCeiling => Math.Min(MaximumSessionsPerSource,
-        Math.Min(MaximumConcurrentTransfers ?? EdgeTransferCeiling ?? CameraUploadPreferences.DefaultTransfers, EdgeTransferCeiling ?? 128));
+    public int TransferCeiling => EdgeTransferCeiling ?? CameraUploadPreferences.DefaultTransfers;
+    public CameraUploadPreferences Defaults => new(DefaultUploadBytes ?? MaximumUploadBytes,
+        Math.Min(MaximumSessionsPerSource, MaximumConcurrentTransfers ?? CameraUploadPreferences.DefaultTransfers), InitialUploadBytes);
+
+    public CameraUploadPreferences Ceiling(SpoolQuotaSettings quota, long? allocation) =>
+        CameraUploadPreferences.Ceiling(TransferCeiling, quota.QuotaBytes, allocation);
 
     public CameraUploadPreferences Resolve(SpoolQuotaSettings quota, long? allocation) =>
-        (quota.CameraUploads ?? new(DefaultUploadBytes, CameraUploadPreferences.DefaultTransfers)).Clamp(
-            CameraUploadPreferences.Ceiling(MaximumUploadBytes, TransferCeiling, quota.QuotaBytes, allocation));
+        (quota.CameraUploads ?? Defaults).Clamp(Ceiling(quota, allocation));
     public int UploadBandwidthKiBPerSecond { get; init; } = 8_192;
     public int TransferTimeoutSeconds { get; init; } = 600;
     public CameraIngressProfiles Profiles { get; init; } = new();
@@ -78,7 +82,7 @@ public sealed class CameraIngressSettings
     private void ValidateLimits()
     {
         if (InternalPort is < 1 or > 65_535 || MaximumUploadBytes <= 0
-            || DefaultUploadBytes <= 0 || MaximumConcurrentTransfers is < 1 or > 128
+            || DefaultUploadBytes is <= 0 || InitialUploadBytes <= 0 || MaximumConcurrentTransfers is < 1 or > 128
             || EdgeTransferCeiling is < 1 or > 128 || MaximumSessionsPerSource is < 1 or > 128
             || UploadBandwidthKiBPerSecond <= 0 || TransferTimeoutSeconds is < 30 or > 3_600)
             throw new InvalidOperationException("Camera ingress limits are invalid.");

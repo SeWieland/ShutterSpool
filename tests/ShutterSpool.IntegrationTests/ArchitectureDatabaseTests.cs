@@ -195,6 +195,33 @@ public sealed class ArchitectureDatabaseTests
     }
 
     [Fact]
+    public async Task Camera_start_preference_migration_preserves_existing_settings_and_defaults_the_new_value()
+    {
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var database = new ShutterSpoolDbContext(fixture.Options);
+        var token = TestContext.Current.CancellationToken;
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261213194454_WorkspaceRosterProfile", token);
+        await database.Database.ExecuteSqlRawAsync("""
+            UPDATE spool_quota_settings SET "Revision" = 8, "IsActive" = true, "QuotaBytes" = 1000000000,
+                "HighWatermarkBytes" = 900000000, "RecoveryTargetBytes" = 700000000,
+                "CameraMaximumUploadBytes" = 512000000, "CameraMaximumConcurrentTransfers" = 4 WHERE "Id" = 1
+            """, token);
+        await migrator.MigrateAsync(cancellationToken: token);
+        var store = new EfSpoolQuotaStore(database, null!, TimeProvider.System);
+        var saved = await store.GetSettingsAsync(token);
+        Assert.Equal(8, saved.Revision);
+        Assert.True(saved.IsActive);
+        Assert.Equal(1000000000, saved.QuotaBytes);
+        Assert.Equal(900000000, saved.HighWatermarkBytes);
+        Assert.Equal(700000000, saved.RecoveryTargetBytes);
+        Assert.Equal(new ShutterSpool.Application.Retention.CameraUploadPreferences(512000000, 4, 64L * 1024 * 1024), saved.CameraUploads);
+        var changed = saved with { CameraUploads = saved.CameraUploads! with { InitialUploadBytes = 16000000 } };
+        Assert.NotNull(await store.UpdateSettingsAsync(saved.Revision, changed, token));
+        Assert.Equal(changed.CameraUploads, (await store.GetSettingsAsync(token)).CameraUploads);
+    }
+
+    [Fact]
     public async Task Viewer_jpeg_migration_preserves_existing_visibility_and_legacy_policy_replay()
     {
         await using var fixture = await ArchitectureTestDatabase.CreateAsync();

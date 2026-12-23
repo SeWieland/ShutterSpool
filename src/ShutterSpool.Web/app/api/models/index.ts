@@ -50,6 +50,10 @@ export interface BulkMoveCaptureItemRequest extends Parsable {
 }
 export interface CameraUploadPreferencesDto extends Parsable {
     /**
+     * The initialUploadBytes property
+     */
+    initialUploadBytes?: number | null;
+    /**
      * The maximumConcurrentTransfers property
      */
     maximumConcurrentTransfers?: number | null;
@@ -57,6 +61,10 @@ export interface CameraUploadPreferencesDto extends Parsable {
      * The maximumUploadBytes property
      */
     maximumUploadBytes?: number | null;
+    /**
+     * The preferredValues property
+     */
+    preferredValues?: boolean | null;
 }
 export interface CameraUploadSettingsResponse extends Parsable {
     /**
@@ -67,6 +75,10 @@ export interface CameraUploadSettingsResponse extends Parsable {
      * The deploymentMaximumUploadBytes property
      */
     deploymentMaximumUploadBytes?: number | null;
+    /**
+     * The initialUploadBytes property
+     */
+    initialUploadBytes?: number | null;
     /**
      * The maximumConcurrentTransfers property
      */
@@ -83,6 +95,10 @@ export interface CameraUploadSettingsResponse extends Parsable {
      * The maximumUploadBytesCeiling property
      */
     maximumUploadBytesCeiling?: number | null;
+    /**
+     * The preferredInitialUploadBytes property
+     */
+    preferredInitialUploadBytes?: number | null;
     /**
      * The preferredMaximumConcurrentTransfers property
      */
@@ -2471,8 +2487,10 @@ export function deserializeIntoBulkMoveCaptureItemRequest(bulkMoveCaptureItemReq
 // @ts-ignore
 export function deserializeIntoCameraUploadPreferencesDto(cameraUploadPreferencesDto: Partial<CameraUploadPreferencesDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "initialUploadBytes": n => { cameraUploadPreferencesDto.initialUploadBytes = n.getNumberValue(); },
         "maximumConcurrentTransfers": n => { cameraUploadPreferencesDto.maximumConcurrentTransfers = n.getNumberValue(); },
         "maximumUploadBytes": n => { cameraUploadPreferencesDto.maximumUploadBytes = n.getNumberValue(); },
+        "preferredValues": n => { cameraUploadPreferencesDto.preferredValues = n.getBooleanValue() ?? false; },
     }
 }
 /**
@@ -2485,10 +2503,12 @@ export function deserializeIntoCameraUploadSettingsResponse(cameraUploadSettings
     return {
         "deploymentMaximumConcurrentTransfers": n => { cameraUploadSettingsResponse.deploymentMaximumConcurrentTransfers = n.getNumberValue(); },
         "deploymentMaximumUploadBytes": n => { cameraUploadSettingsResponse.deploymentMaximumUploadBytes = n.getNumberValue(); },
+        "initialUploadBytes": n => { cameraUploadSettingsResponse.initialUploadBytes = n.getNumberValue(); },
         "maximumConcurrentTransfers": n => { cameraUploadSettingsResponse.maximumConcurrentTransfers = n.getNumberValue(); },
         "maximumConcurrentTransfersCeiling": n => { cameraUploadSettingsResponse.maximumConcurrentTransfersCeiling = n.getNumberValue(); },
         "maximumUploadBytes": n => { cameraUploadSettingsResponse.maximumUploadBytes = n.getNumberValue(); },
         "maximumUploadBytesCeiling": n => { cameraUploadSettingsResponse.maximumUploadBytesCeiling = n.getNumberValue(); },
+        "preferredInitialUploadBytes": n => { cameraUploadSettingsResponse.preferredInitialUploadBytes = n.getNumberValue(); },
         "preferredMaximumConcurrentTransfers": n => { cameraUploadSettingsResponse.preferredMaximumConcurrentTransfers = n.getNumberValue(); },
         "preferredMaximumUploadBytes": n => { cameraUploadSettingsResponse.preferredMaximumUploadBytes = n.getNumberValue(); },
     }
@@ -6399,8 +6419,10 @@ export function serializeBulkMoveCaptureItemRequest(writer: SerializationWriter,
 // @ts-ignore
 export function serializeCameraUploadPreferencesDto(writer: SerializationWriter, cameraUploadPreferencesDto: Partial<CameraUploadPreferencesDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!cameraUploadPreferencesDto || isSerializingDerivedType) { return; }
+    writer.writeNumberValue("initialUploadBytes", cameraUploadPreferencesDto.initialUploadBytes);
     writer.writeNumberValue("maximumConcurrentTransfers", cameraUploadPreferencesDto.maximumConcurrentTransfers);
     writer.writeNumberValue("maximumUploadBytes", cameraUploadPreferencesDto.maximumUploadBytes);
+    writer.writeBooleanValue("preferredValues", cameraUploadPreferencesDto.preferredValues ?? false);
 }
 /**
  * Serializes information the current object
@@ -6413,10 +6435,12 @@ export function serializeCameraUploadSettingsResponse(writer: SerializationWrite
     if (!cameraUploadSettingsResponse || isSerializingDerivedType) { return; }
     writer.writeNumberValue("deploymentMaximumConcurrentTransfers", cameraUploadSettingsResponse.deploymentMaximumConcurrentTransfers);
     writer.writeNumberValue("deploymentMaximumUploadBytes", cameraUploadSettingsResponse.deploymentMaximumUploadBytes);
+    writer.writeNumberValue("initialUploadBytes", cameraUploadSettingsResponse.initialUploadBytes);
     writer.writeNumberValue("maximumConcurrentTransfers", cameraUploadSettingsResponse.maximumConcurrentTransfers);
     writer.writeNumberValue("maximumConcurrentTransfersCeiling", cameraUploadSettingsResponse.maximumConcurrentTransfersCeiling);
     writer.writeNumberValue("maximumUploadBytes", cameraUploadSettingsResponse.maximumUploadBytes);
     writer.writeNumberValue("maximumUploadBytesCeiling", cameraUploadSettingsResponse.maximumUploadBytesCeiling);
+    writer.writeNumberValue("preferredInitialUploadBytes", cameraUploadSettingsResponse.preferredInitialUploadBytes);
     writer.writeNumberValue("preferredMaximumConcurrentTransfers", cameraUploadSettingsResponse.preferredMaximumConcurrentTransfers);
     writer.writeNumberValue("preferredMaximumUploadBytes", cameraUploadSettingsResponse.preferredMaximumUploadBytes);
 }

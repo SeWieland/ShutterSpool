@@ -30,6 +30,11 @@ const previewEffect = 'A server restart is required. Memory mode does not remove
 const cameraEffect = 'Applies to new camera uploads. Each upload reserves more space as it needs it.';
 export type SettingFormat = 'boolean' | 'bytes' | 'camera-bytes' | 'count' | 'duration' | 'cache';
 type SettingField = readonly [path: string, label: string, format: SettingFormat, effect: string];
+const cameraPreferences = {
+    'cameraUploads.maximumUploadBytes': 'cameraUploads.preferredMaximumUploadBytes',
+    'cameraUploads.maximumConcurrentTransfers': 'cameraUploads.preferredMaximumConcurrentTransfers',
+    'cameraUploads.initialUploadBytes': 'cameraUploads.preferredInitialUploadBytes',
+} as Record<string, string>;
 const fields: readonly SettingField[] = [
     ['quota.isActive', 'Storage limit', 'boolean', quotaEffect], ['quota.quotaBytes', 'Storage limit size', 'bytes', quotaEffect],
     ['quota.highWatermarkBytes', 'Start cleanup above', 'bytes', 'Sets when space-saving cleanup is considered. Protected photographs remain protected.'],
@@ -39,6 +44,7 @@ const fields: readonly SettingField[] = [
     ['settings.galleryMaximum', 'Maximum gallery protection', 'duration', recoveryEffect],
     ['cameraUploads.maximumUploadBytes', 'Maximum file size', 'camera-bytes', cameraEffect],
     ['cameraUploads.maximumConcurrentTransfers', 'Simultaneous uploads', 'count', cameraEffect],
+    ['cameraUploads.initialUploadBytes', 'Upload start size', 'camera-bytes', cameraEffect],
     ['previewCache.cacheMode', 'Preview storage', 'cache', previewEffect], ['previewCache.memoryCacheBytes', 'Preview memory budget', 'bytes', previewEffect],
     ...([['confirmed', 'Confirmed deliveries'], ['noDelivery', 'No delivery intended'], ['waiting', 'Waiting or unmatched'], ['heldOrUnfinished', 'Held or unfinished']] as const).flatMap<SettingField>(([key, label]) => [
         [`settings.${key}.pressureAge`, `${label} · space-saving age`, 'duration', ageEffect],
@@ -49,13 +55,20 @@ export function settingsChanges(before: unknown, after: unknown) {
     return fields.flatMap(([path, label, format, explanation]) => {
         const previous = at(before, path), proposed = at(after, path);
         const normalize = (value: unknown) => format === 'duration' ? durationHours(typeof value === 'string' ? value : undefined) ?? value : value;
-        if (normalize(previous) === normalize(proposed)) return [];
+        const effectiveChanged = normalize(previous) !== normalize(proposed);
+        const preference = cameraPreferences[path];
+        const previousPreference = preference ? at(before, preference) ?? previous : previous;
+        const proposedPreference = preference ? at(after, preference) ?? proposed : proposed;
+        const preferenceChange = preference && previousPreference !== proposedPreference && (!effectiveChanged || proposedPreference !== proposed)
+            ? [{ path: preference, label: `Preferred ${label.toLowerCase()}`, format, effect: explanation, before: previousPreference, after: proposedPreference }]
+            : [];
+        if (!effectiveChanged) return preferenceChange;
         let effect = explanation;
         if (path === 'quota.isActive') effect = proposed ? 'Enables a quota limit for new uploads, including existing occupancy and reservations. Uploads can pause if the limit is already reached.' : 'Disables this quota limit for new uploads. Storage health and other admission checks still apply.';
         if (path === 'settings.automaticRemovalEnabled') effect = proposed ? 'Enables automatic cleanup of eligible photographs into recoverable Trash. Moving to Trash does not immediately release space.' : 'Disables automatic cleanup under this policy. Existing recovery commitments remain unchanged.';
         if (path === 'quota.quotaBytes' && typeof previous === 'number' && typeof proposed === 'number') effect = `${proposed < previous ? 'Lowers' : 'Raises'} the quota limit for new uploads. Current usage plus reservations counts immediately; recovery commitments are unchanged.`;
         if (format === 'duration' && typeof normalize(previous) === 'number' && typeof normalize(proposed) === 'number') effect = `${Number(normalize(proposed)) < Number(normalize(previous)) ? 'Shortens' : 'Lengthens'} this interval. ${explanation}`;
-        return [{ path, label, format, effect, before: previous, after: proposed }];
+        return [{ path, label, format, effect, before: previous, after: proposed }, ...preferenceChange];
     });
 }
 export function reviewEstimates(impact: { complete?: boolean | null; eligibleCaptureCount?: number | null; plannedTrashCaptureCount?: number | null; plannedBytes?: number | null } | undefined) {

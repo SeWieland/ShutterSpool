@@ -71,33 +71,56 @@ public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int 
     {
         SpoolQuotaSettings quota = Quota.ToApplication();
         if (CameraUploads is null) return quota;
-        var proposed = new CameraUploadPreferences(CameraUploads.MaximumUploadBytes, CameraUploads.MaximumConcurrentTransfers);
-        var ceiling = CameraUploadPreferences.Ceiling(deployment.MaximumUploadBytes, deployment.TransferCeiling, quota.QuotaBytes, allocation);
-        if (proposed.MaximumUploadBytes < 1 || proposed.MaximumConcurrentTransfers < 1 || proposed.Clamp(ceiling) != proposed)
-            throw new ArgumentException("Camera upload limits must be positive and within the workspace and deployment ceilings.");
-        var previous = (await store.GetSettingsAsync(token)).CameraUploads
-            ?? new CameraUploadPreferences(deployment.DefaultUploadBytes, CameraUploadPreferences.DefaultTransfers);
-        var effective = previous.Clamp(ceiling);
-        return quota with { CameraUploads = new(
-            effective.MaximumUploadBytes == proposed.MaximumUploadBytes ? previous.MaximumUploadBytes : proposed.MaximumUploadBytes,
-            effective.MaximumConcurrentTransfers == proposed.MaximumConcurrentTransfers ? previous.MaximumConcurrentTransfers : proposed.MaximumConcurrentTransfers) };
+        var ceiling = deployment.Ceiling(quota, allocation);
+        var previous = (await store.GetSettingsAsync(token)).CameraUploads ?? deployment.Defaults;
+        if (CameraUploads.MaximumUploadBytes is < 1 || CameraUploads.MaximumConcurrentTransfers is < 1 || CameraUploads.InitialUploadBytes is < 1)
+            throw new ArgumentException("Camera upload limits must be positive.");
+        var proposed = new CameraUploadPreferences(CameraUploads.MaximumUploadBytes ?? previous.MaximumUploadBytes,
+            CameraUploads.MaximumConcurrentTransfers ?? previous.MaximumConcurrentTransfers,
+            CameraUploads.InitialUploadBytes ?? previous.InitialUploadBytes);
+        if (CameraUploads.PreferredValues)
+        {
+            // Deliberate draft choices may be temporarily clamped by another edited setting.
+            if (CameraUploads.MaximumUploadBytes > allocation || CameraUploads.InitialUploadBytes > allocation
+                || CameraUploads.MaximumConcurrentTransfers > deployment.TransferCeiling)
+                throw new ArgumentException("Camera upload preferences must be within the assigned allocation and camera edge ceiling.");
+            return quota with { CameraUploads = proposed };
+        }
+        var effective = proposed.Clamp(ceiling);
+        if (CameraUploads.MaximumUploadBytes is long bytes && bytes != effective.MaximumUploadBytes
+            || CameraUploads.MaximumConcurrentTransfers is int slots && slots != effective.MaximumConcurrentTransfers
+            || CameraUploads.InitialUploadBytes is long initial && initial != effective.InitialUploadBytes)
+            throw new ArgumentException("Camera upload limits must be within the workspace capacity and camera edge ceiling.");
+        if (CameraUploads is { MaximumUploadBytes: not null, MaximumConcurrentTransfers: not null, InitialUploadBytes: null })
+        {
+            // Older clients submit both effective values even when only one slider changed.
+            var previousEffective = previous.Clamp(ceiling);
+            proposed = proposed with
+            {
+                MaximumUploadBytes = previousEffective.MaximumUploadBytes == effective.MaximumUploadBytes ? previous.MaximumUploadBytes : proposed.MaximumUploadBytes,
+                MaximumConcurrentTransfers = previousEffective.MaximumConcurrentTransfers == effective.MaximumConcurrentTransfers ? previous.MaximumConcurrentTransfers : proposed.MaximumConcurrentTransfers,
+            };
+        }
+        return quota with { CameraUploads = proposed };
     }
 }
 
-public sealed record CameraUploadPreferencesDto(long MaximumUploadBytes, int MaximumConcurrentTransfers);
+public sealed record CameraUploadPreferencesDto(long? MaximumUploadBytes = null, int? MaximumConcurrentTransfers = null,
+    long? InitialUploadBytes = null, bool PreferredValues = false);
 public sealed record CameraUploadSettingsResponse(long MaximumUploadBytes, int MaximumConcurrentTransfers,
     long MaximumUploadBytesCeiling, int MaximumConcurrentTransfersCeiling,
     long DeploymentMaximumUploadBytes, int DeploymentMaximumConcurrentTransfers,
-    long PreferredMaximumUploadBytes, int PreferredMaximumConcurrentTransfers)
+    long PreferredMaximumUploadBytes, int PreferredMaximumConcurrentTransfers, long InitialUploadBytes, long PreferredInitialUploadBytes)
 {
     internal static CameraUploadSettingsResponse From(CameraIngressSettings deployment, SpoolQuotaSettings quota, long allocation)
     {
-        var ceiling = CameraUploadPreferences.Ceiling(deployment.MaximumUploadBytes, deployment.TransferCeiling, quota.QuotaBytes, allocation);
-        var selected = deployment.Resolve(quota, allocation);
+        var ceiling = deployment.Ceiling(quota, allocation);
+        var preferred = quota.CameraUploads ?? deployment.Defaults;
+        var selected = preferred.Clamp(ceiling);
         return new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, ceiling.MaximumUploadBytes,
-            ceiling.MaximumConcurrentTransfers, deployment.MaximumUploadBytes, deployment.TransferCeiling,
-            quota.CameraUploads?.MaximumUploadBytes ?? deployment.DefaultUploadBytes,
-            quota.CameraUploads?.MaximumConcurrentTransfers ?? CameraUploadPreferences.DefaultTransfers);
+            (int)Math.Min(ceiling.MaximumConcurrentTransfers, ceiling.MaximumUploadBytes / selected.InitialUploadBytes),
+            allocation, deployment.TransferCeiling,
+            preferred.MaximumUploadBytes, preferred.MaximumConcurrentTransfers, selected.InitialUploadBytes, preferred.InitialUploadBytes);
     }
 }
 

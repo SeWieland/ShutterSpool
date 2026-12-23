@@ -9398,15 +9398,12 @@
         "additionalProperties": false
       },
       "CameraUploadPreferencesDto": {
-        "required": [
-          "maximumUploadBytes",
-          "maximumConcurrentTransfers"
-        ],
         "type": "object",
         "properties": {
           "maximumUploadBytes": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
@@ -9415,10 +9412,24 @@
           "maximumConcurrentTransfers": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
             "format": "int32"
+          },
+          "initialUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "preferredValues": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -9432,7 +9443,9 @@
           "deploymentMaximumUploadBytes",
           "deploymentMaximumConcurrentTransfers",
           "preferredMaximumUploadBytes",
-          "preferredMaximumConcurrentTransfers"
+          "preferredMaximumConcurrentTransfers",
+          "initialUploadBytes",
+          "preferredInitialUploadBytes"
         ],
         "type": "object",
         "properties": {
@@ -9499,6 +9512,22 @@
               "string"
             ],
             "format": "int32"
+          },
+          "initialUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "preferredInitialUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         },
         "additionalProperties": false
