@@ -13,13 +13,13 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
     [DbContext(typeof(ShutterSpoolDbContext))]
     partial class ShutterSpoolDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261213194454_WorkspaceRosterProfile";
+        public override string LastMigrationId => "20261222192209_CameraInitialUploadPreference";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "11.0.0")
+                .HasAnnotation("ProductVersion", "11.0.1")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1987,6 +1987,9 @@ namespace ShutterSpool.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<long?>("CameraInitialUploadBytes")
+                        .HasColumnType("bigint");
 
                     b.Property<int?>("CameraMaximumConcurrentTransfers")
                         .HasColumnType("integer");

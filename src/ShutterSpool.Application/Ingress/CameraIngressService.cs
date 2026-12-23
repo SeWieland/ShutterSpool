@@ -53,9 +53,9 @@ public sealed class CameraIngressService(
     {
         ValidateVirtualPath(correlation.VirtualPath, allowDirectory: false);
         var (maximumUploadBytes, maximumConcurrentTransfers, transferTimeoutSeconds) = limits;
-        if (maximumUploadBytes <= 0 || maximumConcurrentTransfers <= 0 || transferTimeoutSeconds <= 0)
+        if (maximumUploadBytes <= 0 || maximumConcurrentTransfers <= 0 || limits.InitialUploadBytes <= 0 || transferTimeoutSeconds <= 0)
             throw new ArgumentOutOfRangeException(nameof(limits), "Camera upload limits and timeout must be positive.");
-        long startingGrant = new CameraUploadPreferences(maximumUploadBytes, maximumConcurrentTransfers).StartingGrant(limits.CapacityBytes);
+        long startingGrant = new CameraUploadPreferences(maximumUploadBytes, maximumConcurrentTransfers, limits.InitialUploadBytes).StartingGrant(limits.CapacityBytes);
         await ingest.CheckAdmittedAdmissionAsync(startingGrant, cancellationToken);
         Guid admissionId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();

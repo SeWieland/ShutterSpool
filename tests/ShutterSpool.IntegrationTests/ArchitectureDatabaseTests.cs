@@ -74,8 +74,8 @@ public sealed class ArchitectureDatabaseTests
         await using var database = new ShutterSpoolDbContext(fixture.Options);
         await new DatabaseInitializer(database).InitializeAsync(fixture.SpoolRoot, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("20261025211318_InitialCreate", database.Database.GetMigrations().First());
-        Assert.EndsWith("_WorkspaceRosterProfile", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
-        Assert.Equal(8, database.Database.GetMigrations().Count());
+        Assert.EndsWith("_CameraInitialUploadPreference", database.Database.GetMigrations().Last(), StringComparison.Ordinal);
+        Assert.Equal(9, database.Database.GetMigrations().Count());
         Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
         Assert.False(database.Database.HasPendingModelChanges());
         Assert.Null(database.Model.FindEntityType("ShutterSpool.Infrastructure.Persistence.WorkspaceInvitationRecipientEntity"));
@@ -192,6 +192,33 @@ public sealed class ArchitectureDatabaseTests
         var effective = new Server.Hosting.CameraIngressSettings().Resolve(quota, 2000);
         Assert.Equal(1000, effective.MaximumUploadBytes);
         Assert.Equal(16, effective.MaximumConcurrentTransfers);
+    }
+
+    [Fact]
+    public async Task Camera_start_preference_migration_preserves_existing_settings_and_defaults_the_new_value()
+    {
+        await using var fixture = await ArchitectureTestDatabase.CreateAsync();
+        await using var database = new ShutterSpoolDbContext(fixture.Options);
+        var token = TestContext.Current.CancellationToken;
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261213194454_WorkspaceRosterProfile", token);
+        await database.Database.ExecuteSqlRawAsync("""
+            UPDATE spool_quota_settings SET "Revision" = 8, "IsActive" = true, "QuotaBytes" = 1000000000,
+                "HighWatermarkBytes" = 900000000, "RecoveryTargetBytes" = 700000000,
+                "CameraMaximumUploadBytes" = 512000000, "CameraMaximumConcurrentTransfers" = 4 WHERE "Id" = 1
+            """, token);
+        await migrator.MigrateAsync(cancellationToken: token);
+        var store = new EfSpoolQuotaStore(database, null!, TimeProvider.System);
+        var saved = await store.GetSettingsAsync(token);
+        Assert.Equal(8, saved.Revision);
+        Assert.True(saved.IsActive);
+        Assert.Equal(1000000000, saved.QuotaBytes);
+        Assert.Equal(900000000, saved.HighWatermarkBytes);
+        Assert.Equal(700000000, saved.RecoveryTargetBytes);
+        Assert.Equal(new ShutterSpool.Application.Retention.CameraUploadPreferences(512000000, 4, 64L * 1024 * 1024), saved.CameraUploads);
+        var changed = saved with { CameraUploads = saved.CameraUploads! with { InitialUploadBytes = 16000000 } };
+        Assert.NotNull(await store.UpdateSettingsAsync(saved.Revision, changed, token));
+        Assert.Equal(changed.CameraUploads, (await store.GetSettingsAsync(token)).CameraUploads);
     }
 
     [Fact]

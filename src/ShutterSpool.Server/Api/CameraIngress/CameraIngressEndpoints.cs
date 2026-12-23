@@ -105,7 +105,7 @@ internal static class CameraIngressEndpoints
             var permissions = new Dictionary<string, string[]> { ["/"] = ["list", "upload", "overwrite", "create_dirs"] };
             var response = new SftpGoAuthResponse(login.Username, 1, $"/tmp/shutterspool-{login.Id:N}", permissions,
                 selected.MaximumConcurrentTransfers, settings.UploadBandwidthKiBPerSecond,
-                new(settings.MaximumUploadBytes, 0),
+                new(workspace.Required.AllocatedBytes, 0),
                 new(6, new($"{settings.CallbackBaseUrl.TrimEnd('/')}/fs/{login.Id:N}", new("Plain", settings.CallbackKey))));
             return Results.Json(response);
         }
@@ -131,7 +131,7 @@ internal static class CameraIngressEndpoints
                     var selected = settings.Resolve(storage, workspace.Required.AllocatedBytes);
                     await ingress.AdmitAsync(new(loginId, request.Username, request.SessionId, virtualPath, request.Timestamp.Value),
                         new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, settings.TransferTimeoutSeconds)
-                        { CapacityBytes = Math.Min(storage.QuotaBytes ?? long.MaxValue, workspace.Required.AllocatedBytes), QuotaRevision = storage.Revision }, cancellationToken);
+                        { InitialUploadBytes = selected.InitialUploadBytes, CapacityBytes = Math.Min(storage.QuotaBytes ?? long.MaxValue, workspace.Required.AllocatedBytes), QuotaRevision = storage.Revision }, cancellationToken);
                     return Results.Ok();
                 case "pre-upload":
                     return Results.StatusCode(403);
@@ -152,7 +152,7 @@ internal static class CameraIngressEndpoints
     }
 
     private static async Task<IResult> FileSystemAsync(HttpContext context, Guid loginId, string operation, CameraIngressService ingress,
-        CameraIngressSettings settings, CancellationToken cancellationToken)
+        CameraIngressSettings settings, WorkspaceContext workspace, CancellationToken cancellationToken)
     {
         string path;
         try { path = ReadEncodedPath(context, loginId, operation); }
@@ -168,7 +168,7 @@ internal static class CameraIngressEndpoints
             switch (context.Request.Method, operation)
             {
                 case ("POST", "create"):
-                    return await ReceiveAdmittedUploadAsync(context, loginId, path, ingress, settings, cancellationToken);
+                    return await ReceiveAdmittedUploadAsync(context, loginId, path, ingress, settings, workspace.Required.AllocatedBytes, cancellationToken);
                 case ("POST", "mkdir"):
                     await ingress.CreateDirectoryAsync(loginId, path, cancellationToken);
                     return Results.Ok();
@@ -201,17 +201,17 @@ internal static class CameraIngressEndpoints
     }
 
     private static async Task<IResult> ReceiveAdmittedUploadAsync(HttpContext context, Guid loginId, string path,
-        CameraIngressService ingress, CameraIngressSettings settings, CancellationToken cancellationToken)
+        CameraIngressService ingress, CameraIngressSettings settings, long allocatedBytes, CancellationToken cancellationToken)
     {
         if (!int.TryParse(context.Request.Query["flags"], NumberStyles.None, CultureInfo.InvariantCulture, out int flags)
             || flags != SftpGoOpenFlags.UploadOverwrite) return Results.StatusCode(403);
 
         IHttpMaxRequestBodySizeFeature? bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (bodyLimit?.IsReadOnly == true) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        if (bodyLimit is not null) bodyLimit.MaxRequestBodySize = settings.MaximumUploadBytes;
+        if (bodyLimit is not null) bodyLimit.MaxRequestBodySize = allocatedBytes;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(settings.TransferTimeoutSeconds));
-        await ingress.ReceiveAsync(loginId, path, context.Request.Body, settings.MaximumUploadBytes, deadline.Token);
+        await ingress.ReceiveAsync(loginId, path, context.Request.Body, allocatedBytes, deadline.Token);
         return Results.Ok();
     }
 
