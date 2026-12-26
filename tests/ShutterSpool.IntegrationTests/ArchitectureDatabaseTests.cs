@@ -189,9 +189,12 @@ public sealed class ArchitectureDatabaseTests
         Assert.Equal(900, quota.HighWatermarkBytes);
         Assert.Equal(700, quota.RecoveryTargetBytes);
         Assert.Null(quota.CameraUploads);
-        var effective = new Server.Hosting.CameraIngressSettings().Resolve(quota, 2000);
+        var deployment = new Server.Hosting.CameraIngressSettings();
+        Assert.Equal(16, deployment.Defaults.MaximumConcurrentTransfers);
+        var effective = deployment.Resolve(quota, 2000);
         Assert.Equal(1000, effective.MaximumUploadBytes);
-        Assert.Equal(16, effective.MaximumConcurrentTransfers);
+        Assert.Equal(1000, effective.InitialUploadBytes);
+        Assert.Equal(1, effective.MaximumConcurrentTransfers);
     }
 
     [Fact]
