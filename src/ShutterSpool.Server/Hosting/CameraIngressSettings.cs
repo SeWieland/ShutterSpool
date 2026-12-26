@@ -28,11 +28,11 @@ public sealed class CameraIngressSettings
     public CameraUploadPreferences Defaults => new(DefaultUploadBytes ?? MaximumUploadBytes,
         Math.Min(MaximumSessionsPerSource, MaximumConcurrentTransfers ?? CameraUploadPreferences.DefaultTransfers), InitialUploadBytes);
 
-    public CameraUploadPreferences Ceiling(SpoolQuotaSettings quota, long? allocation) =>
-        CameraUploadPreferences.Ceiling(TransferCeiling, quota.QuotaBytes, allocation);
+    public CameraUploadCapacity Capacity(SpoolQuotaSettings quota, long? allocation, bool automaticCleanup) =>
+        CameraUploadCapacity.From(quota, allocation, TransferCeiling, automaticCleanup);
 
-    public CameraUploadPreferences Resolve(SpoolQuotaSettings quota, long? allocation) =>
-        (quota.CameraUploads ?? Defaults).Clamp(Ceiling(quota, allocation));
+    public CameraUploadPreferences Resolve(SpoolQuotaSettings quota, long? allocation, bool automaticCleanup = false) =>
+        Capacity(quota, allocation, automaticCleanup).Resolve(quota.CameraUploads ?? Defaults);
     public int UploadBandwidthKiBPerSecond { get; init; } = 8_192;
     public int TransferTimeoutSeconds { get; init; } = 600;
     public CameraIngressProfiles Profiles { get; init; } = new();

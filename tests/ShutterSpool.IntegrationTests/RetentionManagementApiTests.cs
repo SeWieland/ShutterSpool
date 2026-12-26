@@ -44,6 +44,7 @@ public sealed partial class ConfigurationApiTests
             request["quota"]!["quotaBytes"] = quotaBytes;
             request["quota"]!["highWatermarkBytes"] = quotaBytes - 1;
             request["quota"]!["recoveryTargetBytes"] = quotaBytes - 2;
+            request["cameraUploads"] = new JsonObject { ["maximumConcurrentTransfers"] = 1, ["initialUploadBytes"] = 1, ["preferredValues"] = true };
             using var response = await fixture.Client.PostAsJsonAsync("/management/retention/settings/preview", request, token);
             if (active) response.EnsureSuccessStatusCode();
             else Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -331,6 +332,7 @@ public sealed partial class ConfigurationApiTests
         request["quota"]!["quotaBytes"] = 10 * 1024 * 1024;
         request["quota"]!["highWatermarkBytes"] = 8 * 1024 * 1024;
         request["quota"]!["recoveryTargetBytes"] = 5 * 1024 * 1024;
+        request["cameraUploads"] = new JsonObject { ["maximumConcurrentTransfers"] = 2, ["initialUploadBytes"] = 1024 * 1024, ["preferredValues"] = true };
         using var rejected = await fixture.Client.PutAsJsonAsync("/management/retention/settings", request, token);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
         var unchanged = JsonNode.Parse(await fixture.Client.GetStringAsync("/management/retention/settings", token))!;
@@ -388,46 +390,59 @@ public sealed partial class ConfigurationApiTests
         saved.EnsureSuccessStatusCode();
         using var stale = await fixture.Client.PutAsJsonAsync(url, original, token);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        var clampRequest = await Request(50, null);
-        clampRequest["cameraUploads"] = new JsonObject { ["maximumConcurrentTransfers"] = 4 };
-        using var clamped = await fixture.Client.PutAsJsonAsync(url, clampRequest, token);
+        var overBudget = await Request(50, null);
+        overBudget["cameraUploads"] = new JsonObject { ["maximumConcurrentTransfers"] = 4 };
+        using var rejectedSlots = await fixture.Client.PutAsJsonAsync(url, overBudget, token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedSlots.StatusCode);
+
+        using var clamped = await fixture.Client.PutAsJsonAsync(url, await Request(50, null), token);
         clamped.EnsureSuccessStatusCode();
         JsonNode whileClamped = JsonNode.Parse(await clamped.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!;
         Assert.Equal(50, whileClamped["maximumUploadBytes"]!.GetValue<long>());
         Assert.Equal(80, whileClamped["preferredMaximumUploadBytes"]!.GetValue<long>());
-        Assert.Equal(12, whileClamped["initialUploadBytes"]!.GetValue<long>());
-        Assert.Equal(20, whileClamped["preferredInitialUploadBytes"]!.GetValue<long>());
-        Assert.Equal(4, whileClamped["maximumConcurrentTransfersCeiling"]!.GetValue<int>());
-        using var legacyPair = await fixture.Client.PutAsJsonAsync(url, await Request(50, 50, 4), token);
+        Assert.Equal(20, whileClamped["initialUploadBytes"]!.GetValue<long>());
+        Assert.Equal(2, whileClamped["maximumConcurrentTransfersCeiling"]!.GetValue<int>());
+        using var legacyPair = await fixture.Client.PutAsJsonAsync(url, await Request(50, 50, 2), token);
         legacyPair.EnsureSuccessStatusCode();
         Assert.Equal(80, JsonNode.Parse(await legacyPair.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!["preferredMaximumUploadBytes"]!.GetValue<long>());
+
         var explicitStart = await Request(50, null);
-        explicitStart["cameraUploads"] = new JsonObject { ["initialUploadBytes"] = 12 };
+        explicitStart["cameraUploads"] = new JsonObject { ["initialUploadBytes"] = 12, ["maximumConcurrentTransfers"] = 4, ["preferredValues"] = true };
         using var explicitSave = await fixture.Client.PutAsJsonAsync(url, explicitStart, token);
         explicitSave.EnsureSuccessStatusCode();
         using var restored = await fixture.Client.PutAsJsonAsync(url, await Request(100, null), token);
         restored.EnsureSuccessStatusCode();
         JsonNode camera = JsonNode.Parse(await fixture.Client.GetStringAsync(url, token))!["cameraUploads"]!;
         Assert.Equal(80, camera["maximumUploadBytes"]!.GetValue<long>());
-        Assert.Equal(100, camera["maximumUploadBytesCeiling"]!.GetValue<long>());
         Assert.Equal(4, camera["maximumConcurrentTransfers"]!.GetValue<int>());
         Assert.Equal(12, camera["initialUploadBytes"]!.GetValue<long>());
         Assert.Equal(8, camera["maximumConcurrentTransfersCeiling"]!.GetValue<int>());
 
-        var preferredRequest = await Request(50, null);
-        preferredRequest["cameraUploads"] = new JsonObject { ["maximumUploadBytes"] = 90, ["initialUploadBytes"] = 20, ["preferredValues"] = true };
-        using var preferredSave = await fixture.Client.PutAsJsonAsync(url, preferredRequest, token);
+        var automatic = await Request(100, null);
+        automatic["settings"]!["automaticRemovalEnabled"] = true;
+        automatic["quota"]!["highWatermarkBytes"] = 52;
+        automatic["quota"]!["recoveryTargetBytes"] = 40;
+        automatic["acknowledgeImpact"] = true;
+        using var enabled = await fixture.Client.PutAsJsonAsync(url, automatic, token);
+        enabled.EnsureSuccessStatusCode();
+        var higherThreshold = await Request(100, null);
+        higherThreshold["quota"]!["highWatermarkBytes"] = 53;
+        higherThreshold["quota"]!["recoveryTargetBytes"] = 40;
+        using var rejectedPreview = await fixture.Client.PostAsJsonAsync(url + "/preview", higherThreshold, token);
+        using var rejectedUpdate = await fixture.Client.PutAsJsonAsync(url, higherThreshold, token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedPreview.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedUpdate.StatusCode);
+        Assert.Contains("start reservations exceed", await rejectedUpdate.Content.ReadAsStringAsync(token));
+
+        higherThreshold["cameraUploads"] = new JsonObject { ["maximumUploadBytes"] = 90, ["initialUploadBytes"] = 10, ["preferredValues"] = true };
+        higherThreshold["acknowledgeImpact"] = true;
+        using var preferredSave = await fixture.Client.PutAsJsonAsync(url, higherThreshold, token);
         preferredSave.EnsureSuccessStatusCode();
         JsonNode preferred = JsonNode.Parse(await preferredSave.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!;
-        Assert.Equal(50, preferred["maximumUploadBytes"]!.GetValue<long>());
-        Assert.Equal(90, preferred["preferredMaximumUploadBytes"]!.GetValue<long>());
-        Assert.Equal(12, preferred["initialUploadBytes"]!.GetValue<long>());
-        Assert.Equal(20, preferred["preferredInitialUploadBytes"]!.GetValue<long>());
-        using var expand = await fixture.Client.PutAsJsonAsync(url, await Request(100, null), token);
-        expand.EnsureSuccessStatusCode();
-        JsonNode expanded = JsonNode.Parse(await expand.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!;
-        Assert.Equal(90, expanded["maximumUploadBytes"]!.GetValue<long>());
-        Assert.Equal(20, expanded["initialUploadBytes"]!.GetValue<long>());
+        Assert.Equal(47, preferred["startingReservationBudgetBytes"]!.GetValue<long>());
+        Assert.Equal(90, preferred["maximumUploadBytes"]!.GetValue<long>());
+        Assert.Equal(10, preferred["initialUploadBytes"]!.GetValue<long>());
+
     }
 
     [Fact]

@@ -9445,7 +9445,9 @@
           "preferredMaximumUploadBytes",
           "preferredMaximumConcurrentTransfers",
           "initialUploadBytes",
-          "preferredInitialUploadBytes"
+          "preferredInitialUploadBytes",
+          "startingReservationBudgetBytes",
+          "maximumInitialUploadBytes"
         ],
         "type": "object",
         "properties": {
@@ -9522,6 +9524,22 @@
             "format": "int64"
           },
           "preferredInitialUploadBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "startingReservationBudgetBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maximumInitialUploadBytes": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

@@ -85,10 +85,14 @@ internal static class CameraIngressEndpoints
     private sealed class CameraAuthEndpoint(CameraIngressSettings settings, SourceConnectionProfile profile)
     {
         public async Task<IResult> AuthenticateAsync(SftpGoAuthRequest request, CameraIngressService ingress,
-            ILogger<CameraIngressService> logger, ISpoolQuotaStore quota, WorkspaceContext workspace, CancellationToken cancellationToken)
+            ILogger<CameraIngressService> logger, RetentionSettingsService retention, WorkspaceContext workspace, CancellationToken cancellationToken)
         {
             if (!settings.IsEnabled(profile)) return Results.StatusCode(403);
             if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password)) return Results.StatusCode(403);
+            var storage = await retention.GetAsync(cancellationToken);
+            var selected = settings.Resolve(storage.Quota, workspace.Required.AllocatedBytes, storage.Settings.AutomaticRemovalEnabled);
+            if (selected.MaximumConcurrentTransfers == 0) return Results.StatusCode(403);
+
             CameraLogin? login;
             try { login = await ingress.AuthenticateAsync(request.Username, request.Password, profile, cancellationToken); }
             catch (CameraSourceRootInitializationException exception)
@@ -101,7 +105,6 @@ internal static class CameraIngressEndpoints
             catch (Exception) { return Results.StatusCode(500); }
             if (login is null) return Results.StatusCode(403);
 
-            var selected = settings.Resolve(await quota.GetSettingsAsync(cancellationToken), workspace.Required.AllocatedBytes);
             var permissions = new Dictionary<string, string[]> { ["/"] = ["list", "upload", "overwrite", "create_dirs"] };
             var response = new SftpGoAuthResponse(login.Username, 1, $"/tmp/shutterspool-{login.Id:N}", permissions,
                 selected.MaximumConcurrentTransfers, settings.UploadBandwidthKiBPerSecond,
@@ -112,7 +115,7 @@ internal static class CameraIngressEndpoints
     }
 
     private static async Task<IResult> HookAsync(SftpGoEvent request, CameraIngressService ingress, CameraIngressSettings settings,
-        ISpoolQuotaStore quota, WorkspaceContext workspace, CancellationToken cancellationToken)
+        RetentionSettingsService retention, WorkspaceContext workspace, CancellationToken cancellationToken)
     {
         if (request.FsProvider != 6 || request.Protocol != "FTP" || request.Timestamp is null || request.Status is null
             || string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.SessionId)
@@ -127,11 +130,11 @@ internal static class CameraIngressEndpoints
                 case "pre-upload" when request.Status == 1:
                     CameraLogin? login = await ingress.FindLoginAsync(loginId, cancellationToken);
                     if (login is null || !settings.IsEnabled(login.ConnectionProfile)) return Results.StatusCode(403);
-                    SpoolQuotaSettings storage = await quota.GetSettingsAsync(cancellationToken);
-                    var selected = settings.Resolve(storage, workspace.Required.AllocatedBytes);
+                    var storage = await retention.GetAsync(cancellationToken);
+                    var selected = settings.Resolve(storage.Quota, workspace.Required.AllocatedBytes, storage.Settings.AutomaticRemovalEnabled);
                     await ingress.AdmitAsync(new(loginId, request.Username, request.SessionId, virtualPath, request.Timestamp.Value),
                         new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, settings.TransferTimeoutSeconds)
-                        { InitialUploadBytes = selected.InitialUploadBytes, CapacityBytes = Math.Min(storage.QuotaBytes ?? long.MaxValue, workspace.Required.AllocatedBytes), QuotaRevision = storage.Revision }, cancellationToken);
+                        { InitialUploadBytes = selected.InitialUploadBytes, QuotaRevision = storage.Quota.Revision }, cancellationToken);
                     return Results.Ok();
                 case "pre-upload":
                     return Results.StatusCode(403);

@@ -66,42 +66,58 @@ public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int 
     RetentionPolicyDto Settings, SpoolQuotaSettingsDto Quota, PreviewCacheSettingsDto PreviewCache,
     bool AcknowledgeImpact = false, CameraUploadPreferencesDto? CameraUploads = null)
 {
-    internal async Task<SpoolQuotaSettings> ProposedQuotaAsync(CameraIngressSettings deployment, long allocation,
-        ISpoolQuotaStore store, CancellationToken token)
+    internal SpoolQuotaSettings ProposedQuota(CameraIngressSettings deployment, long allocation, RetentionSettingsDocument current)
     {
         SpoolQuotaSettings quota = Quota.ToApplication();
-        if (CameraUploads is null) return quota;
-        var ceiling = deployment.Ceiling(quota, allocation);
-        var previous = (await store.GetSettingsAsync(token)).CameraUploads ?? deployment.Defaults;
-        if (CameraUploads.MaximumUploadBytes is < 1 || CameraUploads.MaximumConcurrentTransfers is < 1 || CameraUploads.InitialUploadBytes is < 1)
+        quota.Validate();
+        bool automatic = Settings.AutomaticRemovalEnabled;
+        var capacity = deployment.Capacity(quota, allocation, automatic);
+        var previous = current.Quota.CameraUploads ?? deployment.Defaults;
+        var currentCapacity = deployment.Capacity(current.Quota, allocation, current.Settings.AutomaticRemovalEnabled);
+        var preferred = CameraUploads is null ? previous : ReadCameraPreferences(previous, currentCapacity, capacity, allocation);
+
+        if ((preferred != previous || BudgetInputsChanged(current, quota))
+            && preferred.MaximumConcurrentTransfers > capacity.StartingReservationBudgetBytes / capacity.Resolve(preferred).InitialUploadBytes)
+            throw new ArgumentException("Camera upload start reservations exceed the available budget. Reduce the upload start size or simultaneous uploads, or make more storage available for uploads.");
+
+        return CameraUploads is null ? quota : quota with { CameraUploads = preferred };
+    }
+
+    private bool BudgetInputsChanged(RetentionSettingsDocument current, SpoolQuotaSettings quota) =>
+        quota.IsActive != current.Quota.IsActive || (quota.IsActive && quota.QuotaBytes != current.Quota.QuotaBytes)
+        || Settings.AutomaticRemovalEnabled != current.Settings.AutomaticRemovalEnabled
+        || (Settings.AutomaticRemovalEnabled && quota.HighWatermarkBytes != current.Quota.HighWatermarkBytes);
+
+    private CameraUploadPreferences ReadCameraPreferences(CameraUploadPreferences previous, CameraUploadCapacity currentCapacity,
+        CameraUploadCapacity capacity, long allocation)
+    {
+        CameraUploadPreferencesDto input = CameraUploads!;
+        if (!input.PreferredValues && input.MaximumConcurrentTransfers == 0 && currentCapacity.Resolve(previous).MaximumConcurrentTransfers == 0)
+            input = input with { MaximumConcurrentTransfers = null };
+        if (input is { PreferredValues: false, MaximumUploadBytes: not null, MaximumConcurrentTransfers: not null, InitialUploadBytes: null })
+        {
+            // Older clients send both displayed values even when only one slider changed.
+            var displayed = currentCapacity.Resolve(previous);
+            var proposedDisplay = capacity.Resolve(previous);
+            if (input.MaximumUploadBytes == displayed.MaximumUploadBytes || input.MaximumUploadBytes == proposedDisplay.MaximumUploadBytes)
+                input = input with { MaximumUploadBytes = null };
+            if (input.MaximumConcurrentTransfers == displayed.MaximumConcurrentTransfers || input.MaximumConcurrentTransfers == proposedDisplay.MaximumConcurrentTransfers)
+                input = input with { MaximumConcurrentTransfers = null };
+        }
+        if (input.MaximumUploadBytes is < 1 || input.MaximumConcurrentTransfers is < 1 || input.InitialUploadBytes is < 1)
             throw new ArgumentException("Camera upload limits must be positive.");
-        var proposed = new CameraUploadPreferences(CameraUploads.MaximumUploadBytes ?? previous.MaximumUploadBytes,
-            CameraUploads.MaximumConcurrentTransfers ?? previous.MaximumConcurrentTransfers,
-            CameraUploads.InitialUploadBytes ?? previous.InitialUploadBytes);
-        if (CameraUploads.PreferredValues)
-        {
-            // Deliberate draft choices may be temporarily clamped by another edited setting.
-            if (CameraUploads.MaximumUploadBytes > allocation || CameraUploads.InitialUploadBytes > allocation
-                || CameraUploads.MaximumConcurrentTransfers > deployment.TransferCeiling)
-                throw new ArgumentException("Camera upload preferences must be within the assigned allocation and camera edge ceiling.");
-            return quota with { CameraUploads = proposed };
-        }
-        var effective = proposed.Clamp(ceiling);
-        if (CameraUploads.MaximumUploadBytes is long bytes && bytes != effective.MaximumUploadBytes
-            || CameraUploads.MaximumConcurrentTransfers is int slots && slots != effective.MaximumConcurrentTransfers
-            || CameraUploads.InitialUploadBytes is long initial && initial != effective.InitialUploadBytes)
-            throw new ArgumentException("Camera upload limits must be within the workspace capacity and camera edge ceiling.");
-        if (CameraUploads is { MaximumUploadBytes: not null, MaximumConcurrentTransfers: not null, InitialUploadBytes: null })
-        {
-            // Older clients submit both effective values even when only one slider changed.
-            var previousEffective = previous.Clamp(ceiling);
-            proposed = proposed with
-            {
-                MaximumUploadBytes = previousEffective.MaximumUploadBytes == effective.MaximumUploadBytes ? previous.MaximumUploadBytes : proposed.MaximumUploadBytes,
-                MaximumConcurrentTransfers = previousEffective.MaximumConcurrentTransfers == effective.MaximumConcurrentTransfers ? previous.MaximumConcurrentTransfers : proposed.MaximumConcurrentTransfers,
-            };
-        }
-        return quota with { CameraUploads = proposed };
+        if (!input.PreferredValues) allocation = capacity.FileSizeCeiling;
+
+        if (input.MaximumUploadBytes > allocation || input.InitialUploadBytes > CameraUploadPreferences.MaximumInitialUploadBytes
+            || input.InitialUploadBytes > allocation || input.MaximumConcurrentTransfers > capacity.EdgeSlotCeiling)
+            throw new ArgumentException("Camera upload preferences must fit the assigned storage and connection limits. The upload start size can be at most 100 MiB.");
+
+        var preferred = new CameraUploadPreferences(input.MaximumUploadBytes ?? previous.MaximumUploadBytes,
+            input.MaximumConcurrentTransfers ?? previous.MaximumConcurrentTransfers,
+            input.InitialUploadBytes ?? previous.InitialUploadBytes);
+        if (!input.PreferredValues && input.InitialUploadBytes > capacity.Resolve(preferred).InitialUploadBytes)
+            throw new ArgumentException("The upload start size must fit the maximum file size.");
+        return preferred;
     }
 }
 
@@ -110,17 +126,18 @@ public sealed record CameraUploadPreferencesDto(long? MaximumUploadBytes = null,
 public sealed record CameraUploadSettingsResponse(long MaximumUploadBytes, int MaximumConcurrentTransfers,
     long MaximumUploadBytesCeiling, int MaximumConcurrentTransfersCeiling,
     long DeploymentMaximumUploadBytes, int DeploymentMaximumConcurrentTransfers,
-    long PreferredMaximumUploadBytes, int PreferredMaximumConcurrentTransfers, long InitialUploadBytes, long PreferredInitialUploadBytes)
+    long PreferredMaximumUploadBytes, int PreferredMaximumConcurrentTransfers, long InitialUploadBytes, long PreferredInitialUploadBytes,
+    long StartingReservationBudgetBytes, long MaximumInitialUploadBytes)
 {
-    internal static CameraUploadSettingsResponse From(CameraIngressSettings deployment, SpoolQuotaSettings quota, long allocation)
+    internal static CameraUploadSettingsResponse From(CameraIngressSettings deployment, RetentionSettingsDocument value, long allocation)
     {
-        var ceiling = deployment.Ceiling(quota, allocation);
-        var preferred = quota.CameraUploads ?? deployment.Defaults;
-        var selected = preferred.Clamp(ceiling);
-        return new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, ceiling.MaximumUploadBytes,
-            (int)Math.Min(ceiling.MaximumConcurrentTransfers, ceiling.MaximumUploadBytes / selected.InitialUploadBytes),
-            allocation, deployment.TransferCeiling,
-            preferred.MaximumUploadBytes, preferred.MaximumConcurrentTransfers, selected.InitialUploadBytes, preferred.InitialUploadBytes);
+        var capacity = deployment.Capacity(value.Quota, allocation, value.Settings.AutomaticRemovalEnabled);
+        var preferred = value.Quota.CameraUploads ?? deployment.Defaults;
+        var selected = capacity.Resolve(preferred);
+        return new(selected.MaximumUploadBytes, selected.MaximumConcurrentTransfers, capacity.FileSizeCeiling,
+            capacity.SlotCeiling(selected.InitialUploadBytes), allocation, deployment.TransferCeiling,
+            preferred.MaximumUploadBytes, preferred.MaximumConcurrentTransfers, selected.InitialUploadBytes, preferred.InitialUploadBytes,
+            capacity.StartingReservationBudgetBytes, CameraUploadPreferences.MaximumInitialUploadBytes);
     }
 }
 
@@ -131,7 +148,7 @@ public sealed record RetentionSettingsDocumentResponse(RetentionPolicyDto Settin
     internal static RetentionSettingsDocumentResponse From(RetentionSettingsDocument value, long allocation, CameraIngressSettings deployment) => new(
         RetentionPolicyDto.From(value.Settings), SpoolQuotaSettingsDto.From(value.Quota),
         PreviewCacheSettingsDto.From(value.PreviewCache), PreviewCacheSettingsDto.From(value.EffectivePreviewCache),
-        value.RestartRequired, allocation, CameraUploadSettingsResponse.From(deployment, value.Quota, allocation));
+        value.RestartRequired, allocation, CameraUploadSettingsResponse.From(deployment, value, allocation));
 }
 
 public sealed record RetentionSettingsImpactResponse(DateTimeOffset AsOf, bool Complete, bool AccountingKnown,
@@ -177,12 +194,13 @@ public static class RetentionSettingsEndpoints
 
     private static async Task<IResult> PreviewAsync(RetentionSettingsRequest request,
         [FromServices] RetentionSettingsService service, WorkspaceContext workspace, CameraIngressSettings deployment,
-        ISpoolQuotaStore quotaStore, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         try
         {
+            var current = await service.GetAsync(cancellationToken);
             RetentionSettingsImpact impact = await service.PreviewAsync(request.Settings.ToDomain(),
-                await request.ProposedQuotaAsync(deployment, workspace.Required.AllocatedBytes, quotaStore, cancellationToken), request.PreviewCache.ToApplication(), cancellationToken);
+                request.ProposedQuota(deployment, workspace.Required.AllocatedBytes, current), request.PreviewCache.ToApplication(), cancellationToken);
             return Results.Ok(RetentionSettingsImpactResponse.From(impact));
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
@@ -190,14 +208,18 @@ public static class RetentionSettingsEndpoints
 
     private static async Task<IResult> UpdateAsync(RetentionSettingsRequest request,
         [FromServices] RetentionSettingsService service, WorkspaceContext workspace, CameraIngressSettings deployment,
-        ISpoolQuotaStore quotaStore, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         RetentionSettingsUpdateResult result;
         try
         {
+            var current = await service.GetAsync(cancellationToken);
+            if (request.ExpectedSettingsRevision != current.Settings.Revision || request.ExpectedQuotaRevision != current.Quota.Revision)
+                return Results.Conflict(RetentionSettingsUpdateResponse.From(
+                    new(false, current, null, "REVISION_CONFLICT"), workspace.Required.AllocatedBytes, deployment));
             result = await service.UpdateAsync(request.ExpectedSettingsRevision, request.ExpectedQuotaRevision,
-                request.Settings.ToDomain(), await request.ProposedQuotaAsync(deployment, workspace.Required.AllocatedBytes, quotaStore, cancellationToken), request.PreviewCache.ToApplication(),
-                request.AcknowledgeImpact, cancellationToken);
+                request.Settings.ToDomain(), request.ProposedQuota(deployment, workspace.Required.AllocatedBytes, current),
+                request.PreviewCache.ToApplication(), request.AcknowledgeImpact, cancellationToken);
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
         RetentionSettingsUpdateResponse response = RetentionSettingsUpdateResponse.From(result, workspace.Required.AllocatedBytes, deployment);

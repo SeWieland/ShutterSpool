@@ -12,7 +12,6 @@ public sealed record CameraAdmissionLimits(long MaximumUploadBytes, int MaximumC
 {
     public long InitialUploadBytes { get; init; } = Retention.CameraUploadPreferences.DefaultInitialUploadBytes;
     public int? QuotaRevision { get; init; }
-    public long? CapacityBytes { get; init; }
 }
 
 public sealed record CameraAdmissionReservation(Guid AdmissionId, Guid AssetId, string ReceiveKey, long StartingGrant);

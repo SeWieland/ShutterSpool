@@ -791,7 +791,9 @@ internal sealed class EfSpoolQuotaStore(
         && entity.WrittenBytes == reservation.WrittenBytes && entity.FilesystemReservedBytes == reservation.FilesystemReservedBytes
         && entity.Category == reservation.Category.ToString() && entity.SpoolKeys.SequenceEqual(reservation.SpoolKeys, KeyComparer);
 
-    private SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity)
+    private SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity) => ToContract(entity, workspace);
+
+    internal static SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity, WorkspaceContext? workspace)
     {
         if (workspace is not null && (!entity.IsActive || entity.QuotaBytes is not long quota
             || quota > workspace.Required.AllocatedBytes))

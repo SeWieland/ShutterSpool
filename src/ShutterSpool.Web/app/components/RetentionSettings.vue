@@ -36,55 +36,92 @@ const automatic = ref(false);
 const quotaActive = ref(false);
 const cameraDraft = ref<{ maximumUploadBytes: number; maximumConcurrentTransfers: number; initialUploadBytes: number }>();
 const MiB = 1024 ** 2;
+const GiB = 1024 * MiB;
+const startPresets = [1, 2, 4, 8, 16, 24, 32, 48, 64, 80, 100].map(size => size * MiB);
+const quotaBytes = computed(() => Math.round(quotaGiB.value * GiB));
+const highWatermarkBytes = computed(() => Math.round(highGiB.value * GiB));
 const cameraLimits = computed(() => {
     const saved = settings.value?.cameraUploads;
     const draft = cameraDraft.value;
     if (!saved || !draft) return;
 
-    const quotaBytes = Math.round(quotaGiB.value * 1024 ** 3);
-    const capacity = Math.min(workspaceAllocationBytes.value ?? Infinity, quotaActive.value && quotaBytes > 0 ? quotaBytes : Infinity);
-    const savedQuota = settings.value?.quota;
-    const sameQuota = quotaActive.value === (savedQuota?.isActive === true) && (!quotaActive.value || quotaBytes === savedQuota?.quotaBytes);
-    const fileCeiling = sameQuota ? saved.maximumUploadBytesCeiling : Math.min(saved.deploymentMaximumUploadBytes ?? 0, capacity);
+    const allocation = workspaceAllocationBytes.value ?? saved.deploymentMaximumUploadBytes ?? saved.maximumUploadBytesCeiling ?? 0;
+    const fileCeiling = Math.min(allocation, quotaActive.value ? quotaBytes.value : Infinity);
     const edgeCeiling = saved.deploymentMaximumConcurrentTransfers ?? 0;
-    const physicalSlotCeiling = Math.min(edgeCeiling, capacity);
-    if (!fileCeiling || !physicalSlotCeiling) return;
+    if (!(fileCeiling > 0) || edgeCeiling <= 0) return;
 
+    const budget = Math.max(0, fileCeiling - (automatic.value ? highWatermarkBytes.value : 0));
     const maximumUploadBytes = Math.min(draft.maximumUploadBytes, fileCeiling);
-    const maximumConcurrentTransfers = Math.min(draft.maximumConcurrentTransfers, physicalSlotCeiling);
-    const initialCeiling = Math.min(maximumUploadBytes, Math.floor(capacity / maximumConcurrentTransfers));
+    const initialCeiling = Math.min(maximumUploadBytes, saved.maximumInitialUploadBytes ?? 100 * MiB);
     const initialUploadBytes = Math.min(draft.initialUploadBytes, initialCeiling);
-    const slotCeiling = Math.min(physicalSlotCeiling, Math.floor(capacity / initialUploadBytes));
-    return { slotCeiling, edgeCeiling, maximumUploadBytes, maximumConcurrentTransfers, initialUploadBytes,
-        fileRange: sizeRange(fileCeiling, maximumUploadBytes),
-        initialRange: startSizeRange(initialCeiling, initialUploadBytes, saved.preferredInitialUploadBytes ?? saved.initialUploadBytes ?? MiB) };
+    const slotCeiling = Math.min(edgeCeiling, Math.floor(budget / initialUploadBytes));
+    const required = draft.maximumConcurrentTransfers * initialUploadBytes;
+    const maximumConcurrentTransfers = Math.min(draft.maximumConcurrentTransfers, slotCeiling);
+    const filePresets = powersOfTwo(fileCeiling);
+    const savedFileSize = saved.preferredMaximumUploadBytes ?? saved.maximumUploadBytes ?? 0;
+    if (savedFileSize > 0 && savedFileSize <= fileCeiling) filePresets.push(savedFileSize);
+    if (fileCeiling >= 10 * MiB) filePresets.push(10 * MiB);
+    const startCeiling = Math.min(initialCeiling, budget);
+    const allowedStarts = startCeiling < MiB ? powersOfTwo(startCeiling) : startPresets.filter(value => value <= startCeiling);
+    const savedStartSize = saved.preferredInitialUploadBytes ?? saved.initialUploadBytes ?? 0;
+    if (savedStartSize > 0 && savedStartSize <= startCeiling) allowedStarts.push(savedStartSize);
+
+    return { slotCeiling, edgeCeiling, budget, required, maximumUploadBytes, maximumConcurrentTransfers, initialUploadBytes,
+        preferredSlots: draft.maximumConcurrentTransfers,
+        canRestoreFileSize: savedFileSize > fileCeiling && draft.maximumUploadBytes !== savedFileSize,
+        fileRange: sizeRange(filePresets, maximumUploadBytes),
+        initialRange: sizeRange(allowedStarts, initialUploadBytes) };
 });
-function startSizeRange(ceiling: number, value: number, savedPreference: number) {
-    // Keep any previously saved out-of-range value reachable throughout the edit.
-    const upper = Math.min(ceiling, Math.max(100 * MiB, savedPreference, value));
-    if (upper < MiB) return sizeRange(upper, value);
-    if (savedPreference < MiB) {
-        const range = sizeRange(upper, value, MiB, 0);
-        return { ...range, minimum: savedPreference, tick: value < MiB ? 0 : range.tick };
-    }
-    return sizeRange(upper, value, MiB, MiB);
+function powersOfTwo(ceiling: number) {
+    const sizes: number[] = [];
+    for (let size = ceiling < MiB ? 1 : MiB; size <= ceiling; size *= 2) sizes.push(size);
+    return sizes;
 }
-function sizeRange(ceiling: number, value: number, step = Math.min(MiB, Math.ceil(ceiling / 512)), offset = step === 1 ? 1 : 0) {
-    const ticks = Math.ceil((ceiling - offset) / step);
-    const tick = value === ceiling ? ticks : value === 1 ? 0 : Math.max(0, Math.round((value - offset) / step));
-    return { ceiling, step, offset, ticks, tick, minimum: Math.max(1, offset) };
+function sizeRange(presets: number[], value: number) {
+    // An effective size can be off-preset when a saved value or the workspace limit is off-preset.
+    const options = [...new Set([...presets, value])].sort((a, b) => a - b);
+    return { options, ticks: options.length - 1, tick: options.indexOf(value) };
 }
 function selectCameraSize(field: 'maximumUploadBytes' | 'initialUploadBytes', event: Event) {
     const limits = cameraLimits.value;
     const draft = cameraDraft.value;
     if (!limits || !draft) return;
     const range = field === 'maximumUploadBytes' ? limits.fileRange : limits.initialRange;
-    const tick = (event.target as HTMLInputElement).valueAsNumber;
-    draft[field] = Math.max(range.minimum, Math.min(tick * range.step + range.offset, range.ceiling));
+    const value = range.options[(event.target as HTMLInputElement).valueAsNumber];
+    if (value !== undefined) draft[field] = value;
 }
 function selectUploadSlots(event: Event) {
     if (cameraDraft.value) cameraDraft.value.maximumConcurrentTransfers = (event.target as HTMLInputElement).valueAsNumber;
 }
+function restoreSavedFileSize() {
+    const saved = settings.value?.cameraUploads;
+    const value = saved?.preferredMaximumUploadBytes ?? saved?.maximumUploadBytes;
+    if (cameraDraft.value && value !== undefined && value !== null) cameraDraft.value.maximumUploadBytes = value;
+}
+function useAvailableUploadSlots() {
+    if (cameraDraft.value && cameraLimits.value?.slotCeiling) {
+        cameraDraft.value.maximumConcurrentTransfers = cameraLimits.value.slotCeiling;
+    }
+}
+const cameraPreferenceChanges = computed(() => {
+    const saved = settings.value?.cameraUploads;
+    const draft = cameraDraft.value;
+    if (!saved || !draft) return {};
+    return {
+        ...(draft.maximumUploadBytes !== (saved.preferredMaximumUploadBytes ?? saved.maximumUploadBytes) ? { maximumUploadBytes: draft.maximumUploadBytes } : {}),
+        ...(draft.maximumConcurrentTransfers !== (saved.preferredMaximumConcurrentTransfers ?? saved.maximumConcurrentTransfers) ? { maximumConcurrentTransfers: draft.maximumConcurrentTransfers } : {}),
+        ...(draft.initialUploadBytes !== (saved.preferredInitialUploadBytes ?? saved.initialUploadBytes) ? { initialUploadBytes: draft.initialUploadBytes } : {}),
+    };
+});
+const cameraBudgetChanged = computed(() => {
+    const savedQuota = settings.value?.quota;
+    const savedAutomatic = settings.value?.settings?.automaticRemovalEnabled === true;
+    return Object.keys(cameraPreferenceChanges.value).length > 0
+        || quotaActive.value !== (savedQuota?.isActive === true)
+        || (quotaActive.value && quotaBytes.value !== savedQuota?.quotaBytes)
+        || automatic.value !== savedAutomatic
+        || (automatic.value && highWatermarkBytes.value !== savedQuota?.highWatermarkBytes);
+});
 const cacheMode = ref<'Disk' | 'Memory'>('Disk');
 const memoryMiB = ref(64);
 const trashHours = ref(0);
@@ -115,17 +152,10 @@ function body() {
         trashRecoveryWindow: durationFromHours(trashHours.value), restoreProtection: durationFromHours(restoreHours.value), galleryMaximum: durationFromHours(galleryDays.value * 24),
     };
     for (const key of lifetimeKeys) policy[key] = { pressureAge: durationFromHours(lifetimes[key].pressureHours), ordinaryAge: durationFromHours(lifetimes[key].ordinaryDays * 24) };
-    const saved = settings.value?.cameraUploads;
-    const draft = cameraDraft.value;
-    const limits = cameraLimits.value;
-    const cameraUploads = limits && draft ? {
-        ...(draft.maximumUploadBytes !== (saved?.preferredMaximumUploadBytes ?? saved?.maximumUploadBytes) ? { maximumUploadBytes: draft.maximumUploadBytes } : {}),
-        ...(draft.maximumConcurrentTransfers !== (saved?.preferredMaximumConcurrentTransfers ?? saved?.maximumConcurrentTransfers) ? { maximumConcurrentTransfers: draft.maximumConcurrentTransfers } : {}),
-        ...(draft.initialUploadBytes !== (saved?.preferredInitialUploadBytes ?? saved?.initialUploadBytes) ? { initialUploadBytes: draft.initialUploadBytes } : {}),
-    } : undefined;
+    const cameraUploads = cameraPreferenceChanges.value;
     return { expectedSettingsRevision: settings.value?.settings?.revision, expectedQuotaRevision: settings.value?.quota?.revision,
-        ...(cameraUploads && Object.keys(cameraUploads).length ? { cameraUploads: { ...cameraUploads, preferredValues: true } } : {}),
-        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: Math.round(memoryMiB.value * 1024 ** 2) }, settings: policy, quota: { ...settings.value?.quota, quotaBytes: Math.round(quotaGiB.value * 1024 ** 3), highWatermarkBytes: Math.round(highGiB.value * 1024 ** 3), recoveryTargetBytes: Math.round(recoveryGiB.value * 1024 ** 3), isActive: quotaActive.value } };
+        ...(Object.keys(cameraUploads).length ? { cameraUploads: { ...cameraUploads, preferredValues: true } } : {}),
+        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: Math.round(memoryMiB.value * 1024 ** 2) }, settings: policy, quota: { ...settings.value?.quota, quotaBytes: quotaBytes.value, highWatermarkBytes: highWatermarkBytes.value, recoveryTargetBytes: Math.round(recoveryGiB.value * 1024 ** 3), isActive: quotaActive.value } };
 }
 const positive = (value: number) => Number.isFinite(value) && value > 0;
 function quotaValidationError() {
@@ -138,8 +168,16 @@ function quotaValidationError() {
     if ([limit, high, recovery].every(positive) && recovery < high && high <= limit) return '';
     return 'Use a positive cleanup target below the cleanup starting point, and keep both within the storage limit.';
 }
+function cameraValidationError() {
+    const limits = cameraLimits.value;
+    if (!limits || !cameraBudgetChanged.value || limits.required <= limits.budget) return '';
+    return automatic.value
+        ? 'Reduce the upload start size or simultaneous uploads, lower the cleanup starting point, or raise the storage limit.'
+        : 'Reduce the upload start size or simultaneous uploads, or raise the storage limit.';
+}
 const validationErrors = computed(() => ({
     quota: quotaValidationError(),
+    camera: cameraValidationError(),
     automatic: automatic.value && !quotaActive.value ? 'Enable a storage limit before allowing automatic cleanup.' : '',
     trash: positive(trashHours.value) ? '' : 'Trash recovery must be greater than zero hours.',
     restore: positive(restoreHours.value) ? '' : 'Restore protection must be greater than zero hours.',
@@ -147,7 +185,7 @@ const validationErrors = computed(() => ({
     memory: Number.isFinite(memoryMiB.value) && memoryMiB.value >= 1 && memoryMiB.value <= 1024 ? '' : 'Memory budget must be between 1 and 1024 MiB.',
     lifetimes: Object.fromEntries(lifetimeKeys.map(key => [key, positive(lifetimes[key].pressureHours) && positive(lifetimes[key].ordinaryDays) && lifetimes[key].pressureHours <= lifetimes[key].ordinaryDays * 24 ? '' : 'Both cleanup ages must be greater than zero. Space-saving cleanup must be no later than regular cleanup.'])) as Record<typeof lifetimeKeys[number], string>,
 }));
-const valid = computed(() => !validationErrors.value.quota && !validationErrors.value.automatic && !validationErrors.value.trash && !validationErrors.value.restore && !validationErrors.value.gallery && !validationErrors.value.memory && lifetimeKeys.every(key => !validationErrors.value.lifetimes[key]));
+const valid = computed(() => !validationErrors.value.quota && !validationErrors.value.camera && !validationErrors.value.automatic && !validationErrors.value.trash && !validationErrors.value.restore && !validationErrors.value.gallery && !validationErrors.value.memory && lifetimeKeys.every(key => !validationErrors.value.lifetimes[key]));
 const impactBlocked = computed(() => !impact.value || automatic.value && impact.value.complete !== true
     || (impact.value.impactAcknowledgementRequired === true || impact.value.quotaActivationAcknowledgementRequired === true || automatic.value && settings.value?.settings?.automaticRemovalEnabled !== true)
     && (!acknowledge.value || impact.value.complete !== true && !(impact.value.quotaActivationAcknowledgementRequired === true && !automatic.value)));
@@ -221,7 +259,7 @@ function applySavedSettings(saved: Settings, initial: boolean) {
     const savedQuotaActive = saved.quota?.isActive === true;
     quotaActive.value = savedQuotaActive || saved.workspaceAllocatedBytes != null;
     const camera = saved.cameraUploads;
-    cameraDraft.value = camera?.maximumUploadBytes && camera.maximumConcurrentTransfers && camera.initialUploadBytes
+    cameraDraft.value = camera?.maximumUploadBytes && camera.maximumConcurrentTransfers != null && camera.initialUploadBytes
         ? { maximumUploadBytes: camera.preferredMaximumUploadBytes ?? camera.maximumUploadBytes,
             maximumConcurrentTransfers: camera.preferredMaximumConcurrentTransfers ?? camera.maximumConcurrentTransfers,
             initialUploadBytes: camera.preferredInitialUploadBytes ?? camera.initialUploadBytes }
@@ -401,9 +439,9 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                         </label>
                         <label class="camera-upload-slider">
                             <span class="camera-upload-label">Simultaneous uploads <strong aria-hidden="true">{{ cameraLimits.maximumConcurrentTransfers }}</strong></span>
-                            <input id="camera-upload-slot-count" type="range" min="1" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
-                                aria-describedby="camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation"
-                                :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.slotCeiling === 1" @input="selectUploadSlots" />
+                            <input id="camera-upload-slot-count" type="range" :min="cameraLimits.slotCeiling ? 1 : 0" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
+                                :aria-describedby="validationErrors.camera ? 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation camera-upload-budget-error' : 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation'"
+                                :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.slotCeiling <= 1" @input="selectUploadSlots" />
                         </label>
                         <label class="camera-upload-slider camera-upload-start-slider">
                             <span class="camera-upload-label">Upload start size <strong aria-hidden="true">{{ formatFileSize(cameraLimits.initialUploadBytes, 3) }}</strong></span>
@@ -413,8 +451,20 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                         </label>
                     </div>
                     <div class="camera-upload-guidance">
+                        <p v-if="cameraLimits.canRestoreFileSize"><button type="button" :disabled="replacingDraft || !online" @click="restoreSavedFileSize">Restore saved file size</button></p>
                         <p id="camera-upload-start-hint" class="muted">Choose the typical largest file size of standard shots across all cameras in this workspace. A smaller start size allows more simultaneous uploads.</p>
-                        <output id="camera-upload-reservation" for="camera-upload-file-size camera-upload-slot-count camera-upload-start-size" class="block muted">Each upload starts by reserving up to <span class="whitespace-nowrap">{{ formatFileSize(cameraLimits.initialUploadBytes, 3) }}</span> and can grow as space is available.</output>
+                        <output id="camera-upload-reservation" for="camera-upload-file-size camera-upload-slot-count camera-upload-start-size" class="block muted">
+                            Each upload starts with a {{ formatFileSize(cameraLimits.initialUploadBytes, 3) }} reservation and can grow as space is available.
+                            {{ cameraLimits.preferredSlots }} uploads need {{ formatFileSize(cameraLimits.required, 3) }} to start.
+                            {{ formatFileSize(cameraLimits.budget, 3) }} is available in the starting reservation budget
+                            {{ automatic ? 'between the cleanup starting point and the storage limit.' : 'under the storage limit.' }}
+                        </output>
+                        <p v-if="cameraLimits.slotCeiling === 0" class="muted">0 of {{ cameraLimits.preferredSlots }} preferred uploads fit. New camera uploads are paused until the budget can fit one starting reservation.</p>
+                        <p v-else-if="cameraLimits.preferredSlots > cameraLimits.slotCeiling" class="muted">
+                            {{ cameraLimits.maximumConcurrentTransfers }} of {{ cameraLimits.preferredSlots }} preferred uploads fit.
+                            <button type="button" :disabled="replacingDraft || !online || !!validationErrors.quota" @click="useAvailableUploadSlots">Use {{ cameraLimits.slotCeiling }} upload slots</button>
+                        </p>
+                        <p v-if="validationErrors.camera && !validationErrors.quota" id="camera-upload-budget-error" class="field-error" role="status">{{ validationErrors.camera }}</p>
                         <p id="camera-upload-edge-ceiling" class="muted">Installation connection limit: {{ cameraLimits.edgeCeiling }} uploads. An operator can raise this limit up to 128 at deployment time. Changing it requires an instance restart.</p>
                     </div>
                 </section>
