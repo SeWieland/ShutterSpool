@@ -40,15 +40,17 @@ public sealed record SpoolQuotaSettings(
         if (Revision < 0) throw new ArgumentOutOfRangeException(nameof(Revision));
         if (CameraUploads is { MaximumUploadBytes: <= 0 } or { MaximumConcurrentTransfers: <= 0 } or { InitialUploadBytes: <= 0 })
             throw new ArgumentOutOfRangeException(nameof(CameraUploads));
-        bool anyCapacity = QuotaBytes is not null || HighWatermarkBytes is not null || RecoveryTargetBytes is not null;
-        if (anyCapacity && (QuotaBytes is null || HighWatermarkBytes is null || RecoveryTargetBytes is null))
+        if (QuotaBytes is null && HighWatermarkBytes is null && RecoveryTargetBytes is null)
+        {
+            if (IsActive) throw new ArgumentException("A quota and both watermarks are required before quota admission is enabled.");
+            return;
+        }
+        if (QuotaBytes is not long quota || HighWatermarkBytes is not long high || RecoveryTargetBytes is not long target)
             throw new ArgumentException("Quota and both watermarks must be configured together.");
-        if (IsActive && !anyCapacity) throw new ArgumentException("A quota and both watermarks are required before quota admission is enabled.");
-        if (QuotaBytes is long quota && quota <= 0) throw new ArgumentOutOfRangeException(nameof(QuotaBytes));
-        if (HighWatermarkBytes is long high && (high <= 0 || QuotaBytes is not long configuredQuota || high > configuredQuota))
-            throw new ArgumentOutOfRangeException(nameof(HighWatermarkBytes));
-        if (RecoveryTargetBytes is long target && (target < 0 || HighWatermarkBytes is not long configuredHigh || target >= configuredHigh))
-            throw new ArgumentOutOfRangeException(nameof(RecoveryTargetBytes));
+
+        if (quota <= 0) throw new ArgumentOutOfRangeException(nameof(QuotaBytes));
+        if (high <= 0 || high > quota) throw new ArgumentOutOfRangeException(nameof(HighWatermarkBytes));
+        if (target < 0 || target >= high) throw new ArgumentOutOfRangeException(nameof(RecoveryTargetBytes));
     }
 }
 

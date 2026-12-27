@@ -443,6 +443,22 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal(90, preferred["maximumUploadBytes"]!.GetValue<long>());
         Assert.Equal(10, preferred["initialUploadBytes"]!.GetValue<long>());
 
+        await using (var scope = fixture.Scope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ISpoolQuotaStore>();
+            var current = await store.GetSettingsAsync(token);
+            Assert.NotNull(await store.UpdateSettingsAsync(current.Revision,
+                current with { QuotaBytes = 80, HighWatermarkBytes = 80 }, token));
+        }
+        var resume = await Request(100, 80, slots: 0);
+        resume["settings"]!["automaticRemovalEnabled"] = false;
+        resume["acknowledgeImpact"] = true;
+        using var resumed = await fixture.Client.PutAsJsonAsync(url, resume, token);
+        resumed.EnsureSuccessStatusCode();
+        JsonNode restoredCamera = JsonNode.Parse(await resumed.Content.ReadAsStringAsync(token))!["current"]!["cameraUploads"]!;
+        Assert.Equal(90, restoredCamera["maximumUploadBytes"]!.GetValue<long>());
+        Assert.Equal(4, restoredCamera["maximumConcurrentTransfers"]!.GetValue<int>());
+
     }
 
     [Fact]

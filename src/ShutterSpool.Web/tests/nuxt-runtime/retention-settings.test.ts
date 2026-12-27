@@ -567,6 +567,8 @@ test('automatic cleanup narrows startup headroom immediately and preserves the i
     const wrapper = await storage({ get: () => saved, preview });
     const slots = input(wrapper, 'Simultaneous uploads');
     const start = input(wrapper, 'Upload start size');
+    const budgetError = wrapper.get('output#camera-upload-budget-error');
+    expect(budgetError.text()).toBe('');
     expect(slots.attributes('max')).toBe('16');
     await input(wrapper, 'Start cleanup above (GiB)').setValue(9.5);
     await input(wrapper, 'Allow automatic cleanup').setValue(true);
@@ -574,12 +576,14 @@ test('automatic cleanup narrows startup headroom immediately and preserves the i
     expect(wrapper.text()).toContain('8 of 16 preferred uploads fit');
     expect(start.attributes('aria-valuetext')).toBe('64 MiB');
     expect(wrapper.get('#camera-upload-reservation').text()).toContain('512 MiB');
-    expect(wrapper.get('#camera-upload-budget-error').text()).toContain('lower the cleanup starting point');
+    expect(wrapper.get('output#camera-upload-budget-error').element).toBe(budgetError.element);
+    expect(budgetError.text()).toContain('lower the cleanup starting point');
     await review(wrapper);
     expect(preview).not.toHaveBeenCalled();
 
     await start.setValue(6);
     expect(start.attributes('aria-valuetext')).toBe('32 MiB');
+    expect(budgetError.text()).toBe('');
     expect(slots.attributes('max')).toBe('16');
     expect(slots.element.value).toBe('16');
     await review(wrapper);

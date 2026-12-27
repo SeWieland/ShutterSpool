@@ -48,7 +48,7 @@ const cameraLimits = computed(() => {
     const allocation = workspaceAllocationBytes.value ?? saved.deploymentMaximumUploadBytes ?? saved.maximumUploadBytesCeiling ?? 0;
     const fileCeiling = Math.min(allocation, quotaActive.value ? quotaBytes.value : Infinity);
     const edgeCeiling = saved.deploymentMaximumConcurrentTransfers ?? 0;
-    if (!(fileCeiling > 0) || edgeCeiling <= 0) return;
+    if (!Number.isFinite(fileCeiling) || fileCeiling <= 0 || edgeCeiling <= 0) return;
 
     const budget = Math.max(0, fileCeiling - (automatic.value ? highWatermarkBytes.value : 0));
     const maximumUploadBytes = Math.min(draft.maximumUploadBytes, fileCeiling);
@@ -185,6 +185,7 @@ const validationErrors = computed(() => ({
     memory: Number.isFinite(memoryMiB.value) && memoryMiB.value >= 1 && memoryMiB.value <= 1024 ? '' : 'Memory budget must be between 1 and 1024 MiB.',
     lifetimes: Object.fromEntries(lifetimeKeys.map(key => [key, positive(lifetimes[key].pressureHours) && positive(lifetimes[key].ordinaryDays) && lifetimes[key].pressureHours <= lifetimes[key].ordinaryDays * 24 ? '' : 'Both cleanup ages must be greater than zero. Space-saving cleanup must be no later than regular cleanup.'])) as Record<typeof lifetimeKeys[number], string>,
 }));
+const cameraBudgetError = computed(() => validationErrors.value.quota ? '' : validationErrors.value.camera);
 const valid = computed(() => !validationErrors.value.quota && !validationErrors.value.camera && !validationErrors.value.automatic && !validationErrors.value.trash && !validationErrors.value.restore && !validationErrors.value.gallery && !validationErrors.value.memory && lifetimeKeys.every(key => !validationErrors.value.lifetimes[key]));
 const impactBlocked = computed(() => !impact.value || automatic.value && impact.value.complete !== true
     || (impact.value.impactAcknowledgementRequired === true || impact.value.quotaActivationAcknowledgementRequired === true || automatic.value && settings.value?.settings?.automaticRemovalEnabled !== true)
@@ -440,7 +441,7 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                         <label class="camera-upload-slider">
                             <span class="camera-upload-label">Simultaneous uploads <strong aria-hidden="true">{{ cameraLimits.maximumConcurrentTransfers }}</strong></span>
                             <input id="camera-upload-slot-count" type="range" :min="cameraLimits.slotCeiling ? 1 : 0" :max="cameraLimits.slotCeiling" :value="cameraLimits.maximumConcurrentTransfers"
-                                :aria-describedby="validationErrors.camera ? 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation camera-upload-budget-error' : 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation'"
+                                :aria-describedby="cameraBudgetError ? 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation camera-upload-budget-error' : 'camera-upload-slots camera-upload-edge-ceiling camera-upload-reservation'"
                                 :disabled="replacingDraft || !online || !!validationErrors.quota || cameraLimits.slotCeiling <= 1" @input="selectUploadSlots" />
                         </label>
                         <label class="camera-upload-slider camera-upload-start-slider">
@@ -464,7 +465,7 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                             {{ cameraLimits.maximumConcurrentTransfers }} of {{ cameraLimits.preferredSlots }} preferred uploads fit.
                             <button type="button" :disabled="replacingDraft || !online || !!validationErrors.quota" @click="useAvailableUploadSlots">Use {{ cameraLimits.slotCeiling }} upload slots</button>
                         </p>
-                        <p v-if="validationErrors.camera && !validationErrors.quota" id="camera-upload-budget-error" class="field-error" role="status">{{ validationErrors.camera }}</p>
+                        <output id="camera-upload-budget-error" class="field-error" :class="{ 'sr-only': !cameraBudgetError }">{{ cameraBudgetError }}</output>
                         <p id="camera-upload-edge-ceiling" class="muted">Installation connection limit: {{ cameraLimits.edgeCeiling }} uploads. An operator can raise this limit up to 128 at deployment time. Changing it requires an instance restart.</p>
                     </div>
                 </section>

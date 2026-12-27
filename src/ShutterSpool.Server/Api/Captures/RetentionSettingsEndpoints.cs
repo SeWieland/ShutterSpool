@@ -92,21 +92,13 @@ public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int 
         CameraUploadCapacity capacity, long allocation)
     {
         CameraUploadPreferencesDto input = CameraUploads!;
-        if (!input.PreferredValues && input.MaximumConcurrentTransfers == 0 && currentCapacity.Resolve(previous).MaximumConcurrentTransfers == 0)
-            input = input with { MaximumConcurrentTransfers = null };
-        if (input is { PreferredValues: false, MaximumUploadBytes: not null, MaximumConcurrentTransfers: not null, InitialUploadBytes: null })
+        if (!input.PreferredValues)
         {
-            // Older clients send both displayed values even when only one slider changed.
-            var displayed = currentCapacity.Resolve(previous);
-            var proposedDisplay = capacity.Resolve(previous);
-            if (input.MaximumUploadBytes == displayed.MaximumUploadBytes || input.MaximumUploadBytes == proposedDisplay.MaximumUploadBytes)
-                input = input with { MaximumUploadBytes = null };
-            if (input.MaximumConcurrentTransfers == displayed.MaximumConcurrentTransfers || input.MaximumConcurrentTransfers == proposedDisplay.MaximumConcurrentTransfers)
-                input = input with { MaximumConcurrentTransfers = null };
+            input = PreserveUnchangedLegacyPreferences(input, currentCapacity.Resolve(previous), capacity.Resolve(previous));
+            allocation = capacity.FileSizeCeiling;
         }
         if (input.MaximumUploadBytes is < 1 || input.MaximumConcurrentTransfers is < 1 || input.InitialUploadBytes is < 1)
             throw new ArgumentException("Camera upload limits must be positive.");
-        if (!input.PreferredValues) allocation = capacity.FileSizeCeiling;
 
         if (input.MaximumUploadBytes > allocation || input.InitialUploadBytes > CameraUploadPreferences.MaximumInitialUploadBytes
             || input.InitialUploadBytes > allocation || input.MaximumConcurrentTransfers > capacity.EdgeSlotCeiling)
@@ -118,6 +110,27 @@ public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int 
         if (!input.PreferredValues && input.InitialUploadBytes > capacity.Resolve(preferred).InitialUploadBytes)
             throw new ArgumentException("The upload start size must fit the maximum file size.");
         return preferred;
+    }
+
+    private static CameraUploadPreferencesDto PreserveUnchangedLegacyPreferences(CameraUploadPreferencesDto input,
+        CameraUploadPreferences current, CameraUploadPreferences proposed)
+    {
+        if (input is not { MaximumUploadBytes: not null, MaximumConcurrentTransfers: not null, InitialUploadBytes: null })
+        {
+            return input.MaximumConcurrentTransfers == 0 && current.MaximumConcurrentTransfers == 0
+                ? input with { MaximumConcurrentTransfers = null }
+                : input;
+        }
+
+        // Older clients send both displayed values even when only one slider changed.
+        bool sameFileSize = input.MaximumUploadBytes == current.MaximumUploadBytes || input.MaximumUploadBytes == proposed.MaximumUploadBytes;
+        bool sameSlots = input.MaximumConcurrentTransfers == current.MaximumConcurrentTransfers
+            || input.MaximumConcurrentTransfers == proposed.MaximumConcurrentTransfers;
+        return input with
+        {
+            MaximumUploadBytes = sameFileSize ? null : input.MaximumUploadBytes,
+            MaximumConcurrentTransfers = sameSlots ? null : input.MaximumConcurrentTransfers,
+        };
     }
 }
 

@@ -51,11 +51,30 @@ const fields: readonly SettingField[] = [
         [`settings.${key}.ordinaryAge`, `${label} · regular age`, 'duration', ageEffect],
     ]),
 ];
+function comparisonValue(format: SettingFormat, value: unknown) {
+    return format === 'duration' && typeof value === 'string' ? durationHours(value) ?? value : value;
+}
+function settingEffect(path: string, format: SettingFormat, explanation: string, previous: unknown, proposed: unknown) {
+    if (path === 'quota.isActive') return proposed
+        ? 'Enables a quota limit for new uploads, including existing occupancy and reservations. Uploads can pause if the limit is already reached.'
+        : 'Disables this quota limit for new uploads. Storage health and other admission checks still apply.';
+    if (path === 'settings.automaticRemovalEnabled') return proposed
+        ? 'Enables automatic cleanup of eligible photographs into recoverable Trash. Moving to Trash does not immediately release space.'
+        : 'Disables automatic cleanup under this policy. Existing recovery commitments remain unchanged.';
+    if (path === 'quota.quotaBytes' && typeof previous === 'number' && typeof proposed === 'number') {
+        return `${proposed < previous ? 'Lowers' : 'Raises'} the quota limit for new uploads. Current usage plus reservations counts immediately; recovery commitments are unchanged.`;
+    }
+    if (format === 'duration' && typeof previous === 'number' && typeof proposed === 'number') {
+        return `${proposed < previous ? 'Shortens' : 'Lengthens'} this interval. ${explanation}`;
+    }
+    return explanation;
+}
 export function settingsChanges(before: unknown, after: unknown) {
     return fields.flatMap(([path, label, format, explanation]) => {
         const previous = at(before, path), proposed = at(after, path);
-        const normalize = (value: unknown) => format === 'duration' ? durationHours(typeof value === 'string' ? value : undefined) ?? value : value;
-        const effectiveChanged = normalize(previous) !== normalize(proposed);
+        const previousValue = comparisonValue(format, previous);
+        const proposedValue = comparisonValue(format, proposed);
+        const effectiveChanged = previousValue !== proposedValue;
         const preference = cameraPreferences[path];
         const previousPreference = preference ? at(before, preference) ?? previous : previous;
         const proposedPreference = preference ? at(after, preference) ?? proposed : proposed;
@@ -63,11 +82,7 @@ export function settingsChanges(before: unknown, after: unknown) {
             ? [{ path: preference, label: `Preferred ${label.toLowerCase()}`, format, effect: explanation, before: previousPreference, after: proposedPreference }]
             : [];
         if (!effectiveChanged) return preferenceChange;
-        let effect = explanation;
-        if (path === 'quota.isActive') effect = proposed ? 'Enables a quota limit for new uploads, including existing occupancy and reservations. Uploads can pause if the limit is already reached.' : 'Disables this quota limit for new uploads. Storage health and other admission checks still apply.';
-        if (path === 'settings.automaticRemovalEnabled') effect = proposed ? 'Enables automatic cleanup of eligible photographs into recoverable Trash. Moving to Trash does not immediately release space.' : 'Disables automatic cleanup under this policy. Existing recovery commitments remain unchanged.';
-        if (path === 'quota.quotaBytes' && typeof previous === 'number' && typeof proposed === 'number') effect = `${proposed < previous ? 'Lowers' : 'Raises'} the quota limit for new uploads. Current usage plus reservations counts immediately; recovery commitments are unchanged.`;
-        if (format === 'duration' && typeof normalize(previous) === 'number' && typeof normalize(proposed) === 'number') effect = `${Number(normalize(proposed)) < Number(normalize(previous)) ? 'Shortens' : 'Lengthens'} this interval. ${explanation}`;
+        const effect = settingEffect(path, format, explanation, previousValue, proposedValue);
         return [{ path, label, format, effect, before: previous, after: proposed }, ...preferenceChange];
     });
 }
