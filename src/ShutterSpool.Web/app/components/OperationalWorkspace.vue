@@ -593,6 +593,8 @@ function keepLoadedSelection(selected: string[]) {
     if (remaining.length !== selection.value.length) selection.value = remaining;
 }
 function acceptCapturePage(page: CaptureInboxResponse | undefined, next: boolean, retained?: Capture[]) {
+    if (next && page?.nextCursor && page.nextCursor === cursor.value)
+        throw new Error('The Capture paging cursor did not advance.');
     const incoming = page?.items ?? [];
     const oldestFirst = appearance.value.sort === 'oldest';
     if (next) rows.value = reconcileCaptures(rows.value, incoming, true, pageAfterId.value, oldestFirst);
@@ -662,8 +664,6 @@ async function loadPage(next: boolean, reconcile = false, parentSignal?: AbortSi
         if (!response.current || !isCurrent()) return;
         if ('error' in response) throw response.error;
         const page = response.value;
-        if (next && page?.nextCursor && page.nextCursor === cursor.value)
-            throw new Error('The Capture paging cursor did not advance.');
         const anchor = capturePageScrollAnchor(reconcile);
         const retained = reconcile && page?.nextCursor
             ? await revalidateBoundary(page.items ?? [], isCurrent, signal)
@@ -689,11 +689,12 @@ async function loadPage(next: boolean, reconcile = false, parentSignal?: AbortSi
     }
 }
 async function nextPage() {
+    if (view.value === 'Gallery') return loadPage(true);
     const before = rows.value.length;
     const previousCursor = cursor.value;
     const request = pageSequence.value + 1;
     await loadPage(true);
-    if (view.value === 'Curation' && captureBrowser.isCurrent(request) && previousCursor && cursor.value && previousCursor !== cursor.value && rows.value.length === before && !pageError.value && (sentinel.value?.getBoundingClientRect().top ?? Infinity) < window.innerHeight + 500) {
+    if (captureBrowser.isCurrent(request) && previousCursor && cursor.value && previousCursor !== cursor.value && rows.value.length === before && !pageError.value && (sentinel.value?.getBoundingClientRect().top ?? Infinity) < window.innerHeight + 500) {
         clearTimeout(pagingRetry);
         pagingRetry = setTimeout(() => {
             if (captureBrowser.isCurrent(request)) void nextPage();

@@ -148,6 +148,10 @@ test('Gallery fills the viewport after the initial read and each append, then re
     await expect.poll(w.tiles).toEqual(['first', 'second', 'third']);
     expect(transport.page).toHaveBeenCalledTimes(3);
 
+    intersect(false);
+    await flushPromises();
+    expect(transport.page).toHaveBeenCalledTimes(3);
+
     intersect();
     await expect.poll(w.tiles).toEqual(['first', 'second', 'third', 'last']);
     intersect();
