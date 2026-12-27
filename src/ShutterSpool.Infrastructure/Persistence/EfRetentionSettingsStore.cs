@@ -16,11 +16,14 @@ internal sealed class EfRetentionSettingsStore(ShutterSpoolDbContext database, I
 
     public async Task<RetentionSettingsDocument> GetAsync(CancellationToken cancellationToken)
     {
-        RetentionPolicyEntity? entity = await database.RetentionPolicies.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == 1, cancellationToken);
-        SpoolQuotaSettings quota = await quotaStore.GetSettingsAsync(cancellationToken);
-        RetentionSettings settings = ReadPolicy(entity?.PolicyJson);
-        PreviewCacheSettings configured = ReadPreviewCache(entity?.PreviewCacheJson);
+        // Read both settings in one snapshot so admission fences the policy with its quota revision.
+        var saved = await (from quotaRow in database.SpoolQuotaSettings.AsNoTracking()
+                          where quotaRow.Id == 1
+                          from policy in database.RetentionPolicies.AsNoTracking().Where(item => item.Id == 1).DefaultIfEmpty()
+                          select new { Quota = quotaRow, Policy = policy }).SingleAsync(cancellationToken);
+        SpoolQuotaSettings quota = EfSpoolQuotaStore.ToContract(saved.Quota, workspace);
+        RetentionSettings settings = ReadPolicy(saved.Policy?.PolicyJson);
+        PreviewCacheSettings configured = ReadPreviewCache(saved.Policy?.PreviewCacheJson);
         PreviewCacheSettings effective = new(effectivePreviewSettings.CacheMode, effectivePreviewSettings.MemoryCacheBytes);
         return new(settings, quota, configured, effective, configured != effective);
     }

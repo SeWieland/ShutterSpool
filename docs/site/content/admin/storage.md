@@ -11,8 +11,14 @@ Automatic cleanup is a separate choice. Before enabling it, [check which origina
 
 ## Set camera upload limits
 
-In **Settings → Storage → Camera uploads**, set **Maximum file size** and **Simultaneous uploads**, then choose **Review changes** and **Save settings**. The installation and the workspace’s configured storage allowance bound both sliders. Your changes apply to new uploads.
+In **Settings → Storage → Camera uploads**, set **Maximum file size**, **Simultaneous uploads** and **Upload start size**, then choose **Review changes** and **Save settings**. The workspace’s configured storage allowance and the installation’s camera connection limit bound the sliders. Your changes apply to new uploads.
 
 All Sources share the upload slots. One Source can use every free slot. On each FTP or FTPS endpoint, the same number limits open sessions per Source, including idle sessions. Only active transfers use upload slots.
 
-Each upload reserves a small amount of space when it starts and asks for more as the file arrives. More slots can reduce the starting reservation while leaving the maximum file size unchanged. If a file exceeds the selected size, raise the limit within the available range before retrying. Ask the installation operator if you need a higher ceiling or allocation. If space or slots run out, retry when they are available. The camera controls how it reports the failure and whether it retries automatically.
+Both size sliders use preset sizes. Choose an **Upload start size** that reflects the typical largest file size of standard shots across all Sources in the workspace. The presets run from 1 to 100 MiB when space and the file cap allow. Lowering the start size or the file cap can make more upload slots selectable immediately.
+
+With automatic cleanup on, the starting reservations for all selected slots must fit between **Start cleanup above** and **Storage limit**. For example, a 10 GiB limit and a 9.5 GiB cleanup threshold leave 512 MiB for starting reservations. That fits eight 64 MiB uploads or sixteen 32 MiB uploads. With automatic cleanup off, the reservations must fit within the storage limit. Current usage, existing reservations and free disk space still determine whether an individual upload can start and grow.
+
+If existing settings no longer fit, the workspace keeps the start size and makes fewer slots available for new uploads. If one starting reservation cannot fit, new uploads pause. Slots become available again when the budget allows. The installation connection limit defaults to 16. An operator can raise it up to 128 by configuring sufficient camera connections and passive ports, then restarting the instance.
+
+If a file exceeds **Maximum file size**, raise that limit within the available range before retrying. Ask the installation operator if you need a higher connection ceiling or allocation. If space or slots run out, retry when they are available. The camera controls how it reports the failure and whether it retries automatically.

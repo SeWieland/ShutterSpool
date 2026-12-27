@@ -59,7 +59,7 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return Map(retry);
         }
-        if (!await HasTransferCapacityAsync(loginId, maximumConcurrentTransfers, cancellationToken)) return null;
+        if (maximumConcurrentTransfers == 0 || !await HasTransferCapacityAsync(loginId, maximumConcurrentTransfers, cancellationToken)) return null;
         if (quota is not null && !await quota.TryReserveCameraAsync(new(admissionId, assetId, startingGrant, 0,
             [receiveKey], startingGrant), limits.QuotaRevision, cancellationToken)) return null;
 

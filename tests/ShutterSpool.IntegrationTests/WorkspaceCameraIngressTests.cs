@@ -39,10 +39,31 @@ public sealed class WorkspaceCameraIngressTests
         Assert.Equal(512L * 1024 * 1024, development.Resolve(new(), null).MaximumUploadBytes);
     }
 
+    [Fact]
+    public void Deployment_values_initialize_preferences_but_workspace_values_override_them()
+    {
+        const long MiB = 1024 * 1024;
+        var settings = new CameraIngressSettings
+        {
+            MaximumUploadBytes = 32 * MiB, MaximumConcurrentTransfers = 4, MaximumSessionsPerSource = 4,
+            InitialUploadBytes = 8 * MiB, EdgeTransferCeiling = 32,
+        };
+        Assert.Equal(new CameraUploadPreferences(32 * MiB, 4, 8 * MiB), settings.Resolve(new(), 512 * MiB));
+        var preferred = new CameraUploadPreferences(256 * MiB, 16, 16 * MiB);
+        var quota = new SpoolQuotaSettings(CameraUploads: preferred);
+        Assert.Equal(preferred, settings.Resolve(quota, 512 * MiB));
+        Assert.Equal(new CameraUploadPreferences(128 * MiB, 8, 16 * MiB), settings.Resolve(quota, 128 * MiB));
+        var edgeBound = quota with { CameraUploads = preferred with { MaximumConcurrentTransfers = 64 } };
+        Assert.Equal(32, settings.Resolve(edgeBound, 512 * MiB).MaximumConcurrentTransfers);
+    }
+
     [Theory]
-    [InlineData(16, 32)]
-    [InlineData(128, 4)]
-    public async Task Camera_admission_divides_initial_grants_without_reducing_file_cap(int slots, int grantMiB)
+    [InlineData(16, 64, 8, 64)]
+    [InlineData(128, 64, 8, 64)]
+    [InlineData(16, 8, 16, 8)]
+    [InlineData(4, 96, 4, 96)]
+    [InlineData(16, 128, 5, 100)]
+    public async Task Camera_admission_limits_slots_without_reducing_file_cap(int slots, int initialMiB, int admittedSlots, int grantMiB)
     {
         const long capacity = 512L * 1024 * 1024;
         await using var fixture = await WorkspaceFixture.CreateAsync(1);
@@ -50,26 +71,25 @@ public sealed class WorkspaceCameraIngressTests
         fixture.Configuration["ShutterSpool:Workspaces:Definitions:studio0:AllocatedBytes"] = capacity.ToString();
         await fixture.ProvisionAsync();
         WorkspaceDefinition workspace = Assert.Single(await fixture.RegistryAsync());
-        await using WebApplication server = await StartAsync(fixture, deploymentSlots: 128, deploymentBytes: 2L * 1024 * 1024 * 1024);
+        await using WebApplication server = await StartAsync(fixture, deploymentSlots: 4, deploymentBytes: 128L * 1024 * 1024);
         await using var scope = WorkspaceFixture.Scope(server.Services, workspace);
         var quota = scope.ServiceProvider.GetRequiredService<ISpoolQuotaStore>();
         var saved = await quota.GetSettingsAsync(Token);
-        Assert.NotNull(await quota.UpdateSettingsAsync(saved.Revision, saved with { CameraUploads = new(capacity, slots) }, Token));
+        Assert.NotNull(await quota.UpdateSettingsAsync(saved.Revision, saved with { CameraUploads = new(capacity, slots, initialMiB * 1024L * 1024) }, Token));
         var camera = await scope.ServiceProvider.GetRequiredService<SourceManagementService>().CreateAsync(new("Synthetic camera", "Delay", 60), cancellationToken: Token);
         using var client = server.GetTestClient();
         client.DefaultRequestHeaders.Add("X-API-KEY", CallbackKey);
-        var login = await AuthenticateAsync(client, camera.Username, camera.Secret, slots);
+        var login = await AuthenticateAsync(client, camera.Username, camera.Secret, admittedSlots);
         using var hook = await client.PostAsJsonAsync("/internal/camera/hook", Event("pre-upload", camera.Username, login.Endpoint,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000), Token);
         hook.EnsureSuccessStatusCode();
         var db = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
         Assert.Equal(grantMiB * 1024L * 1024, (await db.SpoolQuotaReservations.AsNoTracking().SingleAsync(Token)).ReservedBytes);
         Assert.Equal(capacity, (await db.CameraUploadAdmissions.AsNoTracking().SingleAsync(Token)).MaximumUploadBytes);
-        if (slots != 16) return;
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000;
-        for (int slot = 1; slot < slots; slot++)
+        for (int slot = 1; slot < admittedSlots; slot++)
         {
-            var next = await AuthenticateAsync(client, camera.Username, camera.Secret, slots);
+            var next = await AuthenticateAsync(client, camera.Username, camera.Secret, admittedSlots);
             using var admit = await client.PostAsJsonAsync("/internal/camera/hook", Event("pre-upload", camera.Username, next.Endpoint, ++timestamp), Token);
             admit.EnsureSuccessStatusCode();
         }
@@ -81,7 +101,54 @@ public sealed class WorkspaceCameraIngressTests
         disconnected.EnsureSuccessStatusCode();
         using var retry = await client.PostAsJsonAsync("/internal/camera/hook", Event("pre-upload", second.Username, idle.Endpoint, ++timestamp), Token);
         retry.EnsureSuccessStatusCode();
-        Assert.Equal(16, await db.SpoolQuotaReservations.CountAsync(Token));
+        Assert.Equal(admittedSlots, await db.SpoolQuotaReservations.CountAsync(Token));
+    }
+
+    [Fact]
+    public async Task Zero_automatic_cleanup_budget_pauses_new_admissions_but_keeps_existing_grants()
+    {
+        const long capacity = 128L * 1024 * 1024;
+        await using var fixture = await WorkspaceFixture.CreateAsync(1);
+        fixture.Configuration["ShutterSpool:Workspaces:UsableCapacityBytes"] = capacity.ToString();
+        fixture.Configuration["ShutterSpool:Workspaces:Definitions:studio0:AllocatedBytes"] = capacity.ToString();
+        await fixture.ProvisionAsync();
+        var workspace = Assert.Single(await fixture.RegistryAsync());
+        await using WebApplication server = await StartAsync(fixture, deploymentSlots: 2, deploymentBytes: capacity);
+        await using var scope = WorkspaceFixture.Scope(server.Services, workspace);
+        var camera = await scope.ServiceProvider.GetRequiredService<SourceManagementService>().CreateAsync(new("Synthetic camera", "Delay", 60), cancellationToken: Token);
+        using var client = server.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-API-KEY", CallbackKey);
+        var login = await AuthenticateAsync(client, camera.Username, camera.Secret, 2);
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000;
+        var admission = Event("pre-upload", camera.Username, login.Endpoint, timestamp);
+        using var first = await client.PostAsJsonAsync("/internal/camera/hook", admission, Token);
+        first.EnsureSuccessStatusCode();
+
+        var retention = scope.ServiceProvider.GetRequiredService<RetentionSettingsService>();
+        var saved = await retention.GetAsync(Token);
+        var result = await retention.UpdateAsync(saved.Settings.Revision, saved.Quota.Revision,
+            saved.Settings with { AutomaticRemovalEnabled = true },
+            saved.Quota with { HighWatermarkBytes = capacity }, saved.PreviewCache, acknowledgeImpact: true, Token);
+        Assert.True(result.Succeeded, result.ErrorCode);
+
+        using var paused = await client.PostAsJsonAsync("/internal/camera/auth", new { username = camera.Username, password = camera.Secret }, Token);
+        Assert.Equal(HttpStatusCode.Forbidden, paused.StatusCode);
+        using var replay = await client.PostAsJsonAsync("/internal/camera/hook", admission, Token);
+        replay.EnsureSuccessStatusCode();
+        using var rejected = await client.PostAsJsonAsync("/internal/camera/hook",
+            Event("pre-upload", camera.Username, login.Endpoint, timestamp + 1), Token);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+
+        var database = scope.ServiceProvider.GetRequiredService<ShutterSpoolDbContext>();
+        Assert.Single(await database.CameraLogins.AsNoTracking().ToListAsync(Token));
+        Assert.Equal(capacity, (await database.CameraUploadAdmissions.AsNoTracking().SingleAsync(Token)).MaximumUploadBytes);
+        Assert.Equal(64L * 1024 * 1024, (await database.SpoolQuotaReservations.AsNoTracking().SingleAsync(Token)).ReservedBytes);
+        using var received = await client.PostAsync($"/internal/camera/fs/{login.LoginId:N}/create/%2Fsynthetic.jpg?flags=577", new ByteArrayContent([4, 5, 6]), Token);
+        received.EnsureSuccessStatusCode();
+        using var completed = await client.PostAsJsonAsync("/internal/camera/hook",
+            Event("upload", camera.Username, login.Endpoint, timestamp + 2, 3), Token);
+        completed.EnsureSuccessStatusCode();
+        Assert.Equal(3, (await database.Assets.AsNoTracking().SingleAsync(Token)).Size);
     }
 
     [Fact]
@@ -96,7 +163,7 @@ public sealed class WorkspaceCameraIngressTests
         var quota = scope.ServiceProvider.GetRequiredService<ISpoolQuotaStore>();
         var saved = await quota.GetSettingsAsync(Token);
         Assert.NotNull(await quota.UpdateSettingsAsync(saved.Revision,
-            saved with { QuotaBytes = 300 * 1024, HighWatermarkBytes = 280 * 1024, RecoveryTargetBytes = 260 * 1024, CameraUploads = new(cap, 2) }, Token));
+            saved with { QuotaBytes = 300 * 1024, HighWatermarkBytes = 280 * 1024, RecoveryTargetBytes = 260 * 1024, CameraUploads = new(cap, 2, 150 * 1024) }, Token));
         var sources = scope.ServiceProvider.GetRequiredService<SourceManagementService>();
         var a = await sources.CreateAsync(new("Camera A", "Delay", 60), cancellationToken: Token);
         var b = await sources.CreateAsync(new("Camera B", "Delay", 60), cancellationToken: Token);
@@ -137,6 +204,8 @@ public sealed class WorkspaceCameraIngressTests
         var current = await quota.GetSettingsAsync(Token);
         Assert.NotNull(await quota.UpdateSettingsAsync(current.Revision, current with { QuotaBytes = 800 * 1024 }, Token));
         await Hook("pre-upload", b.Username, other.Endpoint, HttpStatusCode.OK);
+        current = await quota.GetSettingsAsync(Token);
+        Assert.NotNull(await quota.UpdateSettingsAsync(current.Revision, current with { CameraUploads = new(cap / 2, 1, 16 * 1024) }, Token));
         var exactLimit = Enumerable.Repeat((byte)7, cap).ToArray();
         await Receive(other.LoginId, exactLimit, HttpStatusCode.OK);
         await Hook("upload", b.Username, other.Endpoint, HttpStatusCode.OK, cap);
@@ -430,6 +499,7 @@ public sealed class WorkspaceCameraIngressTests
             ["CallbackTransport"] = transport.ToString(),
             ["InternalPort"] = "8081", ["Profiles:ModernFtps:Enabled"] = "true", ["Profiles:ModernFtps:ControlPort"] = "2121",
             ["MaximumUploadBytes"] = deploymentBytes.ToString(), ["MaximumConcurrentTransfers"] = deploymentSlots.ToString(),
+            ["EdgeTransferCeiling"] = "128",
         }) builder.Configuration["ShutterSpool:CameraIngress:" + key] = value;
         builder.WebHost.UseTestServer();
         builder.AddShutterSpoolServer();

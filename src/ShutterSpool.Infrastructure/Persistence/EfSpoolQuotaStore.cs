@@ -144,6 +144,7 @@ internal sealed class EfSpoolQuotaStore(
         {
             current.CameraMaximumUploadBytes = uploads.MaximumUploadBytes;
             current.CameraMaximumConcurrentTransfers = uploads.MaximumConcurrentTransfers;
+            current.CameraInitialUploadBytes = uploads.InitialUploadBytes;
         }
         current.IsActive = settings.IsActive;
         current.QuotaBytes = settings.QuotaBytes;
@@ -790,14 +791,16 @@ internal sealed class EfSpoolQuotaStore(
         && entity.WrittenBytes == reservation.WrittenBytes && entity.FilesystemReservedBytes == reservation.FilesystemReservedBytes
         && entity.Category == reservation.Category.ToString() && entity.SpoolKeys.SequenceEqual(reservation.SpoolKeys, KeyComparer);
 
-    private SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity)
+    private SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity) => ToContract(entity, workspace);
+
+    internal static SpoolQuotaSettings ToContract(SpoolQuotaSettingsEntity entity, WorkspaceContext? workspace)
     {
         if (workspace is not null && (!entity.IsActive || entity.QuotaBytes is not long quota
             || quota > workspace.Required.AllocatedBytes))
             throw new InvalidOperationException("Saved workspace quota settings exceed or disable the operator allocation.");
         return new(entity.Revision, entity.IsActive, entity.QuotaBytes, entity.HighWatermarkBytes, entity.RecoveryTargetBytes,
             entity.CameraMaximumUploadBytes is long bytes && entity.CameraMaximumConcurrentTransfers is int slots
-                ? new CameraUploadPreferences(bytes, slots) : null);
+                ? new CameraUploadPreferences(bytes, slots, entity.CameraInitialUploadBytes ?? CameraUploadPreferences.DefaultInitialUploadBytes) : null);
     }
 
     private static SpoolQuotaSnapshot UnknownSnapshot(SpoolQuotaSettings settings, string reason, DateTimeOffset? observedAt = null,

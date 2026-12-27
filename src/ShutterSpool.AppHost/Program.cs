@@ -257,7 +257,7 @@ static void ConfigureCameraIngressLimits(IDistributedApplicationBuilder builder,
 {
     int edgeLimit = Math.Min(settings.MaxPerHost, profiles.Min(profile => profile.End - profile.Start + 1));
     server.WithEnvironment(CameraIngressConfiguration.EdgeTransferCeilingVariable, edgeLimit.ToString());
-    foreach (string option in new[] { "MaximumUploadBytes", "DefaultUploadBytes", "MaximumConcurrentTransfers",
+    foreach (string option in new[] { "MaximumUploadBytes", "DefaultUploadBytes", "InitialUploadBytes", "MaximumConcurrentTransfers",
         "MaximumSessionsPerSource", "UploadBandwidthKiBPerSecond", "TransferTimeoutSeconds" })
     {
         string? value = builder.Configuration[$"ShutterSpool:CameraIngress:{option}"];

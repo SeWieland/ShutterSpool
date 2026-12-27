@@ -53,10 +53,10 @@ public sealed class CameraIngressService(
     {
         ValidateVirtualPath(correlation.VirtualPath, allowDirectory: false);
         var (maximumUploadBytes, maximumConcurrentTransfers, transferTimeoutSeconds) = limits;
-        if (maximumUploadBytes <= 0 || maximumConcurrentTransfers <= 0 || transferTimeoutSeconds <= 0)
-            throw new ArgumentOutOfRangeException(nameof(limits), "Camera upload limits and timeout must be positive.");
-        long startingGrant = new CameraUploadPreferences(maximumUploadBytes, maximumConcurrentTransfers).StartingGrant(limits.CapacityBytes);
-        await ingest.CheckAdmittedAdmissionAsync(startingGrant, cancellationToken);
+        if (maximumUploadBytes <= 0 || maximumConcurrentTransfers < 0 || limits.InitialUploadBytes <= 0 || transferTimeoutSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limits), "Transfer capacity cannot be negative. File limits and timeout must be positive.");
+        long startingGrant = Math.Min(maximumUploadBytes, limits.InitialUploadBytes);
+        if (maximumConcurrentTransfers > 0) await ingest.CheckAdmittedAdmissionAsync(startingGrant, cancellationToken);
         Guid admissionId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
         var reservation = new CameraAdmissionReservation(admissionId, assetId, ingest.GetAdmittedReceiveKey(assetId), startingGrant);
