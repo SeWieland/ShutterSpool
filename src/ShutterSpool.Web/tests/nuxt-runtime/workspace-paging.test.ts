@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { expect, test, vi } from 'vitest';
 import { defaultPreferences } from '../../app/lib/workspace-preferences';
-import { buttonIn, intersect, live, loseAccess, mountWorkspace, photo, refresh, transport } from './workspace-mount';
+import { buttonIn, intersect, live, loseAccess, mountWorkspace, photo, refresh, reportBoundaryOnObserve, transport } from './workspace-mount';
 function initialFilters(view: 'Curation' | 'Gallery', values: Partial<ReturnType<typeof defaultPreferences>['filters']['Gallery']>) {
     const saved = defaultPreferences();
     Object.assign(saved.filters[view], values);
@@ -132,9 +132,95 @@ test('duplicate-only pages continue at a visible sentinel until unseen history a
         .mockResolvedValueOnce({ items: [at('older', 1)], nextCursor: 'second' })
         .mockResolvedValueOnce({ items: [at('last', 0)] });
     const w = await mountWorkspace();
+    reportBoundaryOnObserve(() => true);
     intersect();
     await expect.poll(w.tiles).toEqual(['newest', 'older', 'last']);
     expect(transport.page.mock.calls.map(([o]) => o.queryParameters.cursor)).toEqual([undefined, 'first', 'second']);
+});
+
+test('Gallery fills the viewport after the initial read and each append, then resumes on scroll', async () => {
+    reportBoundaryOnObserve(() => transport.page.mock.calls.length < 3);
+    transport.page.mockResolvedValueOnce({ items: [photo('first')], nextCursor: 'second' })
+        .mockResolvedValueOnce({ items: [photo('second')], nextCursor: 'third' })
+        .mockResolvedValueOnce({ items: [photo('third')], nextCursor: 'last' })
+        .mockResolvedValueOnce({ items: [photo('last')] });
+    const w = await mountWorkspace();
+    await expect.poll(w.tiles).toEqual(['first', 'second', 'third']);
+    expect(transport.page).toHaveBeenCalledTimes(3);
+
+    intersect(false);
+    await flushPromises();
+    expect(transport.page).toHaveBeenCalledTimes(3);
+
+    intersect();
+    await expect.poll(w.tiles).toEqual(['first', 'second', 'third', 'last']);
+    intersect();
+    await flushPromises();
+    expect(transport.page.mock.calls.map(([o]) => o.queryParameters.cursor)).toEqual([undefined, 'second', 'third', 'last']);
+    expect(w.view.text()).not.toContain('Load more');
+});
+
+test('Gallery rechecks the boundary when the viewport gains room and pauses on a paging failure', async () => {
+    let inRange = false;
+    reportBoundaryOnObserve(() => inRange);
+    transport.page.mockResolvedValueOnce({ items: [photo('first')], nextCursor: 'next' })
+        .mockRejectedValueOnce({ responseStatusCode: 503 })
+        .mockResolvedValueOnce({ items: [photo('last')] });
+    const w = await mountWorkspace();
+    expect(transport.page).toHaveBeenCalledTimes(1);
+
+    inRange = true;
+    window.dispatchEvent(new Event('resize'));
+    await expect.poll(() => w.view.text()).toContain('The current photographs are retained');
+    window.dispatchEvent(new Event('resize'));
+    await flushPromises();
+    expect(transport.page).toHaveBeenCalledTimes(2);
+    expect(w.tiles()).toEqual(['first']);
+
+    await w.click('Retry');
+    expect(w.tiles()).toEqual(['first', 'last']);
+    expect(transport.page.mock.calls.map(([o]) => o.queryParameters.cursor)).toEqual([undefined, 'next', 'next']);
+});
+
+test('Gallery stops automatic paging when the server repeats a cursor', async () => {
+    reportBoundaryOnObserve(() => true);
+    transport.page.mockResolvedValue({ items: [photo('first')], nextCursor: 'same' });
+    const w = await mountWorkspace();
+    await expect.poll(() => w.view.text()).toContain('The current photographs are retained');
+    expect(transport.page.mock.calls.map(([o]) => o.queryParameters.cursor)).toEqual([undefined, 'same']);
+    expect(w.tiles()).toEqual(['first']);
+});
+
+test('Gallery loads into a denser layout and can scroll beyond the rendered window', async () => {
+    const count = 191;
+    let inRange = false;
+    reportBoundaryOnObserve(() => inRange);
+    transport.page.mockImplementation(async ({ queryParameters }) => {
+        const start = Number(queryParameters.cursor ?? 0);
+        const end = Math.min(start + 30, count);
+        inRange = false;
+        return {
+            items: Array.from({ length: end - start }, (_, offset) => photo(`capture-${start + offset + 1}`)),
+            nextCursor: end < count ? String(end) : null,
+        };
+    });
+    const w = await mountWorkspace();
+    expect(transport.page).toHaveBeenCalledTimes(1);
+
+    inRange = true;
+    await w.view.get('.photo-size input').setValue('100');
+    await expect.poll(() => transport.page.mock.calls.length).toBe(2);
+    for (let page = 3; page <= 7; page++) {
+        intersect();
+        await expect.poll(() => transport.page.mock.calls.length).toBe(page);
+    }
+
+    expect(w.tiles()).not.toContain('capture-191');
+    const grid = w.view.get<HTMLElement>('.photo-grid').element;
+    vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -100_000, 900, 110_000));
+    window.dispatchEvent(new Event('scroll'));
+    await expect.poll(w.tiles).toContain('capture-191');
+    expect(transport.page.mock.calls.map(([o]) => o.queryParameters.cursor)).toEqual([undefined, '30', '60', '90', '120', '150', '180']);
 });
 
 test('ambiguous refresh reads preserve retry feedback on failure and cannot restore state after access loss', async () => {

@@ -7,6 +7,8 @@ description: Open a photograph in Gallery to inspect its detail, download a copy
 
 Open **Profile** and check the workspace and role. In **Gallery**, choose **Photos** if shown and clear filters that might hide the shot. Viewers may see only released, unrejected photographs. Ask a Curator to check the shot, or ask an Owner or Administrator to [check Viewer visibility](../admin/viewers.md).
 
+Gallery fills the grid automatically, including when a change in window size or appearance makes room for more photographs. Scroll down to browse all photographs that match your filters. If loading stops with an error, choose **Retry**.
+
 If neither original appears, ask the Owner or Administrator to check activity for the camera’s Source. A successful login alone does not confirm a received file. If you see the RAW but the JPEG is missing, check the camera’s transfer selection and failed transfers before resending anything.
 
 A RAW-only shot can show **Preview unavailable**. When the JPEG is present, reconnect and reopen the photograph. To find out whether the files reached their folders, [check each original’s delivery status](./delivery.md#check-each-original-in-gallery).

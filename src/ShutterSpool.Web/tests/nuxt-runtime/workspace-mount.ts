@@ -77,11 +77,16 @@ export function roleAccess(role: WorkspaceRole) {
     return { membershipId: 'member', role, revision: 1, viewerPolicy: { revision: 1, includeUnreleased: true },
         capabilities: { canCurate: role !== 'Viewer', canAdminister: role === 'Owner', canManageMembers: role === 'Owner', canManageOwners: role === 'Owner' } };
 }
-let notifyIntersection: (() => void) | undefined;
+let notifyIntersection: ((isIntersecting: boolean) => void) | undefined;
+let boundaryInRange: (() => boolean) | undefined;
 
-export function intersect() {
+export function reportBoundaryOnObserve(isInRange: () => boolean) {
+    boundaryInRange = isInRange;
+}
+
+export function intersect(isIntersecting = true) {
     if (!notifyIntersection) throw new Error('The workspace paging sentinel is not observed');
-    notifyIntersection();
+    notifyIntersection(isIntersecting);
 }
 
 beforeEach(() => {
@@ -104,20 +109,31 @@ beforeEach(() => {
     session.value = new User({ profile: { iss: 'https://synthetic.example.test', sub: 'operator', aud: 'test', exp: 2e9, iat: 0 }, access_token: '', token_type: 'Bearer' });
     localStorage.clear();
     vi.stubGlobal('IntersectionObserver', class {
-        private readonly notify: () => void;
+        private readonly notify: (isIntersecting: boolean) => void;
+        private target?: Element;
 
-        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-            this.notify = () => callback([{ isIntersecting: true }]);
+        constructor(callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+            this.notify = isIntersecting => { if (this.target) callback([{ target: this.target, isIntersecting }]); };
         }
 
-        observe() { notifyIntersection = this.notify; }
+        observe(target: Element) {
+            this.target = target;
+            notifyIntersection = this.notify;
+            queueMicrotask(() => {
+                if (notifyIntersection === this.notify && boundaryInRange) this.notify(boundaryInRange());
+            });
+        }
         unobserve() { this.disconnect(); }
-        disconnect() { if (notifyIntersection === this.notify) notifyIntersection = undefined; }
+        disconnect() {
+            this.target = undefined;
+            if (notifyIntersection === this.notify) notifyIntersection = undefined;
+        }
     });
     vi.stubGlobal('confirm', vi.fn(() => true));
 });
 afterEach(() => {
     notifyIntersection = undefined;
+    boundaryInRange = undefined;
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

@@ -37,7 +37,9 @@ class _PhotoApi extends CompanionApi {
   };
   final previewReads = <String>[];
   final pageFilters = <String?>[];
+  final pageCursors = <String?>[];
   List<List<String>>? pages;
+  bool failPaging = false;
   bool member = true;
   bool firstPending = false;
   Completer<PreviewData>? secondDetail;
@@ -73,6 +75,9 @@ class _PhotoApi extends CompanionApi {
     }
     if (path == '/management/captures') {
       pageFilters.add(query?['selection']);
+      final cursor = query?['cursor'];
+      pageCursors.add(cursor);
+      if (failPaging && cursor != null) throw const ApiFailure(503);
       if (pages case final ordered?) {
         final page = int.parse(query?['cursor'] ?? '0');
         return {
@@ -194,7 +199,7 @@ class _CachedPhotos extends InboxModel {
   }
 }
 
-Future<InboxModel> _launch(WidgetTester tester, _PhotoApi api) async {
+Future<InboxModel> _mountInbox(WidgetTester tester, _PhotoApi api) async {
   final model = InboxModel(api);
   await model.choose(_studio);
   await model.setFilter('picked');
@@ -214,6 +219,11 @@ Future<InboxModel> _launch(WidgetTester tester, _PhotoApi api) async {
     api.close();
   });
   await tester.pumpAndSettle();
+  return model;
+}
+
+Future<InboxModel> _launch(WidgetTester tester, _PhotoApi api) async {
+  final model = await _mountInbox(tester, api);
   await tester.tap(find.text('First.jpg'));
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pumpAndSettle();
@@ -369,6 +379,52 @@ _startSharpen(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Gallery fills the viewport, then loads the last page on scroll',
+    (tester) async {
+      final api = _PhotoApi();
+      final middle = List.generate(24, (index) => 'middle-$index');
+      for (final id in middle) {
+        api.photos[id] = _PhotoApi._photo(id, '$id.jpg');
+      }
+      api.pages = [
+        ['one'],
+        middle,
+        ['two'],
+      ];
+
+      await _mountInbox(tester, api);
+      expect(api.pageCursors.whereType<String>(), ['1']);
+      expect(find.text('First.jpg'), findsOneWidget);
+      expect(find.text('Load more photographs'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Second.jpg'),
+        300,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(api.pageCursors.whereType<String>(), ['1', '2']);
+    },
+  );
+
+  testWidgets('Gallery keeps photographs after a page error until refresh', (
+    tester,
+  ) async {
+    final api = _PhotoApi()..failPaging = true;
+    await _mountInbox(tester, api);
+    expect(api.pageCursors.whereType<String>(), ['next']);
+    expect(find.text('First.jpg'), findsOneWidget);
+    expect(find.text('Second.jpg'), findsNothing);
+
+    api.failPaging = false;
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 360));
+    await tester.pumpAndSettle();
+    expect(find.text('Second.jpg'), findsOneWidget);
+    expect(api.pageCursors.whereType<String>(), ['next', 'next']);
+  });
+
   testWidgets('cached photographs can be inspected with the session offline', (
     tester,
   ) async {
@@ -579,7 +635,10 @@ void main() {
   testWidgets(
     'A live-displaced photograph finds its neighbor with bounded paging',
     (tester) async {
-      final api = _PhotoApi();
+      final api = _PhotoApi()
+        ..pages = [
+          ['one', 'two'],
+        ];
       final model = await _launch(tester, api);
       await _openFullscreen(tester);
       for (final (id, name) in [
