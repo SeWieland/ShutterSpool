@@ -158,6 +158,12 @@ class InboxModel extends ChangeNotifier {
       _mutation != null ||
       _wakeRetry != null;
   bool get canCurate => access?['capabilities']?['canCurate'] == true;
+  bool get canAutoPage =>
+      canBrowse &&
+      !offline &&
+      !busy &&
+      cursor != null &&
+      _pagingProblem == null;
   bool get canExport =>
       canCurate ||
       access?['viewerPolicy']?['allowViewerJpegDownloadsAndSharing'] == true;
@@ -1270,6 +1276,9 @@ class InboxModel extends ChangeNotifier {
       final order = ++_observation;
       final (rows, following) = await _readPage(id, filter, next, run.future);
       if (!identical(_refresh, run)) return;
+      if (following == next) {
+        throw StateError('The paging cursor did not advance.');
+      }
       await _observeRows(rows, order);
       if (!identical(_refresh, run)) return;
       final seen = {for (final row in items) row['id'] as String};

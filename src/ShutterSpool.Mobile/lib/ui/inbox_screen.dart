@@ -36,13 +36,41 @@ class _InboxScreenState extends State<InboxScreen> {
   double _lastScrollOffset = 0;
   bool _withdrawingAccess = false;
   bool _selecting = false;
+  bool _pagingCheckScheduled = false;
 
   InboxModel get _model => widget.model;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_schedulePagingCheck);
+  }
 
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _schedulePagingCheck() {
+    if (_pagingCheckScheduled || !_model.canAutoPage) return;
+    _pagingCheckScheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _pagingCheckScheduled = false;
+      if (!mounted ||
+          !_model.canAutoPage ||
+          !_scroll.hasClients ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      final position = _scroll.position;
+      if (position.hasContentDimensions &&
+          position.extentAfter <= position.viewportDimension / 2) {
+        unawaited(_model.loadMore());
+      }
+    });
+    binding.ensureVisualUpdate();
   }
 
   void _updateAnchor(
@@ -136,6 +164,7 @@ class _InboxScreenState extends State<InboxScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) {
+      final visible = ModalRoute.isCurrentOf(context) != false;
       final authorized = _model.canBrowse && !_model.offlineLocked;
       final offline = _model.offline;
       final selecting = _selecting && !offline && _model.canCurate;
@@ -346,6 +375,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                   extent + space,
                                   authorized,
                                 );
+                                if (visible && authorized) {
+                                  _schedulePagingCheck();
+                                }
                                 return RefreshIndicator(
                                   onRefresh: _model.refresh,
                                   child: CustomScrollView(
@@ -449,26 +481,6 @@ class _InboxScreenState extends State<InboxScreen> {
                                                     : null,
                                               );
                                             },
-                                          ),
-                                        ),
-                                      if (authorized &&
-                                          !offline &&
-                                          _model.cursor != null)
-                                        SliverToBoxAdapter(
-                                          child: Center(
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                bottom: 16,
-                                              ),
-                                              child: OutlinedButton(
-                                                onPressed: _model.busy
-                                                    ? null
-                                                    : _model.loadMore,
-                                                child: const Text(
-                                                  'Load more photographs',
-                                                ),
-                                              ),
-                                            ),
                                           ),
                                         ),
                                     ],

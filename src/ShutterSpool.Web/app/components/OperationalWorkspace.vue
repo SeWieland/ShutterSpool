@@ -393,6 +393,8 @@ const galleryGrid = useGalleryGrid(
     computed(() => `${appearance.value.density}|${appearance.value.ratio}|${appearance.value.fit}`),
 );
 const gridElement = galleryGrid.element;
+const galleryPaging = computed(() => view.value === 'Gallery' && retentionSurface.value === 'photos'
+    && !props.inactive && !full.value && !galleryInspectionId.value && visible.value);
 const renderStart = galleryGrid.start;
 const renderEnd = galleryGrid.end;
 const tileHeight = galleryGrid.tileHeight;
@@ -436,12 +438,14 @@ onMounted(() => {
     });
     phone.value = window.innerWidth <= 760;
     observer = new IntersectionObserver(entries => {
-        if (entries[0]?.isIntersecting)
+        if (entries.some(entry => entry.target === sentinel.value && entry.isIntersecting)
+            && (view.value === 'Curation' || galleryPaging.value))
             void nextPage();
     }, { rootMargin: '500px' });
     if (sentinel.value)
         observer.observe(sentinel.value);
     window.addEventListener('resize', measureGrid);
+    window.addEventListener('resize', recheckGalleryBoundary);
     window.addEventListener('resize', measureViewer);
     motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
     motionChanged();
@@ -464,6 +468,17 @@ watch(sentinel, (next, previous) => {
     if (next)
         observer?.observe(next);
 });
+watch([galleryPaging, cursor, loading, pageError, () => appearance.value.density, () => appearance.value.ratio,
+    () => appearance.value.fit, () => workspacePreferences.width], recheckGalleryBoundary, { flush: 'post' });
+
+function recheckGalleryBoundary() {
+    const boundary = sentinel.value;
+    if (!workspaceActive || !galleryPaging.value || !cursor.value || loading.value || pageError.value || !boundary || !observer)
+        return;
+    // A new observation reports the current intersection even if the boundary never left the loading range.
+    observer.unobserve(boundary);
+    observer.observe(boundary);
+}
 watch(() => filter.value.tag, value => { filterTagDraft.value = value; });
 watch(filterTagDraft, value => {
     clearTimeout(tagFilterTimer);
@@ -647,6 +662,8 @@ async function loadPage(next: boolean, reconcile = false, parentSignal?: AbortSi
         if (!response.current || !isCurrent()) return;
         if ('error' in response) throw response.error;
         const page = response.value;
+        if (next && page?.nextCursor && page.nextCursor === cursor.value)
+            throw new Error('The Capture paging cursor did not advance.');
         const anchor = capturePageScrollAnchor(reconcile);
         const retained = reconcile && page?.nextCursor
             ? await revalidateBoundary(page.items ?? [], isCurrent, signal)
@@ -676,7 +693,7 @@ async function nextPage() {
     const previousCursor = cursor.value;
     const request = pageSequence.value + 1;
     await loadPage(true);
-    if (captureBrowser.isCurrent(request) && previousCursor && cursor.value && previousCursor !== cursor.value && rows.value.length === before && !pageError.value && (sentinel.value?.getBoundingClientRect().top ?? Infinity) < window.innerHeight + 500) {
+    if (view.value === 'Curation' && captureBrowser.isCurrent(request) && previousCursor && cursor.value && previousCursor !== cursor.value && rows.value.length === before && !pageError.value && (sentinel.value?.getBoundingClientRect().top ?? Infinity) < window.innerHeight + 500) {
         clearTimeout(pagingRetry);
         pagingRetry = setTimeout(() => {
             if (captureBrowser.isCurrent(request)) void nextPage();
@@ -1134,6 +1151,7 @@ onUnmounted(() => {
     for (const value of editSessions.values()) value.stop();
     window.removeEventListener('beforeunload', beforeUnload);
     window.removeEventListener('resize', measureGrid);
+    window.removeEventListener('resize', recheckGalleryBoundary);
     window.removeEventListener('resize', measureViewer);
     clearTimeout(overviewUpgrade);
     document.removeEventListener('visibilitychange', visibilityChanged);
