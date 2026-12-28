@@ -562,9 +562,6 @@ body:has(.fullscreen-viewer) { overflow:hidden; }
 .section-disclosure > .section-disclosure, .work-diagnostics > .section-disclosure { margin-top:12px; }
 .delivery-work:last-child { border-bottom:0; }
 
-.preview-quality { margin-top:32px; }
-.preview-quality > p { margin-top:16px; }
-.preference-error { color:var(--red); }
 .workspace-reset { margin-top:40px; padding-top:24px; border-top:1px solid var(--border); }
 .disclosure > .appearance-content { flex-direction:column; flex-wrap:nowrap; align-items:stretch; width:min(600px,100%); }
 .appearance-content > * { flex-shrink:0; }

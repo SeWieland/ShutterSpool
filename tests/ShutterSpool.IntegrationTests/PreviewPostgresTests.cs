@@ -78,6 +78,15 @@ public sealed class PreviewPostgresTests
             Assert.Equal(ImaginaryHandler.WebP, first.Content);
             Assert.Equal(1, handler.Requests);
 
+            PreviewResolution admitted = await new EfPreviewSourceResolver(database).ResolveAsync(
+                captureId, TestContext.Current.CancellationToken);
+            await using (var occupied = await originals.AcquireSharedAsync(jpegId, spoolKey, TestContext.Current.CancellationToken))
+            {
+                PreviewResult warm = await previews.GetAsync(captureId, admitted, PreviewProfile.Grid,
+                    cancellationToken: TestContext.Current.CancellationToken);
+                Assert.Equal(ImaginaryHandler.WebP, warm.Content);
+            }
+
             Guid replayId = Guid.NewGuid();
             await AddAssetAsync(database, replayId, sourceId, "spool/replay", jpeg.Length);
             await AddMembershipAsync(database, replayId, captureId, "JPEG", false);
@@ -95,7 +104,7 @@ public sealed class PreviewPostgresTests
             try
             {
                 queued = waitingPreviews.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
-                await observed.Checked.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+                await observed.Resolved.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
                 PreviewResult hit = await previews.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token)
                     .WaitAsync(TimeSpan.FromSeconds(5), token);
                 Assert.Equal(PreviewState.Ready, hit.State);
@@ -132,18 +141,17 @@ public sealed class PreviewPostgresTests
 
     private sealed class ObservedPreviewSource(IPreviewSourceResolver inner) : IPreviewSourceResolver
     {
-        public TaskCompletionSource Checked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resolved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken) =>
-            inner.ResolveAsync(captureId, cancellationToken);
-
-        public async Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease,
-            CancellationToken cancellationToken)
+        public async Task<PreviewResolution> ResolveAsync(Guid captureId, CancellationToken cancellationToken)
         {
-            LockedPreviewSource state = await inner.CheckLockedAsync(captureId, sharedLease, cancellationToken);
-            Checked.TrySetResult();
-            return state;
+            PreviewResolution resolution = await inner.ResolveAsync(captureId, cancellationToken);
+            Resolved.TrySetResult();
+            return resolution;
         }
+
+        public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease,
+            CancellationToken cancellationToken) => inner.CheckLockedAsync(captureId, sharedLease, cancellationToken);
     }
 
     private sealed class ImaginaryHandler(byte[] expectedOriginal) : HttpMessageHandler

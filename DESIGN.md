@@ -174,9 +174,9 @@ Panels cap at 800px or available width. Filters use labeled rows in Favorite, Wo
 choices wrap within each category. Workflow/Source multiselect icon buttons lead with All states/All sources, and
 Clear icon/text occupies the final row.
 Appearance groups photo size, aspect ratio and thumbnail fit before details and order, with a visible view-scoped reset and Workspace settings link below.
-Workspace leads with its account/browser scope, then width and motion; Preview quality uses one named disclosure explaining the data cost.
+Workspace leads with its account/browser scope, then width and motion. Shared preview sizes live in Storage.
 Keep workspace reset secondary and separate from fields. Resets name and affect only their own scope.
-Numeric preview errors stay beside their fields, and one compact contextual notice explains when browser changes cannot be saved.
+One compact contextual notice explains when browser changes cannot be saved.
 Photo and bulk curation share one instant-save panel with direct Revert edits/Clear choices controls and busy feedback.
 Photograph controls lead the inspector: rating, color, tags and a compact Favorite. The Collection control sits directly below tags,
 with current membership and a search field; choices appear only when searching, in a bounded scrollable list.

@@ -66,6 +66,53 @@ public sealed partial class WorkspaceTenancyPostgresTests
     }
 
     [Fact]
+    public async Task Workspace_preview_restart_keeps_legacy_values_and_applies_size_and_operator_ceiling()
+    {
+        await using var fixture = await WorkspaceFixture.CreateAsync(workspaceCount: 1);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const long savedBudget = 768_123;
+        const long lowerCeiling = 512_321;
+        fixture.Configuration["ShutterSpool:Preview:GridWidth"] = "500";
+        fixture.Configuration["ShutterSpool:Preview:GridHeight"] = "360";
+        await fixture.ProvisionAsync();
+        WorkspaceDefinition workspace = Assert.Single(await fixture.RegistryAsync());
+        await using (var database = fixture.MigrationDatabase(0))
+        {
+            RetentionPolicyEntity policy = await database.RetentionPolicies.SingleAsync(token);
+            policy.PreviewCacheJson = $$"""{"cacheMode":1,"memoryCacheBytes":{{savedBudget}}}""";
+            await database.SaveChangesAsync(token);
+        }
+
+        await using (ServiceProvider provider = fixture.Services())
+        {
+            await provider.InitializeShutterSpoolAsync(fixture.Configuration, token);
+            await using AsyncServiceScope scope = WorkspaceFixture.Scope(provider, workspace);
+            var store = scope.ServiceProvider.GetRequiredService<IRetentionSettingsStore>();
+            RetentionSettingsDocument legacy = await store.GetAsync(token);
+            Assert.Equal(new PreviewCacheSettings(PreviewCacheMode.Memory, savedBudget), legacy.PreviewCache);
+            Assert.Equal(new PreviewSize(500, 360), legacy.EffectivePreviewCache.GridSize);
+            Assert.False(legacy.RestartRequired);
+            PreviewCacheSettings selected = legacy.PreviewCache with { DetailSize = new(4096, 4096) };
+            RetentionSettingsUpdateResult saved = await store.UpdateAsync(legacy.Settings.Revision, legacy.Quota.Revision,
+                legacy.Settings, legacy.Quota, selected, false, token);
+            Assert.True(saved.Succeeded);
+            Assert.True(saved.Current!.RestartRequired);
+            Assert.Equal(new PreviewSize(2048, 2048), saved.Current.EffectivePreviewCache.DetailSize);
+        }
+
+        fixture.Configuration["ShutterSpool:Preview:AggregateMemoryCacheBytes"] = lowerCeiling.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await using ServiceProvider restarted = fixture.Services();
+        await restarted.InitializeShutterSpoolAsync(fixture.Configuration, token);
+        await using AsyncServiceScope running = WorkspaceFixture.Scope(restarted, workspace);
+        RetentionSettingsDocument current = await running.ServiceProvider.GetRequiredService<IRetentionSettingsStore>().GetAsync(token);
+        Assert.False(current.RestartRequired);
+        Assert.Equal(savedBudget, current.PreviewCache.MemoryCacheBytes);
+        Assert.Equal(lowerCeiling, current.ServerMemoryCacheCeilingBytes);
+        Assert.Equal(new PreviewCacheSettings(PreviewCacheMode.Memory, lowerCeiling, new(500, 360), new(4096, 4096)),
+            current.EffectivePreviewCache);
+    }
+
+    [Fact]
     public async Task Provisioning_is_explicit_idempotent_and_runtime_scopes_isolate_state_bytes_and_quota()
     {
         await using var fixture = await WorkspaceFixture.CreateAsync();

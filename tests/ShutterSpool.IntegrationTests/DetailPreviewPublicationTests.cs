@@ -1,17 +1,96 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Retention;
 using ShutterSpool.Application.Security;
+using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Domain.Security;
 using ShutterSpool.Infrastructure.Persistence;
+using ShutterSpool.Infrastructure.Workspaces;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace ShutterSpool.IntegrationTests;
 
 public sealed partial class ConfigurationApiTests
 {
+    [Fact]
+    public async Task Workspace_recovery_releases_interrupted_preview_publication_and_keeps_unrelated_files()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        Guid assetId = Guid.NewGuid();
+        var size = new PreviewSize(480, 480);
+        string key = PreviewService.CreateCacheKey(Guid.NewGuid(), assetId, PreviewProfile.Grid, size);
+        string recorded = $"previews/{key}";
+        string staged = $"{recorded}.{Guid.NewGuid():N}.tmp";
+        string root = fixture.Services.GetRequiredService<WorkspaceContext>().Required.StorageRoot;
+        string stagingPath = Path.Combine(root, staged);
+        Directory.CreateDirectory(Path.GetDirectoryName(stagingPath)!);
+        string unrelated = Path.Combine(Path.GetDirectoryName(stagingPath)!, "independent.tmp");
+        Guid operation = new(SHA256.HashData(Encoding.UTF8.GetBytes($"shutterspool-preview-quota:{key}")).AsSpan(0, 16));
+        var quota = fixture.Services.GetRequiredService<ISpoolQuotaStore>();
+        const int reservation = 4 * 1024 * 1024;
+        Assert.True(await quota.TryReserveAsync(new(operation, assetId, reservation, 0,
+            [recorded, staged], reservation, SpoolQuotaReservationCategory.DiskPreview), token));
+        await File.WriteAllBytesAsync(stagingPath, [1, 2, 3], token);
+        await File.WriteAllBytesAsync(unrelated, [4, 5, 6], token);
+
+        // A fresh workspace scope runs the startup procedure before admitting writers.
+        await using var restarted = fixture.Scope();
+        await WorkspaceRuntime.RecoverTemporaryAsync(restarted.ServiceProvider, token);
+        Assert.False(File.Exists(stagingPath));
+        Assert.True(File.Exists(unrelated));
+        Assert.Equal(0, (await restarted.ServiceProvider.GetRequiredService<ISpoolQuotaStore>().GetSnapshotAsync(token)).ReservedBytes);
+        byte[] image = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+        var cache = restarted.ServiceProvider.GetRequiredService<IPreviewCache>();
+        Assert.True(await cache.WriteAsync(key, image, token));
+        Assert.Equal(image, await cache.ReadAsync(key, size, token));
+    }
+
+    [Fact]
+    public async Task Disk_preview_writes_and_reclaim_keep_quota_consistent()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using var fixture = await ConfigurationApiFixture.CreateAsync();
+        await using var first = fixture.Scope();
+        await using var second = fixture.Scope();
+        var firstCache = first.ServiceProvider.GetRequiredService<IPreviewCache>();
+        var secondCache = second.ServiceProvider.GetRequiredService<IPreviewCache>();
+        var quota = fixture.Services.GetRequiredService<ISpoolQuotaStore>();
+        var reclaimer = fixture.Services.GetRequiredService<IPreviewCacheReclaimer>();
+        Guid captureId = Guid.NewGuid(), assetId = Guid.NewGuid();
+        var size = new PreviewSize(480, 480);
+        string grid = PreviewService.CreateCacheKey(captureId, assetId, PreviewProfile.Grid, size);
+        string detail = PreviewService.CreateCacheKey(captureId, assetId, PreviewProfile.Detail, size);
+        byte[] image = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+
+        SpoolQuotaSnapshot before = await quota.GetSnapshotAsync(token);
+        Assert.True(before.IsKnown);
+        bool[] accepted = await Task.WhenAll(firstCache.WriteAsync(grid, image, token),
+            secondCache.WriteAsync(grid, image, token), secondCache.WriteAsync(detail, image, token));
+        Assert.All(accepted, item => Assert.True(item));
+        var published = await quota.GetSnapshotAsync(token);
+        Assert.True(published.IsKnown);
+        Assert.Equal(2L * image.Length, published.DiskPreviewBytes);
+        Assert.Equal(0, published.ReservedBytes);
+        Assert.Equal(image, await firstCache.ReadAsync(grid, size, token));
+
+        var removed = await reclaimer.ReclaimAsync(image.Length, 1, token);
+        Assert.Equal(image.Length, removed.RemovedBytes);
+        string missing = await firstCache.ContainsAsync(grid, size, token) ? detail : grid;
+        Assert.Null(await secondCache.ReadAsync(missing, size, token));
+        var reclaimed = await quota.GetSnapshotAsync(token);
+        Assert.True(reclaimed.IsKnown);
+        Assert.Equal(image.Length, reclaimed.DiskPreviewBytes);
+        Assert.Equal(0, reclaimed.ReservedBytes);
+        Assert.True(await secondCache.WriteAsync(missing, image, token));
+        Assert.Equal(image, await firstCache.ReadAsync(missing, size, token));
+    }
+
     [Fact]
     public async Task Bound_previews_report_unverified_visibility_for_both_overview_and_crop()
     {
@@ -34,7 +113,7 @@ public sealed partial class ConfigurationApiTests
     }
 
     [Fact]
-    public async Task Unbound_detail_preserves_retained_trash_previews_and_rechecks_viewer_access_before_304()
+    public async Task Unbound_detail_preserves_retained_trash_previews_and_checks_viewer_access_on_admission()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         var previews = new ControlledDetailPreview();
@@ -73,7 +152,8 @@ public sealed partial class ConfigurationApiTests
             member.Role = WorkspaceRole.Viewer;
             await database.SaveChangesAsync(token);
         };
-        await ExpectMissingAsync(path + "4096");
+        using (var admitted = await fixture.Client.GetAsync(path + "4096", token))
+            Assert.Equal(HttpStatusCode.NotModified, admitted.StatusCode);
         previews.BeforeReturn = null;
         await ExpectMissingAsync(path + "4095");
         await ExpectMissingAsync(path + "4096");
@@ -88,7 +168,7 @@ public sealed partial class ConfigurationApiTests
     }
 
     [Fact]
-    public async Task Detail_publication_rechecks_live_access_and_source_before_bytes_and_conditional_responses()
+    public async Task Detail_checks_current_access_on_admission_and_rechecks_before_generated_responses()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         var previews = new ControlledDetailPreview();
@@ -142,18 +222,30 @@ public sealed partial class ConfigurationApiTests
             member.IsActive = false;
             await database.SaveChangesAsync(token);
         };
+        using (var admitted = await fixture.Client.GetAsync(bound, token))
+            Assert.Equal(HttpStatusCode.NotModified, admitted.StatusCode);
+        previews.BeforeReturn = null;
         await ExpectDeniedAsync(bound, HttpStatusCode.Forbidden);
         member.IsActive = true;
         await database.SaveChangesAsync(token);
         previews.BeforeReturn = () => { clock.Advanced = true; return Task.CompletedTask; };
+        using (var admitted = await fixture.Client.GetAsync(path, token))
+            Assert.Equal(HttpStatusCode.NotModified, admitted.StatusCode);
+        previews.BeforeReturn = null;
         await ExpectDeniedAsync(path, HttpStatusCode.Unauthorized);
         clock.Advanced = false;
 
         var membership = database.CaptureAssets.Where(item => item.AssetId == primary);
         previews.BeforeReturn = () => membership.ExecuteUpdateAsync(update => update.SetProperty(item => item.IsPrimary, false), token);
-        await ExpectDeniedAsync(path, HttpStatusCode.NotFound);
+        using (var admitted = await fixture.Client.GetAsync(bound, token))
+            Assert.Equal(HttpStatusCode.NotModified, admitted.StatusCode);
+        previews.BeforeReturn = null;
+        await ExpectDeniedAsync(bound, HttpStatusCode.NotFound);
         await membership.ExecuteUpdateAsync(update => update.SetProperty(item => item.IsPrimary, true), token);
         previews.BeforeReturn = () => database.Set<WorkspaceViewerPolicyEntity>().ExecuteDeleteAsync(token);
+        using (var admitted = await fixture.Client.GetAsync(path, token))
+            Assert.Equal(HttpStatusCode.NotModified, admitted.StatusCode);
+        previews.BeforeReturn = null;
         await ExpectDeniedAsync(path, HttpStatusCode.ServiceUnavailable);
 
         async Task ExpectDeniedAsync(string url, HttpStatusCode expected)
@@ -174,7 +266,7 @@ public sealed partial class ConfigurationApiTests
 
     private sealed class UnavailableVisibleJpegResolver : IVisiblePrimaryJpegResolver
     {
-        public Task<PreviewSource?> ResolvePrimaryJpegAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash,
+        public Task<PreviewResolution> ResolvePreviewAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash,
             CancellationToken cancellationToken) => throw new IOException("Synthetic visibility failure.");
 
         public Task<Dictionary<Guid, Guid>> GetActivePrimaryJpegIdsAsync(Guid[] captureIds, WorkspaceAccessContext access,

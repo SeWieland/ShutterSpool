@@ -17,6 +17,15 @@ import 'package:shutterspool_mobile/ui/photo_widgets.dart';
 
 import '../integration_test/synthetic_workspace.dart' show previewBytes;
 
+Finder _namedPhoto(String name) => find.byWidgetPredicate(
+  (widget) => switch (widget) {
+    Text(data: final text) => text == name,
+    Semantics(properties: final semantics) => semantics.label == name,
+    _ => false,
+  },
+  description: 'photograph named $name',
+);
+
 final _origin = Uri.parse('https://photos.example');
 
 class _Session extends AuthSession {
@@ -493,7 +502,7 @@ void main() {
         );
         try {
           await _launch(tester, api, _Exporter());
-          if (detail) await _tap(tester, find.text('Amber.jpg'));
+          if (detail) await _tap(tester, _namedPhoto('Amber.jpg'));
           final photo = find.byWidgetPredicate(
             (widget) =>
                 widget is PhotoPreview &&
@@ -512,10 +521,11 @@ void main() {
           expect(_gridImage(tester, photo).image, isNotNull);
 
           withdrawn = true;
+          api.photos.first['retention'] = {'disposition': 'trash'};
           await tester.pump(const Duration(seconds: 40));
           await tester.pumpAndSettle();
           await tester.pump(const Duration(seconds: 5));
-          expect(requests, 3);
+          expect(requests, 2);
           expect(
             find.descendant(
               of: photo,
@@ -711,7 +721,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Amber.jpg'), findsOneWidget);
+          expect(_namedPhoto('Amber.jpg'), findsOneWidget);
 
           _lifecycle(tester, _background);
           session.nextBearerFailure = denied
@@ -720,13 +730,13 @@ void main() {
           final readsBeforeWake = accessReads;
           _lifecycle(tester, _foreground);
           await tester.pump();
-          expect(find.text('Amber.jpg'), findsNothing);
+          expect(_namedPhoto('Amber.jpg'), findsNothing);
           expect(accessReads, readsBeforeWake);
 
           await tester.pump(const Duration(seconds: 5));
           await tester.pumpAndSettle();
           expect(
-            find.text('Amber.jpg'),
+            _namedPhoto('Amber.jpg'),
             denied ? findsNothing : findsOneWidget,
           );
           expect(
@@ -771,12 +781,12 @@ void main() {
   testWidgets('idle refresh keeps the grid image and tile position', (
     tester,
   ) async {
-    final replacement = Completer<PreviewData>();
     var requests = 0;
     final api = _Api(
-      previewResponse: (id) async => id != 'amber' || ++requests == 1
-          ? (state: 'ready', bytes: previewBytes)
-          : replacement.future,
+      previewResponse: (id) async {
+        if (id == 'amber') requests++;
+        return (state: 'ready', bytes: previewBytes);
+      },
     );
     await _launch(tester, api, _Exporter());
     final photo = _preview('amber');
@@ -795,7 +805,7 @@ void main() {
     });
     await tester.pump();
     await tester.pump();
-    expect(requests, 2);
+    expect(requests, 1);
     expect(
       find.descendant(of: photo, matching: find.text('Loading preview')),
       findsNothing,
@@ -803,72 +813,83 @@ void main() {
     expect(_gridImage(tester, photo).image, same(pixels));
     expect(pendingRect, tile);
     expect(tester.getRect(photo), tile);
-    replacement.complete((state: 'ready', bytes: previewBytes));
-    await tester.pump();
     await tester.pump(const Duration(seconds: 40));
     await tester.pumpAndSettle();
-    expect(requests, 3);
+    expect(requests, 1);
     expect(_gridImage(tester, photo).image, same(pixels));
     expect(tester.getRect(photo), tile);
     await _exit(tester);
   });
 
-  testWidgets('replacement needs a decoded frame and withdrawal clears it', (
-    tester,
-  ) async {
-    var next = Future<PreviewData>.value((state: 'ready', bytes: previewBytes));
-    final api = _Api(
-      previewResponse: (id) => id == 'amber'
-          ? next
-          : Future.value((state: 'ready', bytes: previewBytes)),
-    );
-    await _launch(tester, api, _Exporter());
-    final photo = _preview('amber');
-    await _decodeGridPreview(tester, photo, previewBytes);
-    final pixels = _gridImage(tester, photo).image;
-    expect(pixels, isNotNull);
+  testWidgets(
+    'a source replacement clears the old frame before decoding the new one',
+    (tester) async {
+      var next = Future<PreviewData>.value((
+        state: 'ready',
+        bytes: previewBytes,
+      ));
+      final api = _Api(
+        previewResponse: (id) => id == 'amber'
+            ? next
+            : Future.value((state: 'ready', bytes: previewBytes)),
+      );
+      await _launch(tester, api, _Exporter());
+      final photo = _preview('amber');
+      await _decodeGridPreview(tester, photo, previewBytes);
+      final pixels = _gridImage(tester, photo).image;
+      expect(pixels, isNotNull);
 
-    final corrupt = Uint8List.fromList([0, 1, 2]);
-    next = Future.value((state: 'ready', bytes: corrupt));
-    await tester.pump(const Duration(seconds: 40));
-    await tester.pump();
-    var failed = false;
-    await _decodeGridPreview(
-      tester,
-      photo,
-      corrupt,
-      onError: (_, _) => failed = true,
-    );
-    expect(failed, isTrue);
-    expect(_gridImage(tester, photo).image, same(pixels));
+      api.photos.first['previewAssetId'] = 'replacement';
+      (api.photos.first['assets'] as List).clear();
+      final corrupt = Uint8List.fromList([0, 1, 2]);
+      next = Future.value((state: 'ready', bytes: corrupt));
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pump();
+      var failed = false;
+      await _decodeGridPreview(
+        tester,
+        photo,
+        corrupt,
+        onError: (_, _) => failed = true,
+      );
+      expect(failed, isTrue);
+      expect(
+        find.descendant(of: photo, matching: find.byType(RawImage)),
+        findsNothing,
+      );
 
-    final replacement = base64Decode(
-      'UklGRh4AAABXRUJQVlA4TBEAAAAvD8ACAAfQkZKXo/+BiOh/AAA=',
-    );
-    next = Future.value((state: 'ready', bytes: replacement));
-    await tester.pump(const Duration(seconds: 40));
-    await tester.pump();
-    expect(_gridImage(tester, photo).image, same(pixels));
-    await _decodeGridPreview(tester, photo, replacement);
-    expect(_gridImage(tester, photo).image, isNotNull);
-    expect(_gridImage(tester, photo).image, isNot(same(pixels)));
+      final replacement = base64Decode(
+        'UklGRh4AAABXRUJQVlA4TBEAAAAvD8ACAAfQkZKXo/+BiOh/AAA=',
+      );
+      api.photos.first['previewAssetId'] = 'third';
+      next = Future.value((state: 'ready', bytes: replacement));
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pump();
+      expect(
+        find.descendant(of: photo, matching: find.byType(RawImage)),
+        findsNothing,
+      );
+      await _decodeGridPreview(tester, photo, replacement);
+      expect(_gridImage(tester, photo).image, isNotNull);
+      expect(_gridImage(tester, photo).image, isNot(same(pixels)));
 
-    next = Future.value((state: 'unavailable', bytes: null));
-    await tester.pump(const Duration(seconds: 40));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: photo, matching: find.byType(RawImage)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: photo, matching: find.text('Preview unavailable')),
-      findsOneWidget,
-    );
-    await _exit(tester);
-  });
+      api.photos.first['retention'] = {'disposition': 'trash'};
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: photo, matching: find.byType(RawImage)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: photo, matching: find.text('Preview unavailable')),
+        findsOneWidget,
+      );
+      await _exit(tester);
+    },
+  );
 
   testWidgets(
-    'a generation retry after metadata refresh preserves the painted grid until source withdrawal',
+    'a warm grid survives a generation outage until its source is withdrawn',
     (tester) async {
       var outage = false;
       var requests = 0;
@@ -911,22 +932,18 @@ void main() {
       final revision = tester.widget<PhotoPreview>(photo).revision;
       expect(requests, 1);
 
-      // The test app has no native storage plug-in. The paint survives even
-      // after refresh clears the model's in-memory request cache.
+      // A metadata refresh should leave authorized cached pixels alone.
       outage = true;
       await tester.pump(const Duration(seconds: 40));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<PhotoPreview>(photo).revision,
-        greaterThan(revision),
-      );
-      expect(requests, 2);
+      expect(tester.widget<PhotoPreview>(photo).revision, revision);
+      expect(requests, 1);
       expect(_gridImage(tester, photo).image, same(frame));
 
       outage = false;
       await tester.pump(const Duration(seconds: 40));
       await tester.pumpAndSettle();
-      expect(requests, 3);
+      expect(requests, 1);
       expect(_gridImage(tester, photo).image, same(frame));
 
       api.photos.first['retention'] = {
@@ -939,7 +956,7 @@ void main() {
       await tester.pump(const Duration(seconds: 40));
       await tester.pumpAndSettle();
       expect(image, findsNothing);
-      expect(requests, 3);
+      expect(requests, 1);
       await _exit(tester);
     },
   );
@@ -947,12 +964,12 @@ void main() {
   testWidgets('a new arrival keeps the decoded frame on a moved tile', (
     tester,
   ) async {
-    final replacement = Completer<PreviewData>();
     var requests = 0;
     final api = _Api(
-      previewResponse: (id) async => id != 'amber' || ++requests == 1
-          ? (state: 'ready', bytes: previewBytes)
-          : replacement.future,
+      previewResponse: (id) async {
+        if (id == 'amber') requests++;
+        return (state: 'ready', bytes: previewBytes);
+      },
     );
     await _launch(tester, api, _Exporter());
     final photo = _preview('amber');
@@ -964,11 +981,10 @@ void main() {
     api.photos.insert(0, _photo('blue', 'Blue.jpg'));
     await tester.pump(const Duration(seconds: 40));
     await tester.pump();
-    expect(requests, 2);
+    expect(requests, 1);
     expect(tester.getRect(photo), isNot(originalSlot));
     expect(_gridImage(tester, photo).image, same(frame));
 
-    replacement.complete((state: 'ready', bytes: previewBytes));
     await _exit(tester);
   });
 
@@ -1008,48 +1024,53 @@ void main() {
     await _exit(tester);
   });
 
-  testWidgets('a preview authorization outage withdraws the visible grid', (
-    tester,
-  ) async {
-    var status = 200;
-    var reason = 'DEPENDENCY_UNAVAILABLE';
-    final api = _Api(
-      previewHttp: (_) async => status == 200
-          ? http.Response.bytes(
-              previewBytes,
-              200,
-              headers: {'content-type': 'image/webp'},
-            )
-          : http.Response(
-              jsonEncode({'status': status, 'errorCode': reason}),
-              status,
-              headers: {'content-type': 'application/problem+json'},
-            ),
-    );
-    await _launch(tester, api, _Exporter());
-    final photo = _preview('amber');
-    final image = find.descendant(of: photo, matching: find.byType(RawImage));
-    // HTTP creates a separate byte buffer, so let its image stream decode first.
-    for (var attempt = 0; attempt < 20 && image.evaluate().isEmpty; attempt++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+  testWidgets(
+    'membership denial withdraws the warm grid during a preview outage',
+    (tester) async {
+      var status = 200;
+      const reason = 'DEPENDENCY_UNAVAILABLE';
+      final api = _Api(
+        previewHttp: (_) async => status == 200
+            ? http.Response.bytes(
+                previewBytes,
+                200,
+                headers: {'content-type': 'image/webp'},
+              )
+            : http.Response(
+                jsonEncode({'status': status, 'errorCode': reason}),
+                status,
+                headers: {'content-type': 'application/problem+json'},
+              ),
       );
-      await tester.pump();
-    }
-    expect(_gridImage(tester, photo).image, isNotNull);
+      await _launch(tester, api, _Exporter());
+      final photo = _preview('amber');
+      final image = find.descendant(of: photo, matching: find.byType(RawImage));
+      // HTTP creates a separate byte buffer, so let its image stream decode first.
+      for (
+        var attempt = 0;
+        attempt < 20 && image.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(_gridImage(tester, photo).image, isNotNull);
 
-    status = 503;
-    await tester.pump(const Duration(seconds: 40));
-    await tester.pumpAndSettle();
-    expect(image, findsOneWidget);
+      status = 503;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(image, findsOneWidget);
 
-    reason = 'authorization-unavailable';
-    await tester.pump(const Duration(seconds: 40));
-    await tester.pumpAndSettle();
-    expect(photo, findsNothing);
-    expect(find.text('Workspace access is unavailable.'), findsOneWidget);
-    await _exit(tester);
-  });
+      api.workspaceAccess = false;
+      await tester.pump(const Duration(seconds: 40));
+      await tester.pumpAndSettle();
+      expect(photo, findsNothing);
+      expect(find.text('Workspace access is unavailable.'), findsOneWidget);
+      await _exit(tester);
+    },
+  );
 
   for (final demoted in [true, false]) {
     testWidgets(
@@ -1082,7 +1103,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(photo, findsNothing);
-        expect(find.text('Silver.raw'), findsNothing);
+        expect(_namedPhoto('Silver.raw'), findsNothing);
 
         newPage.complete({
           'items': api.photos.map(api._current).toList(),
@@ -1090,7 +1111,7 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(photo, findsNothing);
-        expect(find.text('Silver.raw'), findsOneWidget);
+        expect(_namedPhoto('Silver.raw'), findsOneWidget);
         expect(find.widgetWithText(AppBar, 'Studio'), findsOneWidget);
         await _exit(tester);
       },
@@ -1102,7 +1123,7 @@ void main() {
   ) async {
     final api = _Api(curator: true)..failFavoriteRefresh = true;
     await _launch(tester, api, _Exporter());
-    await _tap(tester, find.text('Amber.jpg'));
+    await _tap(tester, _namedPhoto('Amber.jpg'));
     await _tap(tester, find.byTooltip('Mark Favorite'));
     expect(api.commands.single.$1, 'favorite');
     expect(find.textContaining('out of date'), findsOneWidget);
@@ -1124,7 +1145,7 @@ void main() {
     await _launch(tester, api, _Exporter());
     final gate = api.pageGate = Completer<Json>();
     await tester.pump(const Duration(seconds: 40));
-    final tile = find.text('Amber.jpg');
+    final tile = _namedPhoto('Amber.jpg');
     await tester.tap(tile);
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tap(tile);
@@ -1153,7 +1174,7 @@ void main() {
     await _launch(tester, api, _Exporter());
     expect(find.byIcon(Icons.favorite_border), findsNothing);
     expect(find.byTooltip('Mark Favorite'), findsNothing);
-    final tile = find.text('Amber.jpg');
+    final tile = _namedPhoto('Amber.jpg');
     await tester.tap(tile);
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tap(tile);
@@ -1185,7 +1206,7 @@ void main() {
     expect(find.byTooltip('Mark Favorite'), findsNothing);
     expect(find.byTooltip('Remove Favorite'), findsNothing);
     expect(find.byIcon(Icons.favorite), findsOneWidget);
-    await _tap(tester, find.text('Amber.jpg'));
+    await _tap(tester, _namedPhoto('Amber.jpg'));
     expect(find.text('Photograph'), findsOneWidget);
     expect(api.commands, isEmpty);
     await _exit(tester);
@@ -1212,7 +1233,7 @@ void main() {
         MainApp(auth: auth, exporter: _Exporter(), apiFactory: (_, _) => api),
       );
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Amber.jpg'), findsNothing);
+      expect(_namedPhoto('Amber.jpg'), findsNothing);
       expect(loading, findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(layers, findsNWidgets(2));
@@ -1238,7 +1259,7 @@ void main() {
 
       restore.complete(true);
       await tester.pumpAndSettle();
-      expect(find.text('Amber.jpg'), findsOneWidget);
+      expect(_namedPhoto('Amber.jpg'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(loading, findsNothing);
       await _exit(tester);
@@ -1314,7 +1335,7 @@ void main() {
       await _launch(tester, api, exporter);
       expect(find.widgetWithText(AppBar, 'Studio'), findsOneWidget);
       expect(find.text('Select'), findsNothing);
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       expect(find.text('Curation'), findsNothing);
       await _tap(tester, find.text('Share JPEG'));
       expect(
@@ -1327,7 +1348,7 @@ void main() {
       expect(exporter.transfers, [('studio', 'amber', 'original-jpeg', true)]);
       expect(find.text('JPEG handed to the share sheet.'), findsOneWidget);
       await _tap(tester, find.byTooltip('Back'));
-      await _tap(tester, find.text('Silver.raw'));
+      await _tap(tester, _namedPhoto('Silver.raw'));
       expect(
         find.text(
           'JPEG export unavailable. This photograph has no primary JPEG.',
@@ -1345,7 +1366,7 @@ void main() {
       final api = _Api(allowExport: true);
       final exporter = _Exporter();
       await _launch(tester, api, exporter);
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       await _tap(tester, find.text('Download JPEG'));
       api.allowExport = false;
       await tester.pump(const Duration(seconds: 40));
@@ -1367,16 +1388,16 @@ void main() {
     (tester) async {
       final api = _Api();
       await _launch(tester, api, _Exporter());
-      expect(find.text('Amber.jpg'), findsOneWidget);
+      expect(_namedPhoto('Amber.jpg'), findsOneWidget);
       _lifecycle(tester, _background);
       final gate = api.pageGate = Completer<Json>();
       _lifecycle(tester, _foreground);
       await tester.pump();
-      expect(find.text('Amber.jpg'), findsNothing);
+      expect(_namedPhoto('Amber.jpg'), findsNothing);
       expect(find.text('Checking workspace access…'), findsOneWidget);
       gate.complete({'items': [], 'nextCursor': null});
       await tester.pumpAndSettle();
-      expect(find.text('Amber.jpg'), findsNothing);
+      expect(_namedPhoto('Amber.jpg'), findsNothing);
       expect(find.text('No photographs yet.'), findsOneWidget);
       await _exit(tester);
     },
@@ -1388,7 +1409,7 @@ void main() {
       final api = _Api(allowExport: true);
       final exporter = _Exporter()..handoffGate = Completer<void>();
       await _launch(tester, api, exporter);
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       await _tap(tester, find.text('Download JPEG'));
       await _tap(tester, find.text('Default JPEG'));
       expect(exporter.transfers, [('studio', 'amber', 'default-jpeg', false)]);
@@ -1409,7 +1430,7 @@ void main() {
       await tester.pump(const Duration(seconds: 40));
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Back'));
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       expect(find.text('Download JPEG'), findsOneWidget);
       expect(current(), isFalse);
       exporter.handoffGate!.complete();
@@ -1423,7 +1444,7 @@ void main() {
     (tester) async {
       final api = _Api(curator: true)..conflictOnce = true;
       await _launch(tester, api, _Exporter());
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       final tag = find.byType(TextField);
       await tester.ensureVisible(tag);
       await tester.enterText(tag, 'Pending tag');
@@ -1492,13 +1513,13 @@ void main() {
     (tester) async {
       final api = _Api(curator: true);
       await _launch(tester, api, _Exporter());
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       final input = find.byType(TextField);
       await tester.ensureVisible(input);
       await tester.enterText(input, 'Unfinished tag');
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Back'));
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       expect(
         tester.widget<TextField>(input).controller!.text,
         'Unfinished tag',
@@ -1530,7 +1551,7 @@ void main() {
       await tester.pump(const Duration(seconds: 40));
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Back'));
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       expect(tester.widget<TextField>(input).controller!.text, isEmpty);
       await _exit(tester);
     },
@@ -1542,7 +1563,7 @@ void main() {
       final api = _Api(curator: true)..conflictOnce = true;
       (api.photos.first['curation'] as Json)['held'] = true;
       await _launch(tester, api, _Exporter());
-      await _tap(tester, find.text('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
       await _tap(tester, find.text('Restore release policy'));
       expect(find.text('Current workflow: Held'), findsOneWidget);
       expect(find.text('Retry restore'), findsOneWidget);
@@ -1573,7 +1594,7 @@ void main() {
           },
         ];
       await _launch(tester, api, _Exporter());
-      await _tap(tester, find.text(fullName));
+      await _tap(tester, _namedPhoto(fullName));
       expect(tester.widget<Text>(find.text(fullName)).maxLines, isNull);
       expect(find.text('Riverside JPEG.jpg'), findsOneWidget);
       expect(find.text('Riverside Original.NEF'), findsOneWidget);
@@ -1594,8 +1615,8 @@ void main() {
       api.photos.add(_photo('blue', 'Blue.jpg'));
       await _launch(tester, api, _Exporter());
       await _tap(tester, find.text('Select'));
-      await _tap(tester, find.text('Amber.jpg'));
-      await _tap(tester, find.text('Silver.raw'));
+      await _tap(tester, _namedPhoto('Amber.jpg'));
+      await _tap(tester, _namedPhoto('Silver.raw'));
       await _tap(tester, find.text('Curate selected (2)'));
       await _tap(tester, find.text('Mark Favorite'));
       expect(api.photos.map(captureIsFavorite), [true, true, false]);

@@ -3,7 +3,7 @@ import { durationHours, originalRemovalScope, retentionTiming } from '../lib/ret
 import { api, cancellable, handleFailure } from '../lib/api';
 import { accessGeneration, onAccessLost } from '../lib/session';
 import { mayAdminister } from '../lib/workspace-access';
-const props = defineProps<{ online: boolean; generation: number; gridMaximumDimension?: number }>();
+const props = defineProps<{ online: boolean; generation: number }>();
 const emit = defineEmits<{ refresh: []; erased: [id: string]; storageSettings: [] }>();
 type TrashPage = NonNullable<Awaited<ReturnType<typeof api.management.trash.get>>>;
 type TrashItem = NonNullable<TrashPage['items']>[number];
@@ -141,7 +141,7 @@ onUnmounted(() => { disposed = true; sequence++; cancelLoad(); clearInterval(clo
         <div v-if="!loaded && busy" class="empty" aria-busy="true">Loading photographs you can recover…</div>
         <div v-else-if="loaded && !items.length" class="empty">Trash is empty. Photographs moved here can be restored until their recovery deadline.</div>
         <article v-for="item in items" :key="String(item.captureId)" class="trash-row">
-            <div class="trash-photo"><RetentionLifetime :evidence="item.retention" :now="now" details :stale="stale || !online" /><AuthorizedPreview :maximum-dimension="gridMaximumDimension" :capture-id="String(item.captureId)" profile="thumbnail" :name="item.displayName ?? 'Capture'" /></div>
+            <div class="trash-photo"><RetentionLifetime :evidence="item.retention" :now="now" details :stale="stale || !online" /><AuthorizedPreview :capture-id="String(item.captureId)" profile="thumbnail" :name="item.displayName ?? 'Capture'" /></div>
             <div><h3>{{ item.displayName ?? 'Photograph' }}</h3><p v-if="item.recoverableUntil">Restore before {{ item.recoverableUntil.toLocaleString() }}</p><p v-if="item.recoverableUntil && item.recoverableUntil.getTime() <= now">The recovery window has ended. Refresh to check whether removal has finished.</p>
                 <div class="actions"><button class="primary" :disabled="busy || stale || !online || mayAdminister && restoreHours == null || item.retention?.disposition !== 'trash' || !item.recoverableUntil || item.recoverableUntil.getTime() <= now" @click="act(item, false)">Restore photograph</button></div>
                 <RetentionDetails :evidence="item.retention" :now="now" :stale="stale || !online" />

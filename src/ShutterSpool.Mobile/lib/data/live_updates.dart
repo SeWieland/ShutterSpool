@@ -5,12 +5,22 @@ import 'api.dart';
 
 /// SignalR JSON over SSE. Hints always trigger authorized HTTP reconciliation.
 class LiveUpdates {
-  LiveUpdates(this.api, this.workspace, this.onHint, this.onConnection);
+  LiveUpdates(
+    this.api,
+    this.workspace,
+    this.onHint,
+    this.onConnection, {
+    this.onCaptureChanged,
+    this.onPreviewReady,
+  });
 
   final CompanionApi api;
   final String workspace;
   final void Function() onHint;
   final void Function(bool) onConnection;
+  final void Function()? onCaptureChanged;
+  final void Function(String capture, String source, String profile)?
+  onPreviewReady;
   _LiveAttempt? _attempt;
   Timer? _retry;
   bool _closed = false;
@@ -99,7 +109,27 @@ class LiveUpdates {
       } else if (attempt.connected &&
           value['type'] == 1 &&
           _hints.contains(value['target'])) {
-        onHint();
+        switch (value['target']) {
+          case 'captureChanged':
+            if (value['arguments'] case [
+              {'kind': 'preview-preparing' || 'preview-finished'},
+            ]) {
+              break;
+            }
+            (onCaptureChanged ?? onHint)();
+          case 'previewReady' when onPreviewReady != null:
+            if (value['arguments'] case [
+              {
+                'captureId': String capture,
+                'assetId': String source,
+                'profile': String profile,
+              },
+            ]) {
+              onPreviewReady!(capture, source, profile);
+            }
+          default:
+            onHint();
+        }
       }
     } catch (_) {
       _disconnect(attempt);

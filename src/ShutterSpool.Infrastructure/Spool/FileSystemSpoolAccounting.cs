@@ -69,7 +69,7 @@ internal sealed class FileSystemSpoolAccounting : ISpoolAccounting
                 Scan(root, files, reservedSpoolKeys, previewPath, ref visitedEntries, cancellationToken);
             }
 
-            Scan(new(previewRoot, SpoolQuotaFileCategory.DiskPreview, "previews"), files, null, null, ref visitedEntries, cancellationToken);
+            Scan(new(previewRoot, SpoolQuotaFileCategory.DiskPreview, "previews"), files, reservedSpoolKeys, null, ref visitedEntries, cancellationToken);
 
             (string? storageMarker, bool needsCommit) = ObserveStorageMarker(expectedStorageMarker, allowInitializeStorageMarker);
 
@@ -197,7 +197,10 @@ internal sealed class FileSystemSpoolAccounting : ISpoolAccounting
         if (skipDirectory is not null && string.Equals(NormalizePath(path), skipDirectory, PathComparison)) return;
         string relative = Path.GetRelativePath(root.Directory, path).Replace(Path.DirectorySeparatorChar, '/');
         string key = $"{root.KeyPrefix}/{relative}";
-        if (excludedKeys is not null && excludedKeys.Contains(key)) return;
+        // Count a staged preview against its reservation until the atomic rename makes it visible.
+        // A leftover staging file without an active reservation still consumes physical space.
+        if (excludedKeys is not null && excludedKeys.Contains(key)
+            && (root.Category != SpoolQuotaFileCategory.DiskPreview || key.EndsWith(".tmp", StringComparison.Ordinal))) return;
         FileAttributes attributes = File.GetAttributes(path);
         if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Managed spool storage contains a linked path.");
         if (attributes.HasFlag(FileAttributes.Directory))

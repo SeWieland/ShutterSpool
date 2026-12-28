@@ -49,17 +49,29 @@ public sealed record SpoolQuotaSettingsDto(int Revision, bool IsActive, long? Qu
         value.QuotaBytes, value.HighWatermarkBytes, value.RecoveryTargetBytes);
 }
 
-public sealed record PreviewCacheSettingsDto(string CacheMode, long MemoryCacheBytes)
+public sealed record PreviewSizeDto(int Width, int Height)
 {
-    internal PreviewCacheSettings ToApplication()
+    internal PreviewSize ToApplication() => new(Width, Height);
+    internal static PreviewSizeDto? From(PreviewSize? value) => value is null ? null : new(value.Width, value.Height);
+}
+
+public sealed record PreviewCacheSettingsDto(string CacheMode, long MemoryCacheBytes,
+    PreviewSizeDto? GridSize = null, PreviewSizeDto? DetailSize = null)
+{
+    internal PreviewCacheSettings ToApplication(PreviewCacheSettings current)
     {
-        if (CacheMode is not ("Disk" or "Memory")
-            || !Enum.TryParse(CacheMode, ignoreCase: false, out PreviewCacheMode mode))
-            throw new ArgumentOutOfRangeException(nameof(CacheMode), "Cache mode must be Disk or Memory.");
-        return new(mode, MemoryCacheBytes);
+        PreviewCacheMode mode = CacheMode switch
+        {
+            "Disk" => PreviewCacheMode.Disk,
+            "Memory" => PreviewCacheMode.Memory,
+            _ => throw new ArgumentException("Cache mode must be Disk or Memory."),
+        };
+        return new(mode, MemoryCacheBytes, GridSize?.ToApplication() ?? current.GridSize,
+            DetailSize?.ToApplication() ?? current.DetailSize);
     }
 
-    internal static PreviewCacheSettingsDto From(PreviewCacheSettings value) => new(value.CacheMode.ToString(), value.MemoryCacheBytes);
+    internal static PreviewCacheSettingsDto From(PreviewCacheSettings value) => new(value.CacheMode.ToString(),
+        value.MemoryCacheBytes, PreviewSizeDto.From(value.GridSize), PreviewSizeDto.From(value.DetailSize));
 }
 
 public sealed record RetentionSettingsRequest(int ExpectedSettingsRevision, int ExpectedQuotaRevision,
@@ -156,12 +168,13 @@ public sealed record CameraUploadSettingsResponse(long MaximumUploadBytes, int M
 
 public sealed record RetentionSettingsDocumentResponse(RetentionPolicyDto Settings, SpoolQuotaSettingsDto Quota,
     PreviewCacheSettingsDto PreviewCache, PreviewCacheSettingsDto EffectivePreviewCache, bool RestartRequired,
-    long? WorkspaceAllocatedBytes, CameraUploadSettingsResponse CameraUploads)
+    long? WorkspaceAllocatedBytes, CameraUploadSettingsResponse CameraUploads, long ServerMemoryCacheCeilingBytes)
 {
     internal static RetentionSettingsDocumentResponse From(RetentionSettingsDocument value, long allocation, CameraIngressSettings deployment) => new(
         RetentionPolicyDto.From(value.Settings), SpoolQuotaSettingsDto.From(value.Quota),
         PreviewCacheSettingsDto.From(value.PreviewCache), PreviewCacheSettingsDto.From(value.EffectivePreviewCache),
-        value.RestartRequired, allocation, CameraUploadSettingsResponse.From(deployment, value, allocation));
+        value.RestartRequired, allocation, CameraUploadSettingsResponse.From(deployment, value, allocation),
+        value.ServerMemoryCacheCeilingBytes);
 }
 
 public sealed record RetentionSettingsImpactResponse(DateTimeOffset AsOf, bool Complete, bool AccountingKnown,
@@ -213,7 +226,8 @@ public static class RetentionSettingsEndpoints
         {
             var current = await service.GetAsync(cancellationToken);
             RetentionSettingsImpact impact = await service.PreviewAsync(request.Settings.ToDomain(),
-                request.ProposedQuota(deployment, workspace.Required.AllocatedBytes, current), request.PreviewCache.ToApplication(), cancellationToken);
+                request.ProposedQuota(deployment, workspace.Required.AllocatedBytes, current),
+                request.PreviewCache.ToApplication(current.PreviewCache), cancellationToken);
             return Results.Ok(RetentionSettingsImpactResponse.From(impact));
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
@@ -232,7 +246,7 @@ public static class RetentionSettingsEndpoints
                     new(false, current, null, "REVISION_CONFLICT"), workspace.Required.AllocatedBytes, deployment));
             result = await service.UpdateAsync(request.ExpectedSettingsRevision, request.ExpectedQuotaRevision,
                 request.Settings.ToDomain(), request.ProposedQuota(deployment, workspace.Required.AllocatedBytes, current),
-                request.PreviewCache.ToApplication(), request.AcknowledgeImpact, cancellationToken);
+                request.PreviewCache.ToApplication(current.PreviewCache), request.AcknowledgeImpact, cancellationToken);
         }
         catch (ArgumentException exception) { return Invalid("settings", exception.Message); }
         RetentionSettingsUpdateResponse response = RetentionSettingsUpdateResponse.From(result, workspace.Required.AllocatedBytes, deployment);

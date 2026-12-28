@@ -10,7 +10,6 @@ const props = defineProps<{
     workflow?: CaptureCurationResponse | null;
     details: boolean;
     stale: boolean;
-    maximumDimension: number;
     camera: string;
 }>();
 const emit = defineEmits<{
@@ -39,7 +38,6 @@ const id = computed(() => String(props.capture.id));
                 :capture-id="id"
                 profile="thumbnail"
                 :name="capture.displayName ?? 'Capture'"
-                :maximum-dimension="maximumDimension"
                 :source-id="previewSourceId(capture)"
             />
             <div v-if="details" class="tile-information">

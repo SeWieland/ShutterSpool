@@ -1,4 +1,4 @@
-export const workspaceDefaults = { width: 'standard', motion: 'system', gridMaximumDimension: 512, detailMaximumDimension: 2048 };
+export const workspaceDefaults = { width: 'standard', motion: 'system' };
 export const appearanceDefaults = { density: 230, ratio: '4 / 3', fit: 'fill', details: true, sort: 'newest' };
 export function defaultFilters(curation = false) {
     return { workflows: curation ? ['Waiting'] : [] as string[], sourceIds: [] as string[], collectionIds: [] as string[], rating: null as number | null, ratingMaximum: null as number | null, labels: [] as string[], tag: '', favoritesOnly: false };
@@ -10,9 +10,6 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const object = (value: unknown) => isObject(value) ? value : {};
 const integer = (value: unknown, minimum: number, maximum: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= minimum && value <= maximum;
 const allowedString = (value: unknown, choices: readonly string[]): value is string => typeof value === 'string' && choices.includes(value);
-export function previewDimension(value: string | number) {
-    return String(value).trim() && integer(Number(value), 64, 4096) ? Number(value) : undefined;
-}
 export function decodePreferences(raw: string | null) {
     const value = defaultPreferences();
     if (raw === null) return { value, writable: true, notice: '' };
@@ -38,8 +35,6 @@ export function decodePreferences(raw: string | null) {
 function decodeWorkspace(source: Record<string, unknown>, target: typeof workspaceDefaults) {
     if (allowedString(source.width, ['standard', 'full'])) target.width = source.width;
     if (allowedString(source.motion, ['system', 'reduce', 'full'])) target.motion = source.motion;
-    for (const key of ['gridMaximumDimension', 'detailMaximumDimension'] as const)
-        if (integer(source[key], 64, 4096)) target[key] = source[key];
 }
 
 function decodeAppearance(source: Record<string, unknown>, target: typeof appearanceDefaults, legacy: boolean) {

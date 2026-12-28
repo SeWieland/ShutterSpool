@@ -253,6 +253,12 @@ class _CompanionHomeState extends State<CompanionHome> {
         (live) {
           if (current()) model.setLive(live);
         },
+        onCaptureChanged: () {
+          if (current()) model.captureChanged();
+        },
+        onPreviewReady: (capture, source, profile) {
+          if (current()) model.previewReady(capture, source, profile);
+        },
       );
       _live = connection;
       unawaited(connection.start());
@@ -322,7 +328,9 @@ class _CompanionHomeState extends State<CompanionHome> {
   @override
   Widget build(BuildContext context) {
     if (_restoring) {
-      return const Scaffold(body: SafeArea(child: Center(child: StartupLogo())));
+      return const Scaffold(
+        body: SafeArea(child: Center(child: StartupLogo())),
+      );
     }
 
     final model = _inbox;

@@ -11,6 +11,15 @@ internal static class PreviewCacheReclamation
     internal const int MaximumOutputBytes = 4 * 1024 * 1024;
     private const string LinkedPathFailureCode = "cache_reclaim_linked_path";
     private static readonly TimeSpan MaximumDuration = TimeSpan.FromSeconds(2);
+    // Fixed stripes bound memory while coordinating mutation of the same path across scoped cache instances.
+    // Readers never enter a stripe. The supported runtime owns this cache with one Server.
+    private static readonly SemaphoreSlim[] MutationGates = [.. Enumerable.Range(0, 257).Select(_ => new SemaphoreSlim(1, 1))];
+
+    public static SemaphoreSlim MutationGate(string path)
+    {
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        return MutationGates[(uint)comparer.GetHashCode(path) % MutationGates.Length];
+    }
 
     public static PreviewCacheReclaimResult Reclaim(string root, long maximumBytes, int maximumEntries,
         Stopwatch timer, CancellationToken cancellationToken)
@@ -110,39 +119,59 @@ internal static class PreviewCacheReclamation
         {
             scan.ThrowIfCancelled();
             if (scan.ReachedBound()) break;
-            FileAttributes attributes = File.GetAttributes(entry);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(entry); }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { continue; }
             if (attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 scan.FailureCode = LinkedPathFailureCode;
                 break;
             }
-            if (attributes.HasFlag(FileAttributes.Directory)) continue;
-
-            string filename = Path.GetFileName(entry);
-            if (!IsDerivativeFilename(filename)) continue;
-            var info = new FileInfo(entry);
-            long size = info.Length;
-            if (size > MaximumOutputBytes)
-            {
-                scan.FailureCode = "cache_reclaim_oversized_derivative";
-                break;
-            }
-
-            DateTime lastWriteUtc = info.LastWriteTimeUtc;
-            info.Refresh();
-            if (!info.Exists || info.Length != size || info.LastWriteTimeUtc != lastWriteUtc)
-            {
-                scan.MoreMayRemain = true;
+            if (attributes.HasFlag(FileAttributes.Directory) || !IsDerivativeFilename(Path.GetFileName(entry)))
                 continue;
-            }
-            candidates.Add(new(entry, size, lastWriteUtc));
+            Candidate? candidate = ReadStableCandidate(entry, scan);
+            if (scan.FailureCode is not null) break;
+            if (candidate is not null) candidates.Add(candidate);
         }
         return candidates;
+    }
+
+    private static Candidate? ReadStableCandidate(string path, CandidateScan scan)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) return null;
+        long size = info.Length;
+        if (size > MaximumOutputBytes)
+        {
+            scan.FailureCode = "cache_reclaim_oversized_derivative";
+            return null;
+        }
+
+        DateTime lastWriteUtc = info.LastWriteTimeUtc;
+        info.Refresh();
+        if (info.Exists && info.Length == size && info.LastWriteTimeUtc == lastWriteUtc)
+            return new(path, size, lastWriteUtc);
+
+        scan.MoreMayRemain = true;
+        return null;
     }
 
     private static bool IsLinked(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
 
     private static string? TryRemove(Candidate candidate, ref long removedBytes, ref int removedEntries,
+        ref bool moreMayRemain)
+    {
+        SemaphoreSlim gate = MutationGate(candidate.Path);
+        if (!gate.Wait(0))
+        {
+            moreMayRemain = true;
+            return null;
+        }
+        try { return TryRemoveCurrent(candidate, ref removedBytes, ref removedEntries, ref moreMayRemain); }
+        finally { gate.Release(); }
+    }
+
+    private static string? TryRemoveCurrent(Candidate candidate, ref long removedBytes, ref int removedEntries,
         ref bool moreMayRemain)
     {
         FileAttributes attributes;
@@ -162,6 +191,7 @@ internal static class PreviewCacheReclamation
             return null;
         }
 
+        FileSystemPreviewCache.EnsureSafePath(candidate.Path);
         File.Delete(candidate.Path);
         try
         {
@@ -176,17 +206,25 @@ internal static class PreviewCacheReclamation
         }
     }
 
-    public static bool IsDerivativeFilename(string filename)
+    public static bool IsDerivativeFilename(string filename) => TryGetDerivativeSize(filename, out _);
+
+    public static bool TryGetDerivativeSize(string filename, out PreviewSize size)
     {
+        size = new(0, 0);
         if (!filename.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) return false;
         string stem = filename[..^5];
         int separator = stem.LastIndexOf('-');
         if (separator <= 0) return false;
         string profile = stem[..separator];
         string[] dimensions = stem[(separator + 1)..].Split('x');
-        return profile is "grid" or "detail" && dimensions.Length == 2
+        if (profile is "grid" or "detail" && dimensions.Length == 2
             && int.TryParse(dimensions[0], out int width) && width is >= 64 and <= 4096
-            && int.TryParse(dimensions[1], out int height) && height is >= 64 and <= 4096;
+            && int.TryParse(dimensions[1], out int height) && height is >= 64 and <= 4096)
+        {
+            size = new(width, height);
+            return true;
+        }
+        return false;
     }
 
     private sealed record Candidate(string Path, long Size, DateTime LastWriteUtc);

@@ -4,13 +4,18 @@ using ShutterSpool.Infrastructure.Persistence;
 
 namespace ShutterSpool.Infrastructure.Preview;
 
-internal sealed class EfPreviewPrewarmStore(ShutterSpoolDbContext database) : IPreviewPrewarmStore
+internal sealed class PreviewPrewarmSchedule
+{
+    public PreviewProfile Next { get; set; }
+}
+
+internal sealed class EfPreviewPrewarmStore(ShutterSpoolDbContext database, PreviewPrewarmSchedule schedule) : IPreviewPrewarmStore
 {
     public async Task<PreviewPrewarmWork?> ClaimAsync(PreviewSettings settings, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (settings.PrewarmMode == PreviewPrewarmMode.Off) return null;
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        // One background generation across replicas leaves Imaginary capacity for interactive misses.
+        // Keep one live claim per workspace to bound its original-lock database usage.
         bool coordinator = await database.Database.SqlQueryRaw<bool>(
             "SELECT pg_try_advisory_xact_lock(hashtextextended('shutterspool-preview-prewarm', 0)) AS \"Value\"")
             .SingleAsync(cancellationToken);
@@ -33,7 +38,8 @@ internal sealed class EfPreviewPrewarmStore(ShutterSpoolDbContext database) : IP
                 OR job."State" IN ('Complete', 'Invalid') AND (
                     job."CompletedWidth" IS DISTINCT FROM CASE WHEN job."Profile" = 'Grid' THEN {settings.GridWidth} ELSE {settings.DetailWidth} END
                     OR job."CompletedHeight" IS DISTINCT FROM CASE WHEN job."Profile" = 'Grid' THEN {settings.GridHeight} ELSE {settings.DetailHeight} END))
-            ORDER BY CASE WHEN job."Profile" = 'Grid' THEN 0 ELSE 1 END, asset."IngestedAt" DESC
+            ORDER BY CASE WHEN job."Profile" = {schedule.Next.ToString()} THEN 0 ELSE 1 END,
+                     asset."IngestedAt" DESC, job."AssetId"
             FOR UPDATE OF job SKIP LOCKED
             LIMIT 1
             """).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
@@ -58,6 +64,9 @@ internal sealed class EfPreviewPrewarmStore(ShutterSpoolDbContext database) : IP
                 "LeaseUntil" = {now + leaseDuration}, "RetryAt" = NULL
             WHERE "AssetId" = {candidate.AssetId} AND "Profile" = {candidate.Profile}
             """, cancellationToken);
+        // The advisory transaction lock serializes claims. Prefer the other profile on the next
+        // claim, while still allowing either profile to advance when the other has no eligible work.
+        schedule.Next = profile == PreviewProfile.Grid ? PreviewProfile.Detail : PreviewProfile.Grid;
         await transaction.CommitAsync(cancellationToken);
         return new(candidate.AssetId, candidate.CaptureId, profile, leaseId, attempts, size);
     }

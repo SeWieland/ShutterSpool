@@ -301,42 +301,41 @@ void main() {
     expect(store.pixels['one']!.keys, ['grid', 'detail']);
   });
 
-  test(
-    'withdrawn source and late local reads cannot display stale pixels',
-    () async {
-      final store = _Store();
-      var source = 'old';
-      final api = FakeApi()
-        ..respond = (_, path, _, _, _) async {
-          return path.endsWith('/access')
-              ? {
-                  ...curator,
-                  'viewerPolicy': {
-                    'requireDeviceUnlockForOfflineBrowsing': false,
-                  },
-                }
-              : inboxPage([photo('one', source)]);
-        }
-        ..photo = (_, _, _) async =>
-            (state: 'ready', bytes: Uint8List.fromList([1]));
-      final model = InboxModel(api, offlineStore: store, identity: identity);
-      addTearDown(model.dispose);
-      await model.choose(workspace);
-      final frame = await model.preview('one');
-      await model.admitDisplayed('one', frame.bytes!, sourceAssetId: 'old');
-      await model.refresh();
-      store.reading = Completer<Uint8List?>();
-      final pending = model.preview('one');
-      source = 'new';
-      await model.refresh();
-      store.reading!.complete(Uint8List.fromList([1]));
-      store.reading = null;
-      expect((await pending).state, 'discarded');
-      expect(store.pixels, isEmpty);
-      api.photo = (_, _, _) async => (state: 'unavailable', bytes: null);
-      expect((await model.preview('one')).bytes, isNull);
-    },
-  );
+  test('withdrawn source and late local reads cannot display stale pixels', () async {
+    final store = _Store();
+    var source = 'old';
+    final api = FakeApi()
+      ..respond = (_, path, _, _, _) async {
+        return path.endsWith('/access')
+            ? {
+                ...curator,
+                'viewerPolicy': {
+                  'requireDeviceUnlockForOfflineBrowsing': false,
+                },
+              }
+            : inboxPage([photo('one', source)]);
+      }
+      ..photo = (_, _, _) async =>
+          (state: 'ready', bytes: Uint8List.fromList([1]));
+    final model = InboxModel(api, offlineStore: store, identity: identity);
+    addTearDown(model.dispose);
+    await model.choose(workspace);
+    final frame = await model.preview('one');
+    await model.admitDisplayed('one', frame.bytes!, sourceAssetId: 'old');
+    await model.refresh();
+    // Simulate eviction from the in-memory cache to exercise the stored frame.
+    model.previews.clear();
+    store.reading = Completer<Uint8List?>();
+    final pending = model.preview('one');
+    source = 'new';
+    await model.refresh();
+    store.reading!.complete(Uint8List.fromList([1]));
+    store.reading = null;
+    expect((await pending).state, 'discarded');
+    expect(store.pixels, isEmpty);
+    api.photo = (_, _, _) async => (state: 'unavailable', bytes: null);
+    expect((await model.preview('one')).bytes, isNull);
+  });
 
   test(
     'a preview transport failure leaves the authorized page usable',

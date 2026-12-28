@@ -1485,6 +1485,15 @@ export function createPreviewCacheSettingsDtoFromDiscriminatorValue(parseNode: P
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {PreviewSizeDto}
+ */
+// @ts-ignore
+export function createPreviewSizeDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoPreviewSizeDto;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {PrivacyErasureAssetResponse}
  */
 // @ts-ignore
@@ -3365,7 +3374,21 @@ export function deserializeIntoPreservationHoldResponse(preservationHoldResponse
 export function deserializeIntoPreviewCacheSettingsDto(previewCacheSettingsDto: Partial<PreviewCacheSettingsDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
         "cacheMode": n => { previewCacheSettingsDto.cacheMode = n.getStringValue(); },
+        "detailSize": n => { previewCacheSettingsDto.detailSize = n.getObjectValue<PreviewSizeDto>(createPreviewSizeDtoFromDiscriminatorValue); },
+        "gridSize": n => { previewCacheSettingsDto.gridSize = n.getObjectValue<PreviewSizeDto>(createPreviewSizeDtoFromDiscriminatorValue); },
         "memoryCacheBytes": n => { previewCacheSettingsDto.memoryCacheBytes = n.getNumberValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param PreviewSizeDto The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoPreviewSizeDto(previewSizeDto: Partial<PreviewSizeDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "height": n => { previewSizeDto.height = n.getNumberValue(); },
+        "width": n => { previewSizeDto.width = n.getNumberValue(); },
     }
 }
 /**
@@ -3709,6 +3732,7 @@ export function deserializeIntoRetentionSettingsDocumentResponse(retentionSettin
         "previewCache": n => { retentionSettingsDocumentResponse.previewCache = n.getObjectValue<PreviewCacheSettingsDto>(createPreviewCacheSettingsDtoFromDiscriminatorValue); },
         "quota": n => { retentionSettingsDocumentResponse.quota = n.getObjectValue<SpoolQuotaSettingsDto>(createSpoolQuotaSettingsDtoFromDiscriminatorValue); },
         "restartRequired": n => { retentionSettingsDocumentResponse.restartRequired = n.getBooleanValue(); },
+        "serverMemoryCacheCeilingBytes": n => { retentionSettingsDocumentResponse.serverMemoryCacheCeilingBytes = n.getNumberValue(); },
         "settings": n => { retentionSettingsDocumentResponse.settings = n.getObjectValue<RetentionPolicyDto>(createRetentionPolicyDtoFromDiscriminatorValue); },
         "workspaceAllocatedBytes": n => { retentionSettingsDocumentResponse.workspaceAllocatedBytes = n.getNumberValue(); },
     }
@@ -5295,9 +5319,27 @@ export interface PreviewCacheSettingsDto extends Parsable {
      */
     cacheMode?: string | null;
     /**
+     * The detailSize property
+     */
+    detailSize?: PreviewSizeDto | null;
+    /**
+     * The gridSize property
+     */
+    gridSize?: PreviewSizeDto | null;
+    /**
      * The memoryCacheBytes property
      */
     memoryCacheBytes?: number | null;
+}
+export interface PreviewSizeDto extends Parsable {
+    /**
+     * The height property
+     */
+    height?: number | null;
+    /**
+     * The width property
+     */
+    width?: number | null;
 }
 export interface PrivacyErasureAssetResponse extends Parsable {
     /**
@@ -5796,6 +5838,10 @@ export interface RetentionSettingsDocumentResponse extends Parsable {
      * The restartRequired property
      */
     restartRequired?: boolean | null;
+    /**
+     * The serverMemoryCacheCeilingBytes property
+     */
+    serverMemoryCacheCeilingBytes?: number | null;
     /**
      * The settings property
      */
@@ -7300,7 +7346,21 @@ export function serializePreservationHoldResponse(writer: SerializationWriter, p
 export function serializePreviewCacheSettingsDto(writer: SerializationWriter, previewCacheSettingsDto: Partial<PreviewCacheSettingsDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!previewCacheSettingsDto || isSerializingDerivedType) { return; }
     writer.writeStringValue("cacheMode", previewCacheSettingsDto.cacheMode);
+    writer.writeObjectValue<PreviewSizeDto>("detailSize", previewCacheSettingsDto.detailSize, serializePreviewSizeDto);
+    writer.writeObjectValue<PreviewSizeDto>("gridSize", previewCacheSettingsDto.gridSize, serializePreviewSizeDto);
     writer.writeNumberValue("memoryCacheBytes", previewCacheSettingsDto.memoryCacheBytes);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param PreviewSizeDto The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializePreviewSizeDto(writer: SerializationWriter, previewSizeDto: Partial<PreviewSizeDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!previewSizeDto || isSerializingDerivedType) { return; }
+    writer.writeNumberValue("height", previewSizeDto.height);
+    writer.writeNumberValue("width", previewSizeDto.width);
 }
 /**
  * Serializes information the current object
@@ -7644,6 +7704,7 @@ export function serializeRetentionSettingsDocumentResponse(writer: Serialization
     writer.writeObjectValue<PreviewCacheSettingsDto>("previewCache", retentionSettingsDocumentResponse.previewCache, serializePreviewCacheSettingsDto);
     writer.writeObjectValue<SpoolQuotaSettingsDto>("quota", retentionSettingsDocumentResponse.quota, serializeSpoolQuotaSettingsDto);
     writer.writeBooleanValue("restartRequired", retentionSettingsDocumentResponse.restartRequired);
+    writer.writeNumberValue("serverMemoryCacheCeilingBytes", retentionSettingsDocumentResponse.serverMemoryCacheCeilingBytes);
     writer.writeObjectValue<RetentionPolicyDto>("settings", retentionSettingsDocumentResponse.settings, serializeRetentionPolicyDto);
     writer.writeNumberValue("workspaceAllocatedBytes", retentionSettingsDocumentResponse.workspaceAllocatedBytes);
 }

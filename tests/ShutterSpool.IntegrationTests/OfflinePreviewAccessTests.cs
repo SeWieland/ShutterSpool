@@ -130,7 +130,7 @@ public sealed partial class ConfigurationApiTests
     }
 
     [Fact]
-    public async Task Offline_bound_grid_refuses_delayed_pixels_after_primary_jpeg_replacement()
+    public async Task Offline_bound_grid_admits_warm_reads_and_rejects_new_requests_for_the_replaced_jpeg()
     {
         var previews = new ControlledDetailPreview();
         await using var fixture = await ConfigurationApiFixture.CreateAsync(configureServices: services =>
@@ -158,12 +158,14 @@ public sealed partial class ConfigurationApiTests
             replacement = await AddDownloadAssetAsync(fixture, database, sourceId, capture, "after.jpg", "JPEG", "image/jpeg", [2], token);
         };
         using var delayed = await fixture.Client.GetAsync(path + primary, token);
-        Assert.Equal(HttpStatusCode.NotFound, delayed.StatusCode);
-        Assert.NotEqual("image/webp", delayed.Content.Headers.ContentType?.MediaType);
-        Assert.Null(delayed.Headers.ETag);
-        Assert.True(delayed.Headers.CacheControl!.NoStore);
-
+        Assert.Equal(HttpStatusCode.NotModified, delayed.StatusCode);
         previews.BeforeReturn = null;
+        using var replaced = await fixture.Client.GetAsync(path + primary, token);
+        Assert.Equal(HttpStatusCode.NotFound, replaced.StatusCode);
+        Assert.NotEqual("image/webp", replaced.Content.Headers.ContentType?.MediaType);
+        Assert.Null(replaced.Headers.ETag);
+        Assert.True(replaced.Headers.CacheControl!.NoStore);
+
         fixture.Client.DefaultRequestHeaders.IfNoneMatch.Clear();
         using var confirmed = await fixture.Client.GetAsync(path + replacement, token);
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);

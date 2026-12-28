@@ -106,7 +106,8 @@ public interface ISpoolQuotaStore
     Task<long> GrowCameraGrantAsync(Guid operationId, long writtenBytes, long maximumBytes, CancellationToken cancellationToken);
     Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys,
         long reservedBytes, long writtenBytes, long filesystemReservedBytes, CancellationToken cancellationToken);
-    Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken);
+    Task<bool> PublishReservedPreviewAsync(Guid operationId, long actualBytes, Action publish,
+        CancellationToken cancellationToken);
     Task ReleaseUnadmittedReservationAsync(Guid operationId, CancellationToken cancellationToken);
     Task ReleaseReservationAsync(Guid operationId, CancellationToken cancellationToken);
     Task ReconcileReservationsAsync(CancellationToken cancellationToken);

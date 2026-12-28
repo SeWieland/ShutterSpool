@@ -58,7 +58,8 @@ public sealed class PreviewPrewarmPostgresTests
             Assert.Equal(1, await database.Database.SqlQueryRaw<int>("SELECT count(*)::integer AS \"Value\" FROM captures").SingleAsync(TestContext.Current.CancellationToken));
 
             var settings = new PreviewSettings { PrewarmMode = PreviewPrewarmMode.Off };
-            var store = new EfPreviewPrewarmStore(database);
+            Assert.Equal(PreviewPrewarmMode.Full, new PreviewSettings().PrewarmMode);
+            var store = new EfPreviewPrewarmStore(database, new());
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Assert.Null(await store.ClaimAsync(settings, now, TestContext.Current.CancellationToken));
 
@@ -102,7 +103,7 @@ public sealed class PreviewPrewarmPostgresTests
 
             // A new store instance sees the durable retry after the outage.
             await using var restarted = new ShutterSpoolDbContext(options);
-            var restartedStore = new EfPreviewPrewarmStore(restarted);
+            var restartedStore = new EfPreviewPrewarmStore(restarted, new());
             PreviewPrewarmWork retried = Assert.IsType<PreviewPrewarmWork>(await restartedStore.ClaimAsync(settings, now.AddMinutes(1), TestContext.Current.CancellationToken));
             Assert.Equal(detail.AssetId, retried.AssetId);
             handler.MalformedNext = true;
@@ -115,6 +116,8 @@ public sealed class PreviewPrewarmPostgresTests
             Assert.Equal(4, handler.Requests);
             Assert.Equal(PreviewState.Ready, (await previews.GetAsync(recoveredOutput.CaptureId, PreviewProfile.Detail,
                 cancellationToken: TestContext.Current.CancellationToken)).State);
+            Assert.Equal(PreviewState.Ready, (await previews.GetAsync(recoveredOutput.CaptureId, PreviewProfile.Grid,
+                cancellationToken: TestContext.Current.CancellationToken)).State);
             Assert.Equal(4, handler.Requests);
 
             settings.GridWidth = 640;
@@ -122,11 +125,12 @@ public sealed class PreviewPrewarmPostgresTests
             settings.GenerationTimeoutSeconds = 600;
             PreviewPrewarmWork interrupted = Assert.IsType<PreviewPrewarmWork>(await store.ClaimAsync(settings, now.AddMinutes(3), TestContext.Current.CancellationToken));
             Assert.Equal(PreviewProfile.Grid, interrupted.Profile);
+            Assert.Equal(new PreviewSize(640, 480), interrupted.Size);
             await using var competingDatabase = new ShutterSpoolDbContext(options);
-            var competingStore = new EfPreviewPrewarmStore(competingDatabase);
+            var competingStore = new EfPreviewPrewarmStore(competingDatabase, new());
             Assert.Null(await competingStore.ClaimAsync(settings, now.AddMinutes(9), TestContext.Current.CancellationToken));
             await using var recoveryDatabase = new ShutterSpoolDbContext(options);
-            var recoveryStore = new EfPreviewPrewarmStore(recoveryDatabase);
+            var recoveryStore = new EfPreviewPrewarmStore(recoveryDatabase, new());
             PreviewPrewarmWork recovered = Assert.IsType<PreviewPrewarmWork>(await recoveryStore.ClaimAsync(settings, now.AddMinutes(26), TestContext.Current.CancellationToken));
             Assert.Equal(interrupted.AssetId, recovered.AssetId);
             Assert.False(await store.FinishAsync(interrupted, PreviewWarmOutcome.Ready, now.AddMinutes(26), TestContext.Current.CancellationToken));
@@ -154,6 +158,33 @@ public sealed class PreviewPrewarmPostgresTests
             Assert.Null(await store.ClaimAsync(settings, now.AddDays(1), TestContext.Current.CancellationToken));
             Assert.Equal(5, handler.Requests);
             Assert.Equal(invalid, await File.ReadAllBytesAsync(Path.Combine(root, invalidKey), TestContext.Current.CancellationToken));
+
+            // An older Detail backlog competes with new Grid jobs. A claim following Grid must
+            // take Detail, even if a newer JPEG committed between the two claims.
+            await AddGroupedJpegAsync("earlier.jpg");
+            Guid fresh = await AddGroupedJpegAsync("fresh.jpg");
+            settings.PrewarmMode = PreviewPrewarmMode.Full;
+            var burstStore = new EfPreviewPrewarmStore(database, new());
+            DateTimeOffset burstTime = now.AddDays(2);
+            PreviewPrewarmWork nextGrid = Assert.IsType<PreviewPrewarmWork>(
+                await burstStore.ClaimAsync(settings, burstTime, TestContext.Current.CancellationToken));
+            Assert.Equal(PreviewProfile.Grid, nextGrid.Profile);
+            Assert.Equal(fresh, nextGrid.AssetId);
+            Assert.True(await burstStore.FinishAsync(nextGrid, PreviewWarmOutcome.Ready, burstTime, TestContext.Current.CancellationToken));
+            Guid latest = await AddGroupedJpegAsync("latest.jpg");
+            PreviewPrewarmWork nextDetail = Assert.IsType<PreviewPrewarmWork>(
+                await burstStore.ClaimAsync(settings, burstTime, TestContext.Current.CancellationToken));
+            Assert.Equal(PreviewProfile.Detail, nextDetail.Profile);
+            Assert.Equal(latest, nextDetail.AssetId);
+
+            async Task<Guid> AddGroupedJpegAsync(string name)
+            {
+                Guid id = Guid.NewGuid();
+                await AddJpegAsync(database, id, sourceId, $"spool/{id:N}", name);
+                Assert.True(await new CaptureGroupingService(new EfCaptureGroupingStore(database))
+                    .ProcessOneAsync(TestContext.Current.CancellationToken));
+                return id;
+            }
         }
         finally
         {

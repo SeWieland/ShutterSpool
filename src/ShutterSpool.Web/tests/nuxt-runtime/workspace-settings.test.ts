@@ -32,23 +32,17 @@ async function selectGallery(w: Workspace, ids: string[]) {
     for (const id of ids.slice(1)) await w.select(id);
 }
 
-test('numeric preview editing retains applied dimensions until a valid blur or Enter commit', async () => {
-    const records = storage();
+test('workspace settings ignore legacy preview sizes and retain other browser preferences', async () => {
+    const saved = defaultPreferences();
+    const records = storage(JSON.stringify({ ...saved, workspace: { width: 'full', motion: 'system',
+        gridMaximumDimension: 1024, detailMaximumDimension: 3072 } }));
     const w = await mountWorkspace();
     await settings(w);
-    const input = w.view.get<HTMLInputElement>('#preference-gridMaximumDimension');
-    for (const value of ['', '9', '512.5', '4097']) {
-        await input.setValue(value);
-        await input.trigger('blur');
-        expect(w.view.get('#preference-gridMaximumDimension-error').text()).toMatch(/64 to 4096/);
-        expect(records.setItem).not.toHaveBeenCalled();
-    }
-    await input.setValue('1024');
-    expect(records.setItem).not.toHaveBeenCalled();
-    await input.trigger('keydown', { key: 'Enter' });
+    expect(w.view.text()).not.toContain('Preview quality');
+    expect(width(w).element.value).toBe('full');
+    await motion(w).setValue('reduce');
     await w.view.get('main').trigger('focusout');
-    expect(w.view.find('#preference-gridMaximumDimension-error').exists()).toBe(false);
-    expect(JSON.parse(records.records.get(key)!).workspace.gridMaximumDimension).toBe(1024);
+    expect(JSON.parse(records.records.get(key)!).workspace).toEqual({ width: 'full', motion: 'reduce' });
 });
 
 test('corrupt or future preferences do not write during hydration, and failed migration keeps the old record', async () => {

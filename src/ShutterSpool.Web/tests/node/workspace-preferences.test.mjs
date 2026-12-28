@@ -1,9 +1,9 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { decodePreferences, previewDimension } from '../../app/lib/workspace-preferences.ts';
+import { decodePreferences } from '../../app/lib/workspace-preferences.ts';
 test('legacy appearance migrates into independent scopes and retains validated filters only', () => {
     const result = decodePreferences(JSON.stringify({ appearance: { density: 'dense', width: 'full', details: false, motion: 'reduce', sort: 'oldest', gridMaximumDimension: 768, secret: 'discard' }, filters: { Gallery: { sourceId: 'source', workflow: 'All', tag: 'bounded', collectionIds: ['collection', 7] } }, selection: ['private'] }));
-    assert.equal(result.value.workspace.width, 'full'); assert.equal(result.value.workspace.gridMaximumDimension, 768);
+    assert.equal(result.value.workspace.width, 'full'); assert.equal(Object.hasOwn(result.value.workspace, "gridMaximumDimension"), false);
     assert.equal(result.value.appearances.Gallery.density, 170); assert.equal(result.value.appearances.Curation.sort, 'oldest');
     result.value.appearances.Gallery.details = true; assert.equal(result.value.appearances.Curation.details, false);
     assert.equal(result.value.filters.Gallery.sourceIds[0], 'source'); assert.equal(result.value.filters.Gallery.collectionIds.length, 1);
@@ -11,7 +11,7 @@ test('legacy appearance migrates into independent scopes and retains validated f
 });
 test('current records win and invalid fields fall back independently', () => {
     const first = decodePreferences(JSON.stringify({ version: 2, workspace: { width: 'full', gridMaximumDimension: 12 }, appearances: { Gallery: { density: 420, fit: 'fit' }, Curation: { density: 999 } }, appearance: { density: 100, motion: 'full' } }));
-    assert.equal(first.value.workspace.width, 'full'); assert.equal(first.value.workspace.motion, 'system'); assert.equal(first.value.workspace.gridMaximumDimension, 512);
+    assert.equal(first.value.workspace.width, 'full'); assert.equal(first.value.workspace.motion, 'system'); assert.equal(Object.hasOwn(first.value.workspace, "gridMaximumDimension"), false);
     assert.equal(first.value.appearances.Gallery.density, 420); assert.equal(first.value.appearances.Curation.density, 230);
     assert.equal(JSON.stringify(decodePreferences(JSON.stringify(first.value)).value), JSON.stringify(first.value));
 });
@@ -39,8 +39,4 @@ test('filter decoding rejects nested values and retains missing or invalid workf
         assert.deepEqual(Array.from(decoded.value.filters.Curation.workflows), expected);
     }
     assert.deepEqual(Array.from(decodePreferences('{"version":2,"filters":{"Curation":{"workflow":"All"}}}').value.filters.Curation.workflows), ['Waiting']);
-});
-test('preview dimensions commit only complete bounded integers', () => {
-    for (const value of ['', ' ', '63', '4097', '512.5', 'Infinity', 'NaN', 9, 512.5]) assert.equal(previewDimension(value), undefined, String(value));
-    for (const value of ['64', '512', '4096', 1024]) assert.equal(previewDimension(value), Number(value));
 });

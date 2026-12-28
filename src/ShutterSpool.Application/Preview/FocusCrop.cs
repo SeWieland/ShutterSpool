@@ -6,7 +6,8 @@ public sealed record FocusCrop(byte[] Png, PreviewSize Source, int Left, int Top
 
 public interface IVisiblePrimaryJpegResolver
 {
-    Task<PreviewSource?> ResolvePrimaryJpegAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash, CancellationToken token);
+    Task<PreviewResolution> ResolvePreviewAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash,
+        CancellationToken cancellationToken);
     Task<Dictionary<Guid, Guid>> GetActivePrimaryJpegIdsAsync(Guid[] captureIds, WorkspaceAccessContext access,
         CancellationToken cancellationToken);
 }

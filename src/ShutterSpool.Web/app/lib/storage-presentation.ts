@@ -27,8 +27,9 @@ const quotaEffect = 'The saved limit controls admission immediately. New uploads
 const ageEffect = 'Applies to future arrivals. Existing photographs retain their saved cleanup schedules.';
 const recoveryEffect = 'Applies to subsequent actions. Existing recovery and protection commitments stay unchanged.';
 const previewEffect = 'A server restart is required. Memory mode does not remove existing disk previews.';
+const previewSizeEffect = 'New preview sizes apply after a server restart.';
 const cameraEffect = 'Applies to new camera uploads. Each upload reserves more space as it needs it.';
-export type SettingFormat = 'boolean' | 'bytes' | 'camera-bytes' | 'count' | 'duration' | 'cache';
+export type SettingFormat = 'boolean' | 'bytes' | 'camera-bytes' | 'count' | 'duration' | 'cache' | 'preview-size' | 'preview-bytes';
 type SettingField = readonly [path: string, label: string, format: SettingFormat, effect: string];
 const cameraPreferences = {
     'cameraUploads.maximumUploadBytes': 'cameraUploads.preferredMaximumUploadBytes',
@@ -45,13 +46,19 @@ const fields: readonly SettingField[] = [
     ['cameraUploads.maximumUploadBytes', 'Maximum file size', 'camera-bytes', cameraEffect],
     ['cameraUploads.maximumConcurrentTransfers', 'Simultaneous uploads', 'count', cameraEffect],
     ['cameraUploads.initialUploadBytes', 'Upload start size', 'camera-bytes', cameraEffect],
-    ['previewCache.cacheMode', 'Preview storage', 'cache', previewEffect], ['previewCache.memoryCacheBytes', 'Preview memory budget', 'bytes', previewEffect],
+    ['previewCache.cacheMode', 'Preview storage', 'cache', previewEffect], ['previewCache.memoryCacheBytes', 'Preview memory budget', 'preview-bytes', previewEffect],
+    ['previewCache.gridSize', 'Grid size', 'preview-size', previewSizeEffect],
+    ['previewCache.detailSize', 'Detail size', 'preview-size', previewSizeEffect],
     ...([['confirmed', 'Confirmed deliveries'], ['noDelivery', 'No delivery intended'], ['waiting', 'Waiting or unmatched'], ['heldOrUnfinished', 'Held or unfinished']] as const).flatMap<SettingField>(([key, label]) => [
         [`settings.${key}.pressureAge`, `${label} · space-saving age`, 'duration', ageEffect],
         [`settings.${key}.ordinaryAge`, `${label} · regular age`, 'duration', ageEffect],
     ]),
 ];
 function comparisonValue(format: SettingFormat, value: unknown) {
+    if (format === 'preview-size' && value != null) {
+        const { width, height } = object(value);
+        return `${width} × ${height}`;
+    }
     return format === 'duration' && typeof value === 'string' ? durationHours(value) ?? value : value;
 }
 function settingEffect(path: string, format: SettingFormat, explanation: string, previous: unknown, proposed: unknown) {

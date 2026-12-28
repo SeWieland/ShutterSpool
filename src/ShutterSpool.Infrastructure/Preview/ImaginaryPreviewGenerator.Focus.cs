@@ -14,7 +14,10 @@ internal sealed partial class ImaginaryPreviewGenerator
         ArgumentOutOfRangeException.ThrowIfGreaterThan(y, 10000);
         using IDisposable? slot = useGate is null ? null : await useGate.EnterGenerationAsync(
             TimeSpan.FromSeconds(settings.GenerationQueueTimeoutSeconds), cancellationToken);
-        return await TransformAsync(source, null, ExtractAsync, cancellationToken);
+        using IPreviewGeneration generation = await ReserveAsync(cancellationToken);
+        using IDisposable? use = useGate?.TryEnter(source.AssetId);
+        if (useGate is not null && use is null) throw new FileNotFoundException("The focus source is unavailable.");
+        return await TransformReservedAsync(source, null, ExtractAsync, cancellationToken);
 
         async Task<FocusCrop> ExtractAsync(Stream jpeg, CommittedOriginal original, PreviewSize display, CancellationToken token)
         {

@@ -9,7 +9,6 @@ import type { SourceConfigurationPageResponse, SourceConfigurationResponse, Sour
 const { buildIdentity } = useAppConfig();
 const cameraDocumentation = computed(() => documentationUrl(buildIdentity.version, 'camera'));
 const props = defineProps<{
-    gridMaximumDimension?: number;
     sources: SourceConfigurationResponse[];
     connected?: boolean;
     recoverySequence?: number;
@@ -901,7 +900,7 @@ function retryStatus() {
         </div>
         <div :ref="element => observeStream(element, String(item.id))" class="recent-stream-frame" :class="{ 'at-stream-end': streamEnds[String(item.id)] }">
         <TransitionGroup :name="motionEnabled && !suppressStreamMotion ? 'stream' : undefined" tag="div" class="recent-stream">
-            <AuthorizedPreview :maximum-dimension="gridMaximumDimension"
+            <AuthorizedPreview
                 v-for="row in (recent[String(item.id)] ?? []).slice(0, streamCapacity[String(item.id)] ?? 6)"
                 :key="String(row.id)"
                 :capture-id="String(row.id)"

@@ -171,7 +171,7 @@ function trashRow(captureId, captureRevision, raw = false) {
         retention: { ...evidence(raw), disposition: 'trash', availableOriginals: [{ variant: raw ? 'RAW' : 'JPEG', byteLength: raw ? 2048 : 1024, state: 'available' }] } };
 }
 function trash(stubs = {}) {
-    return mountEditor(TrashWorkspace, { online: true, generation: 0, gridMaximumDimension: 100 }, { stubs: { AuthorizedPreview: true, ...stubs } });
+    return mountEditor(TrashWorkspace, { online: true, generation: 0 }, { stubs: { AuthorizedPreview: true, ...stubs } });
 }
 
 test('Empty loaded Trash confirms only its frozen loaded scope and reports per-item conflicts', async () => {

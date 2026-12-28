@@ -6,7 +6,6 @@ const props = defineProps<{
     items: Array<{ capture: Capture; retentionWins: boolean; curation?: CaptureCurationResponse | null }>;
     activeId: string;
     stale: boolean;
-    maximumDimension: number;
 }>();
 const emit = defineEmits<{ open: [payload: { id: string; shift: boolean }] }>();
 </script>
@@ -27,7 +26,6 @@ const emit = defineEmits<{ open: [payload: { id: string; shift: boolean }] }>();
                 :source-id="previewSourceId(capture)"
                 profile="thumbnail"
                 :name="capture.displayName ?? 'Capture'"
-                :maximum-dimension="maximumDimension"
             />
         </button>
     </div>

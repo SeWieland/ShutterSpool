@@ -22,8 +22,8 @@ public sealed class PreviewPrewarmService(IPreviewPrewarmStore store, PreviewSer
             result = new(PreviewWarmOutcome.Retry);
         }
 
-        await store.FinishAsync(work, result.Outcome, clock.GetUtcNow(), cancellationToken);
-        if (result.Outcome == PreviewWarmOutcome.Ready && result.Published)
+        bool finished = await store.FinishAsync(work, result.Outcome, clock.GetUtcNow(), cancellationToken);
+        if (finished && result.Outcome == PreviewWarmOutcome.Ready && result.Published)
             LastReadyPreview = (work.CaptureId, work.AssetId, work.Profile);
         return true;
     }
