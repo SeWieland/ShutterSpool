@@ -12,6 +12,8 @@ description: Use the profile from your workspace Owner or Administrator to send 
 If you cannot sign in to the Source, have the Owner or Administrator check its enabled state, saved profile and credentials. Ask the deployment operator to check the hostname, port and certificate trust if the secure connection fails. [Find a missing photograph or preview](./gallery.md#find-a-missing-photograph).
 If a transfer starts but fails, ask a workspace Owner or Administrator to [check the file size, storage and slot limits](../admin/storage.md#set-camera-upload-limits).
 
+A workspace Owner or Administrator can check recent activity in **Sources**. **Preview pending** includes transfers awaiting grouping, eligible queued previews, and previews being prepared on demand. Captures in Trash may still have a cached preview. Background preview preparation can resume after you restore a capture and resume its workflow. [Recover a photograph](./trash.md#recover-a-photograph).
+
 If your camera is unlisted or the transfer failed, [share your result](../feedback.md).
 
 ## Which cameras have been tested?

@@ -698,6 +698,33 @@ public sealed partial class ConfigurationApiTests
 
         await using (var database = new ShutterSpoolDbContext(fixture.Database.Options))
         {
+            CaptureEntity capture = await database.Captures.SingleAsync(item => item.Id == captureId, token);
+            PreviewPrewarmEntity job = await database.PreviewPrewarms.SingleAsync(item => item.AssetId == currentAssetId, token);
+            job.State = "Pending";
+            job.LeaseId = null;
+            job.LeaseUntil = null;
+            capture.RetentionDisposition = "Trash";
+            await database.SaveChangesAsync(token);
+
+            JsonElement trashed = await ReadTransferAsync(currentTransferId);
+            Assert.Equal("AcceptedAwaitingGrouping", trashed.GetProperty("phase").GetString());
+            Assert.True(trashed.GetProperty("accepted").GetBoolean());
+            Assert.Equal(captureId, trashed.GetProperty("captureId").GetGuid());
+
+            capture.RetentionDisposition = "Active";
+            capture.RetentionPaused = true;
+            await database.SaveChangesAsync(token);
+            JsonElement paused = await ReadTransferAsync(currentTransferId);
+            Assert.Equal("AcceptedAwaitingGrouping", paused.GetProperty("phase").GetString());
+
+            capture.RetentionPaused = false;
+            await database.SaveChangesAsync(token);
+            JsonElement eligible = await ReadTransferAsync(currentTransferId);
+            Assert.Equal("PreparingPreview", eligible.GetProperty("phase").GetString());
+        }
+
+        await using (var database = new ShutterSpoolDbContext(fixture.Database.Options))
+        {
             PreviewPrewarmEntity job = await database.PreviewPrewarms.SingleAsync(item => item.AssetId == currentAssetId, token);
             job.State = "Invalid";
             await database.SaveChangesAsync(token);
