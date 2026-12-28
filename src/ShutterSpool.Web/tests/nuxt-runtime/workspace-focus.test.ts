@@ -278,7 +278,7 @@ test.each(['pending', 'unavailable'])('zoom decodes fit first and retains it whe
     decodeImages();
     transport.detail.mockImplementation(async id => jpegPhoto(id));
     const fit = Promise.withResolvers<ReturnType<typeof readyOverview>>();
-    const bound: { dimension: number; signal: AbortSignal }[] = [];
+    const bound: { dimension: number | undefined; signal: AbortSignal }[] = [];
     transport.derivative.mockImplementation(async (_id, _profile, signal, _etag, dimension, source) => {
         if (!source) return { response: new Response(null, { headers: { 'X-Preview-State': 'pending' } }) };
         bound.push({ dimension, signal });
@@ -293,14 +293,14 @@ test.each(['pending', 'unavailable'])('zoom decodes fit first and retains it whe
     await buttonIn(dialog, 'Zoom in').trigger('click');
     await buttonIn(dialog, 'Zoom in').trigger('click');
     await vi.advanceTimersByTimeAsync(160);
-    expect(bound.map(read => read.dimension)).toEqual([1024]);
+    expect(bound.map(read => read.dimension)).toEqual([undefined]);
     expect(bound[0]!.signal.aborted).toBe(false);
     fit.resolve(readyOverview());
     await flushPromises();
     const image = dialog.querySelector('.zoom-surface img');
     expect(image).toBeTruthy();
     await vi.advanceTimersByTimeAsync(160);
-    expect(bound.map(read => read.dimension)).toEqual([1024, 1152]);
+    expect(bound.map(read => read.dimension)).toEqual([undefined, 1152]);
     expect(dialog.querySelector('.zoom-surface img')).toBe(image);
 });
 

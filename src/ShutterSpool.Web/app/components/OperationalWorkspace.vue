@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { appearanceDefaults, previewDimension, workspaceDefaults } from '../lib/workspace-preferences';
+import { appearanceDefaults, workspaceDefaults } from '../lib/workspace-preferences';
 import { retentionTiming } from '../lib/retention';
 import { GallerySlideshow, slideshowState } from '../lib/gallery-slideshow';
 import type { DisplayState } from '../lib/gallery-slideshow';
@@ -357,31 +357,28 @@ function measureGrid() {
 let preferenceStorage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
 try { preferenceStorage = localStorage; } catch { /* in-memory preferences remain available */ }
 const {
-    preferences, preferenceKey, preferenceNotice, flushPreferenceSave,
+    preferences, preferenceNotice, flushPreferenceSave,
     hydrating: hydratingPreferences,
 } = useWorkspacePreferences(session, preferenceStorage);
 const workspacePreferences = preferences.workspace;
-const fullscreenOverview = shallowRef(workspacePreferences.detailMaximumDimension);
+const fullscreenOverview = shallowRef<number>();
 let overviewUpgrade: ReturnType<typeof setTimeout> | undefined;
-function overviewDimension(width: number, height: number, magnification = 1) {
-    const pixels = Math.max(width, height) * magnification * viewerViewport.value.dpr;
-    return Math.min(workspacePreferences.detailMaximumDimension, Math.max(64, Math.ceil(pixels / 128) * 128));
-}
-watch([full, activeId, view, () => workspacePreferences.detailMaximumDimension], () => {
+watch([full, activeId, view], () => {
     clearTimeout(overviewUpgrade);
-    const { width, height } = viewerViewport.value;
-    fullscreenOverview.value = view.value === 'Curation'
-        ? overviewDimension(width, height)
-        : workspacePreferences.detailMaximumDimension;
+    fullscreenOverview.value = undefined;
 }, { flush: 'sync' });
 function scheduleOverviewUpgrade() {
-    if (!full.value || view.value !== 'Curation') return;
     clearTimeout(overviewUpgrade);
+    if (!full.value || view.value !== 'Curation' || zoom.value <= 1) return;
     overviewUpgrade = setTimeout(() => {
         const image = fullElement.value?.querySelector<HTMLImageElement>('.zoom-surface .preview img:not([hidden])');
-        if (!image || Math.max(image.naturalWidth, image.naturalHeight) < Number(image.dataset.previewDimension)) return;
+        if (!image?.naturalWidth) return;
+        const loadedDimension = Math.max(image.naturalWidth, image.naturalHeight);
+        if (loadedDimension < Number(image.dataset.previewDimension)) return;
         const { photo } = photoViewer.frameDimensions();
-        fullscreenOverview.value = Math.max(fullscreenOverview.value, overviewDimension(photo.width, photo.height, zoom.value));
+        const pixels = Math.max(photo.width, photo.height) * zoom.value * viewerViewport.value.dpr;
+        const requested = Math.min(4096, Math.ceil(pixels / 128) * 128);
+        if (requested > Math.max(loadedDimension, fullscreenOverview.value ?? 0)) fullscreenOverview.value = requested;
     }, 160);
 }
 watch([zoom, viewerViewport], scheduleOverviewUpgrade);
@@ -402,24 +399,9 @@ const columns = galleryGrid.columns;
 const virtualRows = computed(() => rows.value.slice(renderStart.value, renderEnd.value));
 const motionEnabled = computed(() => effectiveMotion(workspacePreferences.motion, systemReduced.value, visible.value, live.online.value && live.connected.value));
 const filters = preferences.filters;
-const previewDrafts = reactive({ gridMaximumDimension: '512', detailMaximumDimension: '2048' });
-const previewErrors = reactive({ gridMaximumDimension: '', detailMaximumDimension: '' });
-watch(preferenceKey, () => {
-    for (const key of ['gridMaximumDimension', 'detailMaximumDimension'] as const) {
-        previewDrafts[key] = String(workspacePreferences[key]); previewErrors[key] = '';
-    }
-}, { flush: 'sync' });
-function commitPreview(key: keyof typeof previewDrafts) {
-    const value = previewDimension(previewDrafts[key]);
-    previewErrors[key] = value === undefined ? 'Enter a whole number from 64 to 4096 pixels.' : '';
-    if (value !== undefined) workspacePreferences[key] = value;
-}
 function flushPreferencesOnInteractionEnd() { flushPreferenceSave(); }
 function resetWorkspace() {
     Object.assign(workspacePreferences, workspaceDefaults);
-    for (const key of ['gridMaximumDimension', 'detailMaximumDimension'] as const) {
-        previewDrafts[key] = String(workspacePreferences[key]); previewErrors[key] = '';
-    }
 }
 function resetAppearance() { Object.assign(appearance.value, appearanceDefaults); }
 const labels = ['Red', 'Yellow', 'Green', 'Blue', 'Purple'];
@@ -1625,9 +1607,8 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                 </template>
             </div>
         <p v-if="preferenceNotice" class="notice preference-notice" role="status">{{ preferenceNotice }}</p>
-        <LazySourceWorkspace :grid-maximum-dimension="workspacePreferences.gridMaximumDimension" v-if="view === 'Sources'" :sources="sources" :activity="live.activity.value" :auth-activity="live.authActivity.value" :phase-activity="live.phaseActivity.value" :recovery-sequence="live.recoverySequence.value" :connected="live.connected.value" :motion-enabled="motionEnabled" @refresh="refresh()" @dirty-change="dirtyEditors.Sources = $event" />
+        <LazySourceWorkspace v-if="view === 'Sources'" :sources="sources" :activity="live.activity.value" :auth-activity="live.authActivity.value" :phase-activity="live.phaseActivity.value" :recovery-sequence="live.recoverySequence.value" :connected="live.connected.value" :motion-enabled="motionEnabled" @refresh="refresh()" @dirty-change="dirtyEditors.Sources = $event" />
         <LazyDeliveryWorkspace
-            :grid-maximum-dimension="workspacePreferences.gridMaximumDimension"
             v-else-if="view === 'Delivery'"
             :online="live.online.value"
             :connected="live.connected.value"
@@ -1636,7 +1617,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
             :motion-enabled="motionEnabled"
             @dirty-change="dirtyEditors.Delivery = $event"
         />
-        <LazyTrashWorkspace :grid-maximum-dimension="workspacePreferences.gridMaximumDimension" v-else-if="mayCurate && view === 'Gallery' && retentionSurface === 'trash'" :online="live.online.value" :generation="generation" @refresh="refresh()" @erased="afterErasure" @storage-settings="openSettings('Storage')" />
+        <LazyTrashWorkspace v-else-if="mayCurate && view === 'Gallery' && retentionSurface === 'trash'" :online="live.online.value" :generation="generation" @refresh="refresh()" @erased="afterErasure" @storage-settings="openSettings('Storage')" />
         <section v-else-if="view === 'Settings'" class="settings-home" aria-label="Settings">
             <nav class="settings-sections" aria-label="Settings sections">
                 <button v-for="section in settingsSections" :key="section" :aria-current="settingsSection === section ? 'page' : undefined" @click="selectSettingsSection(section)"><UIcon :name="section === 'Workspace' ? 'i-lucide-panels-top-left' : section === 'Members' ? 'i-lucide-users' : 'i-lucide-hard-drive'" />{{ section }}</button>
@@ -1650,12 +1631,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         <label>Workspace width<select v-model="workspacePreferences.width"><option value="standard">Standard</option><option value="full">Full width</option></select></label>
                         <label>Motion<select v-model="workspacePreferences.motion"><option value="system">Follow device setting</option><option value="reduce">Reduced</option><option value="full">Full</option></select></label>
                     </div>
-                    <details class="settings-advanced section-disclosure preview-quality"><summary><UIcon name="i-lucide-chevron-right" class="disclosure-chevron" aria-hidden="true" />Preview quality</summary>
-                        <p class="muted">Larger previews can show more detail and use more data. Originals stay unchanged.</p>
-                        <div class="workspace-preference-fields">
-                            <label v-for="key in (['gridMaximumDimension', 'detailMaximumDimension'] as const)" :key="key" :for="`preference-${key}`">{{ key === 'gridMaximumDimension' ? 'Grid preview size' : 'Photo preview size' }}<span class="muted">Pixels · 64–4096</span><input :id="`preference-${key}`" v-model="previewDrafts[key]" type="number" min="64" max="4096" step="1" :aria-invalid="!!previewErrors[key]" :aria-describedby="previewErrors[key] ? `preference-${key}-error` : undefined" @blur="commitPreview(key)" @keydown.enter.prevent="commitPreview(key)" /><span v-if="previewErrors[key]" :id="`preference-${key}-error`" class="preference-error" role="status">{{ previewErrors[key] }}</span></label>
-                        </div>
-                    </details>
                     <WorkspaceLeave :online="live.online.value" /><div class="workspace-reset"><button @click="resetWorkspace(); flushPreferencesOnInteractionEnd()">Reset workspace preferences</button></div>
                 </template>
                 <div v-if="mayAdminister" v-show="settingsSection === 'Storage'">
@@ -1716,7 +1691,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                                 :source-id="previewSourceId(activeId === paneAId ? capture ?? paneA : paneA)"
                                 profile="detail"
                                 :name="compare ? paneA?.displayName ?? 'Capture A' : capture?.displayName ?? 'Capture'"
-                                :maximum-dimension="workspacePreferences.detailMaximumDimension"
                             />
                         </button>
                         <button
@@ -1735,7 +1709,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                                 :source-id="previewSourceId(activeId === secondId ? capture ?? paneB : paneB)"
                                 profile="detail"
                                 name="Comparison B"
-                                :maximum-dimension="workspacePreferences.detailMaximumDimension"
                             />
                         </button>
                     </div>
@@ -1757,7 +1730,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                     </div>
                     <CaptureFilmstrip
                         :items="filmItems" :active-id="activeId" :stale="!live.online.value"
-                        :maximum-dimension="workspacePreferences.gridMaximumDimension"
                         @open="openCapture($event.id, false, compare && $event.shift ? 'B' : undefined)"
                     />
                 </div>
@@ -1864,7 +1836,7 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         <div class="photo-stage">
                             <button class="photo-pane" :aria-label="'Fullscreen ' + (inspectionCapture?.displayName ?? 'photograph')" @click="enterFull">
                                 <RetentionLifetime :evidence="inspectionCapture?.retention" details :stale="!live.online.value" />
-                                <AuthorizedPreview :capture-id="galleryInspectionId" profile="detail" :source-id="previewSourceId(inspectionCapture)" :name="inspectionCapture?.displayName ?? 'Capture'" :maximum-dimension="workspacePreferences.detailMaximumDimension" />
+                                <AuthorizedPreview :capture-id="galleryInspectionId" profile="detail" :source-id="previewSourceId(inspectionCapture)" :name="inspectionCapture?.displayName ?? 'Capture'" />
                             </button>
                         </div>
                         <div class="photo-actions">
@@ -1927,7 +1899,6 @@ async function submitSingleTrash(id: string, expectedRevision: number) {
                         :workflow="workflowCuration(row)"
                         :details="appearance.details"
                         :stale="!live.online.value"
-                        :maximum-dimension="workspacePreferences.gridMaximumDimension"
                         :camera="cameraDescription(row)"
                         @start-hold="startHold"
                         @cancel-hold="cancelHold"

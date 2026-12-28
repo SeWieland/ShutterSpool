@@ -6,7 +6,6 @@ import { createReadPool } from '../lib/read-pool';
 import { isDestinationKindEnabled } from '../lib/destination-capabilities';
 import type { DestinationResponse, DestinationRoutingResponse, LocalDestinationTestResponse, RoutingDeliveryPageResponse, RoutingRuleDto, WebDavDestinationTestResponse } from '../api/models';
 const props = defineProps<{
-    gridMaximumDimension?: number;
     online: boolean;
     generation: number;
     motionEnabled: boolean;
@@ -775,7 +774,7 @@ function close() {
             </div>
             <div :ref="element => observeStream(element, String(item.id))" class="recent-stream-frame" :class="{ 'at-stream-end': streamEnds[String(item.id)] }" aria-label="Captures with confirmed delivery work">
                 <TransitionGroup :name="motionEnabled && !suppressStreamMotion ? 'stream' : undefined" tag="div" class="recent-stream">
-                    <AuthorizedPreview :maximum-dimension="gridMaximumDimension" v-for="row in confirmedCaptures(String(item.id))" :key="String(row.captureId)" :capture-id="String(row.captureId)" profile="thumbnail" name="Capture with confirmed delivery work" />
+                    <AuthorizedPreview v-for="row in confirmedCaptures(String(item.id))" :key="String(row.captureId)" :capture-id="String(row.captureId)" profile="thumbnail" name="Capture with confirmed delivery work" />
                 </TransitionGroup>
             </div>
         </article>
