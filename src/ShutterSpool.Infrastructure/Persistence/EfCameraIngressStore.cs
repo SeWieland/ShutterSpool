@@ -311,7 +311,7 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
         return new(items, hasMore, last?.AdmissionTimestamp, last?.Id);
     }
 
-    private sealed record CaptureLink(Guid AssetId, Guid CaptureId, bool IsPrimary);
+    private sealed record CaptureLink(Guid AssetId, Guid CaptureId, bool IsPrimary, bool CanPrewarm);
     private sealed record GridPreview(Guid AssetId, Guid CaptureId, string State, DateTimeOffset? RetryAt, DateTimeOffset? LeaseUntil);
 
     private async Task<CameraTransferActivity[]> ProjectActivityAsync(CameraUploadAdmissionEntity[] transfers,
@@ -323,8 +323,15 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
             .Select(item => new { item.Id, item.AssetId }).ToDictionaryAsync(item => item.Id, item => item.AssetId, cancellationToken);
         Guid[] assetIds = [.. transfers.Select(item => committedOperations.GetValueOrDefault(item.Id, item.AssetId.GetValueOrDefault()))
             .Where(item => item != Guid.Empty).Distinct()];
-        var captureLinks = await database.CaptureAssets.AsNoTracking().Where(item => assetIds.Contains(item.AssetId))
-            .Select(item => new CaptureLink(item.AssetId, item.CaptureId, item.IsPrimary)).ToArrayAsync(cancellationToken);
+        var captureLinks = await (
+            from membership in database.CaptureAssets.AsNoTracking()
+            where assetIds.Contains(membership.AssetId)
+            join capture in database.Captures on membership.CaptureId equals capture.Id
+            join asset in database.Assets on membership.AssetId equals asset.Id
+            select new CaptureLink(membership.AssetId, membership.CaptureId, membership.IsPrimary,
+                membership.IsPrimary && membership.Role == "JPEG" && asset.State == "Spooled"
+                && capture.RetentionDisposition == "Active" && !capture.RetentionPaused))
+            .ToArrayAsync(cancellationToken);
         var previewJobs = await database.PreviewPrewarms.AsNoTracking().Where(item => assetIds.Contains(item.AssetId)
                 && item.Profile == "Grid")
             .Select(item => new GridPreview(item.AssetId, item.CaptureId, item.State, item.RetryAt, item.LeaseUntil)).ToArrayAsync(cancellationToken);
@@ -363,6 +370,7 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
         return job?.State switch
         {
             "Invalid" => CameraTransferPhase.FailedUnavailable,
+            "Pending" or "Processing" when capture?.CanPrewarm != true => CameraTransferPhase.AcceptedAwaitingGrouping,
             "Pending" when job.RetryAt > observedBefore => CameraTransferPhase.FailedUnavailable,
             "Processing" when job.LeaseUntil <= observedBefore => CameraTransferPhase.Stale,
             "Complete" => CameraTransferPhase.Ready,
