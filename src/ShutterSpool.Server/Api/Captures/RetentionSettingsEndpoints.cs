@@ -60,9 +60,12 @@ public sealed record PreviewCacheSettingsDto(string CacheMode, long MemoryCacheB
 {
     internal PreviewCacheSettings ToApplication(PreviewCacheSettings current)
     {
-        if (CacheMode is not ("Disk" or "Memory")
-            || !Enum.TryParse(CacheMode, ignoreCase: false, out PreviewCacheMode mode))
-            throw new ArgumentOutOfRangeException(nameof(CacheMode), "Cache mode must be Disk or Memory.");
+        PreviewCacheMode mode = CacheMode switch
+        {
+            "Disk" => PreviewCacheMode.Disk,
+            "Memory" => PreviewCacheMode.Memory,
+            _ => throw new ArgumentException("Cache mode must be Disk or Memory."),
+        };
         return new(mode, MemoryCacheBytes, GridSize?.ToApplication() ?? current.GridSize,
             DetailSize?.ToApplication() ?? current.DetailSize);
     }

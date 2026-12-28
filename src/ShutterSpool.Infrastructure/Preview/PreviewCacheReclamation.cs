@@ -131,25 +131,31 @@ internal static class PreviewCacheReclamation
 
             string filename = Path.GetFileName(entry);
             if (!IsDerivativeFilename(filename)) continue;
-            var info = new FileInfo(entry);
-            if (!info.Exists) continue;
-            long size = info.Length;
-            if (size > MaximumOutputBytes)
-            {
-                scan.FailureCode = "cache_reclaim_oversized_derivative";
-                break;
-            }
-
-            DateTime lastWriteUtc = info.LastWriteTimeUtc;
-            info.Refresh();
-            if (!info.Exists || info.Length != size || info.LastWriteTimeUtc != lastWriteUtc)
-            {
-                scan.MoreMayRemain = true;
-                continue;
-            }
-            candidates.Add(new(entry, size, lastWriteUtc));
+            Candidate? candidate = ReadStableCandidate(entry, scan);
+            if (scan.FailureCode is not null) break;
+            if (candidate is not null) candidates.Add(candidate);
         }
         return candidates;
+    }
+
+    private static Candidate? ReadStableCandidate(string path, CandidateScan scan)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) return null;
+        long size = info.Length;
+        if (size > MaximumOutputBytes)
+        {
+            scan.FailureCode = "cache_reclaim_oversized_derivative";
+            return null;
+        }
+
+        DateTime lastWriteUtc = info.LastWriteTimeUtc;
+        info.Refresh();
+        if (info.Exists && info.Length == size && info.LastWriteTimeUtc == lastWriteUtc)
+            return new(path, size, lastWriteUtc);
+
+        scan.MoreMayRemain = true;
+        return null;
     }
 
     private static bool IsLinked(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);

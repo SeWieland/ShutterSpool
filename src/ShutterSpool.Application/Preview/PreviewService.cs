@@ -106,10 +106,14 @@ public sealed class PreviewSettings
             throw new InvalidOperationException("Preview timeouts must be between 1 and 600 seconds.");
         if (!Enum.IsDefined(PrewarmMode)) throw new InvalidOperationException("Invalid preview prewarm mode.");
         if (!Enum.IsDefined(CacheMode)) throw new InvalidOperationException("Invalid preview cache mode.");
-        if (MemoryCacheBytes is <= 0 or > MaximumMemoryCacheBytes)
-            throw new InvalidOperationException("Preview memory cache budget must be between 1 byte and 8 GiB.");
-        if (AggregateMemoryCacheBytes is <= 0 or > MaximumMemoryCacheBytes)
-            throw new InvalidOperationException("Aggregate preview memory cache budget must be between 1 byte and 8 GiB.");
+        ValidateMemoryBudget(MemoryCacheBytes, "Preview memory cache budget");
+        ValidateMemoryBudget(AggregateMemoryCacheBytes, "Aggregate preview memory cache budget");
+    }
+
+    private static void ValidateMemoryBudget(long bytes, string name)
+    {
+        if (bytes is <= 0 or > MaximumMemoryCacheBytes)
+            throw new InvalidOperationException($"{name} must be between 1 byte and 8 GiB.");
     }
 }
 

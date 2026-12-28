@@ -6,7 +6,6 @@ internal sealed class MemoryPreviewCache(PreviewSettings settings, MemoryPreview
     : IPreviewCache, IPreviewAssetCacheInvalidator
 {
     private const int MaximumEntryBytes = 4 * 1024 * 1024;
-    private readonly long _budget = Math.Min(settings.MemoryCacheBytes, aggregate.Limit);
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly LinkedList<Entry> _leastRecentlyUsed = [];
     private long _retainedBytes;

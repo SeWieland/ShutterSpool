@@ -76,8 +76,7 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
         {
             if (await ReadAsync(key, size, cancellationToken) is not null) return true;
             EnsureSafePath(path);
-            try { File.Delete(path); }
-            catch (DirectoryNotFoundException) { }
+            DeleteIfPresent(path);
             return await WriteEntryAsync(key, path, content, cancellationToken);
         }
         finally { gate.Release(); }
@@ -106,6 +105,7 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
         {
             if (File.Exists(temporary)) File.Delete(temporary);
             reservation.Scope?.Dispose();
+            // If publication renamed the file but its database commit failed, startup reconciles the reservation.
             if (reservation.Reserved && !moved) await ReleaseReservationAsync(key);
         }
 
@@ -211,8 +211,7 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
             if (!IsTemporaryDerivativeFilename(Path.GetFileName(final) + suffix)) return false;
             string stage = final + suffix;
             EnsureSafePath(stage);
-            try { File.Delete(stage); }
-            catch (DirectoryNotFoundException) { }
+            DeleteIfPresent(stage);
         }
         return !File.Exists(final);
     }
@@ -343,8 +342,19 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
             if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("Preview cache traverses a linked path.");
         }
-        catch (FileNotFoundException) { }
-        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A missing segment is expected during creation or reclamation. Its ancestors are still checked.
+        }
+    }
+
+    private static void DeleteIfPresent(string path)
+    {
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException)
+        {
+            // Reclamation can remove the parent after path validation. The file is already absent.
+        }
     }
 }
 

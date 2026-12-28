@@ -132,7 +132,9 @@ const memoryPresets = powersOfTwo(maximumMemoryBytes);
 function previewMemorySize(bytes?: number | null) {
     const formatted = formatFileSize(bytes, 3);
     if (bytes == null || bytes < 1024) return formatted;
-    const unit = bytes >= GiB ? GiB : bytes >= MiB ? MiB : 1024;
+    let unit = 1024;
+    if (bytes >= GiB) unit = GiB;
+    else if (bytes >= MiB) unit = MiB;
     const scaled = bytes * 1000;
     return scaled % unit === 0 ? formatted : `${formatted} (${bytes.toLocaleString('en')} bytes)`;
 }
