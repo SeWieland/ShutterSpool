@@ -5,6 +5,11 @@ import 'package:shutterspool_mobile/main.dart';
 
 import 'synthetic_workspace.dart';
 
+Finder photoTile(String name) => find.byWidgetPredicate(
+  (widget) => widget is Semantics && widget.properties.label == name,
+  description: 'Gallery tile named $name',
+);
+
 Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -44,7 +49,7 @@ void main() {
       await tester.pump();
       await binding.takeScreenshot('synthetic-viewer-gallery');
 
-      await tap(tester, find.text(pairedCaptureName));
+      await tap(tester, photoTile(pairedCaptureName));
       expect(find.text('Download JPEG'), findsNothing);
       expect(find.text('Share JPEG'), findsNothing);
       expect(find.text('JPEG'), findsOneWidget);
@@ -87,11 +92,11 @@ void main() {
             tester.widget<RawImage>(displayed).image?.width == 4096,
       );
       expect(workspace.largePreviews, 1);
-      await tap(tester, find.byTooltip('Inspect at 1:1'));
-      final focus = find.bySemanticsLabel('Photograph at 1:1');
+      await tap(tester, find.byTooltip('Inspect focus'));
+      final focus = find.byKey(const ValueKey('focus-crop'));
       await waitForFrame(tester, () => focus.evaluate().isNotEmpty);
       expect(workspace.focusCenters, hasLength(1));
-      await binding.takeScreenshot('synthetic-focus-1-to-1');
+      await binding.takeScreenshot('synthetic-focus-200-percent');
       await tap(tester, find.byTooltip('Move focus right'));
       await waitForFrame(
         tester,
@@ -118,7 +123,7 @@ void main() {
       expect(find.text('Calibration.raw'), findsWidgets);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tap(tester, find.text(pairedCaptureName));
+      await tap(tester, photoTile(pairedCaptureName));
       workspace.allowExport = true;
       await pullToRefresh(tester);
       await tap(tester, find.text('Download JPEG'));
@@ -133,7 +138,7 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Calibration.raw'));
+      await tap(tester, photoTile('Calibration.raw'));
       expect(
         find.text(
           'JPEG export unavailable. This photograph has no primary JPEG.',
@@ -142,7 +147,7 @@ void main() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tap(tester, find.text(pairedCaptureName));
+      await tap(tester, photoTile(pairedCaptureName));
       expect(find.text('Share JPEG'), findsOneWidget);
 
       workspace.allowExport = false;
@@ -172,9 +177,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Synthetic studio'), findsOneWidget);
-      await tester.tap(find.text('Checkerboard.jpg'));
+      await tester.tap(photoTile('Checkerboard.jpg'));
       await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(find.text('Checkerboard.jpg'));
+      await tester.tap(photoTile('Checkerboard.jpg'));
       await tester.pumpAndSettle();
       expect(workspace.favorites, contains(photoId));
       expect(find.byIcon(Icons.favorite), findsOneWidget);
@@ -183,7 +188,7 @@ void main() {
       await binding.convertFlutterSurfaceToImage();
       await tester.pump();
       await binding.takeScreenshot('synthetic-favorite-heart');
-      await tap(tester, find.text('Checkerboard.jpg'));
+      await tap(tester, photoTile('Checkerboard.jpg'));
       expect(find.text('Automatic release pending'), findsOneWidget);
       workspace.failRefresh = true;
       await tap(tester, find.byTooltip('Remove Favorite'));
@@ -202,8 +207,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await tap(tester, find.text('Select'));
-      await tap(tester, find.text('Checkerboard.jpg'));
-      await tap(tester, find.text('Calibration.raw'));
+      await tap(tester, photoTile('Checkerboard.jpg'));
+      await tap(tester, photoTile('Calibration.raw'));
       await tap(tester, find.text('Curate selected (2)'));
       await tap(tester, find.byTooltip('Rate 4 stars'));
       expect(find.text('Picked · 4 stars'), findsOneWidget);

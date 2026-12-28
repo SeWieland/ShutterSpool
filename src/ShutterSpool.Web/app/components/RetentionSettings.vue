@@ -123,7 +123,74 @@ const cameraBudgetChanged = computed(() => {
         || (automatic.value && highWatermarkBytes.value !== savedQuota?.highWatermarkBytes);
 });
 const cacheMode = ref<'Disk' | 'Memory'>('Disk');
-const memoryMiB = ref(64);
+const memoryBytes = ref(64 * MiB);
+const savedMemoryBytes = computed(() => settings.value?.previewCache?.memoryCacheBytes ?? 64 * MiB);
+const maximumMemoryBytes = 8 * GiB;
+const memoryCeiling = computed(() => Math.max(0, Math.min(maximumMemoryBytes,
+    settings.value?.serverMemoryCacheCeilingBytes ?? maximumMemoryBytes, quotaActive.value ? quotaBytes.value : Infinity)));
+const memoryPresets = powersOfTwo(maximumMemoryBytes);
+function previewMemorySize(bytes?: number | null) {
+    const formatted = formatFileSize(bytes, 3);
+    if (bytes == null || bytes < 1024) return formatted;
+    const unit = bytes >= GiB ? GiB : bytes >= MiB ? MiB : 1024;
+    const scaled = bytes * 1000;
+    return scaled % unit === 0 ? formatted : `${formatted} (${bytes.toLocaleString('en')} bytes)`;
+}
+const memorySelection = computed(() => Math.min(memoryBytes.value, memoryCeiling.value));
+const memoryRange = computed(() => sizeRange([
+    ...memoryPresets.filter(value => value <= memoryCeiling.value),
+    memoryCeiling.value,
+    ...(savedMemoryBytes.value <= memoryCeiling.value ? [savedMemoryBytes.value] : []),
+], memorySelection.value));
+function selectMemoryBudget(event: Event) {
+    const bytes = memoryRange.value.options[(event.target as HTMLInputElement).valueAsNumber];
+    if (bytes !== undefined) memoryBytes.value = bytes;
+}
+function memoryValidationError() {
+    const preserveDormant = cacheMode.value === 'Disk' && memoryBytes.value === savedMemoryBytes.value;
+    if (preserveDormant || memoryBytes.value <= memoryCeiling.value) return '';
+    return 'Choose a memory budget within the available limit before reviewing these changes.';
+}
+type PreviewSize = { width: number; height: number };
+type PreviewProfile = 'gridSize' | 'detailSize';
+const profilePresets = { gridSize: [240, 360, 480, 1024], detailSize: [1024, 1536, 2048, 4096] };
+const profileLabels = { gridSize: 'Grid size', detailSize: 'Detail size' };
+const sizeNames = ['Tiny', 'Small', 'Medium', 'Large'];
+const profileDraft = reactive<Partial<Record<PreviewProfile, PreviewSize>>>({});
+function readSize(value: { width?: number | null; height?: number | null } | null | undefined) {
+    return value?.width && value.height ? { width: value.width, height: value.height } : undefined;
+}
+function sameSize(left?: PreviewSize, right?: PreviewSize) {
+    return left?.width === right?.width && left?.height === right?.height;
+}
+function pixelSize(size: PreviewSize) {
+    return size.width === size.height
+        ? `${size.width.toLocaleString('en')} px`
+        : `${size.width.toLocaleString('en')} × ${size.height.toLocaleString('en')} px`;
+}
+function deployedSize(profile: PreviewProfile) {
+    const medium = profilePresets[profile][2]!;
+    return readSize(settings.value?.effectivePreviewCache?.[profile]) ?? { width: medium, height: medium };
+}
+const profileRanges = computed(() => (Object.keys(profilePresets) as PreviewProfile[]).map(profile => {
+    const original = readSize(settings.value?.previewCache?.[profile]) ?? deployedSize(profile);
+    const selected = profileDraft[profile] ?? original;
+    const options = profilePresets[profile].map((width, index) => ({
+        width, height: width, name: sizeNames[index],
+    }));
+    if (!options.some(option => sameSize(option, original))) options.push({ ...original, name: 'Custom' });
+    options.sort((left, right) => Math.max(left.width, left.height) - Math.max(right.width, right.height));
+    const index = options.findIndex(option => sameSize(option, selected));
+    return { profile, label: profileLabels[profile], options, index,
+        valueText: `${options[index]?.name} · ${pixelSize(selected)}` };
+}));
+function selectProfileSize(range: typeof profileRanges.value[number], event: Event) {
+    const stop = range.options[(event.target as HTMLInputElement).valueAsNumber];
+    if (!stop) return;
+    const { width, height } = stop;
+    const saved = readSize(settings.value?.previewCache?.[range.profile]);
+    profileDraft[range.profile] = !saved && sameSize(stop, deployedSize(range.profile)) ? undefined : { width, height };
+}
 const trashHours = ref(0);
 const restoreHours = ref(0);
 const galleryDays = ref(0);
@@ -155,7 +222,9 @@ function body() {
     const cameraUploads = cameraPreferenceChanges.value;
     return { expectedSettingsRevision: settings.value?.settings?.revision, expectedQuotaRevision: settings.value?.quota?.revision,
         ...(Object.keys(cameraUploads).length ? { cameraUploads: { ...cameraUploads, preferredValues: true } } : {}),
-        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: Math.round(memoryMiB.value * 1024 ** 2) }, settings: policy, quota: { ...settings.value?.quota, quotaBytes: quotaBytes.value, highWatermarkBytes: highWatermarkBytes.value, recoveryTargetBytes: Math.round(recoveryGiB.value * 1024 ** 3), isActive: quotaActive.value } };
+        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: memoryBytes.value, ...profileDraft },
+        settings: policy, quota: { ...settings.value?.quota, quotaBytes: quotaBytes.value, highWatermarkBytes: highWatermarkBytes.value,
+            recoveryTargetBytes: Math.round(recoveryGiB.value * GiB), isActive: quotaActive.value } };
 }
 const positive = (value: number) => Number.isFinite(value) && value > 0;
 function quotaValidationError() {
@@ -182,7 +251,7 @@ const validationErrors = computed(() => ({
     trash: positive(trashHours.value) ? '' : 'Trash recovery must be greater than zero hours.',
     restore: positive(restoreHours.value) ? '' : 'Restore protection must be greater than zero hours.',
     gallery: positive(galleryDays.value) ? '' : 'Maximum gallery protection must be greater than zero days.',
-    memory: Number.isFinite(memoryMiB.value) && memoryMiB.value >= 1 && memoryMiB.value <= 1024 ? '' : 'Memory budget must be between 1 and 1024 MiB.',
+    memory: memoryValidationError(),
     lifetimes: Object.fromEntries(lifetimeKeys.map(key => [key, positive(lifetimes[key].pressureHours) && positive(lifetimes[key].ordinaryDays) && lifetimes[key].pressureHours <= lifetimes[key].ordinaryDays * 24 ? '' : 'Both cleanup ages must be greater than zero. Space-saving cleanup must be no later than regular cleanup.'])) as Record<typeof lifetimeKeys[number], string>,
 }));
 const cameraBudgetError = computed(() => validationErrors.value.quota ? '' : validationErrors.value.camera);
@@ -201,7 +270,9 @@ const changes = computed(() => {
         preferredMaximumConcurrentTransfers: selections?.maximumConcurrentTransfers ?? saved?.preferredMaximumConcurrentTransfers ?? saved?.maximumConcurrentTransfers,
         preferredInitialUploadBytes: selections?.initialUploadBytes ?? saved?.preferredInitialUploadBytes ?? saved?.initialUploadBytes,
     } : undefined;
-    return settingsChanges(baseline.value, { ...request, cameraUploads });
+    return settingsChanges(baseline.value, { ...request, cameraUploads,
+        previewCache: { ...request.previewCache, gridSize: request.previewCache.gridSize ?? deployedSize('gridSize'),
+            detailSize: request.previewCache.detailSize ?? deployedSize('detailSize') } });
 });
 const effects = computed(() => [...new Set(changes.value.map(change => change.effect))]);
 const hasChanges = computed(() => changes.value.length > 0);
@@ -211,6 +282,11 @@ function displaySetting(value: unknown, format: SettingFormat) {
         case 'boolean': return value ? 'On' : 'Off';
         case 'bytes': return formatFileSize(Number(value));
         case 'camera-bytes': return formatFileSize(Number(value), 3);
+        case 'preview-bytes': return previewMemorySize(Number(value));
+        case 'preview-size': {
+            const size = readSize(value as Partial<PreviewSize>);
+            return size ? pixelSize(size) : 'Not confirmed';
+        }
         case 'count': return typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en') : 'Not confirmed';
         case 'cache': return value === 'Memory' ? 'Memory only' : 'Disk';
         case 'duration': break;
@@ -234,7 +310,7 @@ function freezeDraft(value: ReturnType<typeof body>) {
     }
     return Object.freeze(value);
 }
-watch([quotaGiB, highGiB, recoveryGiB, automatic, quotaActive, cacheMode, memoryMiB, trashHours, restoreHours, galleryDays, lifetimes, cameraDraft], () => { invalidateReview(); emit('dirty', !valid.value || !baseline.value || hasChanges.value); }, { deep: true });
+watch([quotaGiB, highGiB, recoveryGiB, automatic, quotaActive, cacheMode, memoryBytes, profileDraft, trashHours, restoreHours, galleryDays, lifetimes, cameraDraft], () => { invalidateReview(); emit('dirty', !valid.value || !baseline.value || hasChanges.value); }, { deep: true });
 function applySavedSettings(saved: Settings, initial: boolean) {
     const previous = settings.value;
     policyChanged.value = !initial && !!previous && (saved.settings?.revision !== previous.settings?.revision
@@ -243,17 +319,25 @@ function applySavedSettings(saved: Settings, initial: boolean) {
         || saved.cameraUploads?.deploymentMaximumConcurrentTransfers !== previous.cameraUploads?.deploymentMaximumConcurrentTransfers
         || saved.cameraUploads?.preferredMaximumUploadBytes !== previous.cameraUploads?.preferredMaximumUploadBytes
         || saved.cameraUploads?.preferredMaximumConcurrentTransfers !== previous.cameraUploads?.preferredMaximumConcurrentTransfers
-        || saved.cameraUploads?.preferredInitialUploadBytes !== previous.cameraUploads?.preferredInitialUploadBytes);
+        || saved.cameraUploads?.preferredInitialUploadBytes !== previous.cameraUploads?.preferredInitialUploadBytes
+        || saved.serverMemoryCacheCeilingBytes !== previous.serverMemoryCacheCeilingBytes
+        || !saved.previewCache?.gridSize && !sameSize(readSize(saved.effectivePreviewCache?.gridSize), readSize(previous.effectivePreviewCache?.gridSize))
+        || !saved.previewCache?.detailSize && !sameSize(readSize(saved.effectivePreviewCache?.detailSize), readSize(previous.effectivePreviewCache?.detailSize)));
     if (policyChanged.value) {
         invalidateReview();
         feedback.value = 'Settings changed elsewhere. Your edits are kept. Reload the saved settings before reviewing them.';
     }
-    if (!initial && settings.value) return false;
+    if (!initial && previous) {
+        if (!policyChanged.value) settings.value = { ...previous, effectivePreviewCache: saved.effectivePreviewCache,
+            restartRequired: saved.restartRequired };
+        return false;
+    }
 
     settings.value = saved;
     cacheMode.value = saved.previewCache?.cacheMode === 'Memory' ? 'Memory' : 'Disk';
-    const memoryCacheBytes = saved.previewCache?.memoryCacheBytes ?? 64 * 1024 ** 2;
-    memoryMiB.value = memoryCacheBytes / 1024 ** 2;
+    memoryBytes.value = savedMemoryBytes.value;
+    profileDraft.gridSize = readSize(saved.previewCache?.gridSize);
+    profileDraft.detailSize = readSize(saved.previewCache?.detailSize);
     quotaGiB.value = (saved.quota?.quotaBytes ?? 0) / 1024 ** 3;
     highGiB.value = (saved.quota?.highWatermarkBytes ?? 0) / 1024 ** 3;
     recoveryGiB.value = (saved.quota?.recoveryTargetBytes ?? 0) / 1024 ** 3;
@@ -277,7 +361,8 @@ function applySavedSettings(saved: Settings, initial: boolean) {
         settings: { ...saved.settings, automaticRemovalEnabled: automatic.value },
         quota: { ...saved.quota, isActive: savedQuotaActive },
         cameraUploads: saved.cameraUploads,
-        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes },
+        previewCache: { cacheMode: cacheMode.value, memoryCacheBytes: memoryBytes.value,
+            gridSize: profileDraft.gridSize ?? deployedSize('gridSize'), detailSize: profileDraft.detailSize ?? deployedSize('detailSize') },
     };
     return true;
 }
@@ -471,9 +556,35 @@ onUnmounted(() => { disposed = true; sequence++; historySequence++; cancelLoad()
                 </section>
                 <section class="storage-policy-section" aria-labelledby="storage-preview-heading">
                     <h3 id="storage-preview-heading">Preview storage</h3><p class="muted">Changes take effect after a server restart. Choosing Memory does not remove existing disk previews.</p>
-                    <div class="storage-field-grid storage-two-fields"><label>Preview storage<select v-model="cacheMode" :disabled="busy"><option value="Disk">Disk</option><option value="Memory">Memory only</option></select></label><label>Memory budget (MiB, 1–1024)<input v-model.number="memoryMiB" type="number" min="1" max="1024" step="any" required :disabled="busy" :aria-invalid="!!validationErrors.memory" :aria-describedby="validationErrors.memory ? 'retention-memory-error' : undefined" /></label></div>
-                    <p v-if="validationErrors.memory" id="retention-memory-error" class="field-error">{{ validationErrors.memory }}</p>
-                    <p class="storage-running">Running: {{ settings.effectivePreviewCache?.cacheMode === 'Memory' ? 'Memory only' : settings.effectivePreviewCache?.cacheMode === 'Disk' ? 'Disk' : 'not confirmed' }} · {{ formatFileSize(settings.effectivePreviewCache?.memoryCacheBytes) }} memory budget.<span v-if="settings.restartRequired"> Saved changes need a restart.</span></p>
+                    <div class="storage-field-grid storage-two-fields">
+                        <label>Preview storage<select v-model="cacheMode" :disabled="busy"><option value="Disk">Disk</option><option value="Memory">Memory only</option></select></label>
+                        <label class="camera-upload-slider">
+                            <span class="camera-upload-label">Memory budget <strong aria-hidden="true">{{ previewMemorySize(memoryBytes) }}</strong></span>
+                            <input id="preview-memory-budget" type="range" min="0" :max="memoryRange.ticks" :value="memoryRange.tick"
+                                :aria-valuetext="previewMemorySize(memorySelection)" :aria-invalid="!!validationErrors.memory"
+                                :aria-describedby="memoryBytes > memoryCeiling ? 'preview-memory-limit preview-memory-conflict' : 'preview-memory-limit'"
+                                :disabled="busy || !online || !!validationErrors.quota || memoryRange.ticks === 0" @input="selectMemoryBudget" />
+                        </label>
+                    </div>
+                    <p id="preview-memory-limit" class="muted">Available memory budget up to {{ previewMemorySize(memoryCeiling) }}.</p>
+                    <p v-if="memoryBytes > memoryCeiling" id="preview-memory-conflict" :class="validationErrors.memory ? 'field-error' : 'muted'">
+                        Current memory budget {{ previewMemorySize(memoryBytes) }} exceeds the available limit.
+                        {{ validationErrors.memory || 'Disk mode keeps this saved value until you change it.' }}
+                    </p>
+                    <button v-if="memoryBytes > memoryCeiling && memoryCeiling > 0 && !validationErrors.quota" type="button" :disabled="busy || !online" @click="memoryBytes = memoryCeiling">Use available memory budget</button>
+                    <div class="storage-field-grid storage-two-fields">
+                        <label v-for="range in profileRanges" :key="range.profile" class="camera-upload-slider">
+                            <span class="camera-upload-label">{{ range.label }} <strong aria-hidden="true">{{ range.valueText }}</strong></span>
+                            <input type="range" min="0" :max="range.options.length - 1" :value="range.index" :aria-valuetext="range.valueText"
+                                :disabled="busy || !online" @input="selectProfileSize(range, $event)" />
+                        </label>
+                    </div>
+                    <p v-if="settings.effectivePreviewCache" class="storage-running">
+                        Running <strong>{{ settings.effectivePreviewCache.cacheMode === 'Memory' ? 'Memory only' : 'Disk' }}</strong>
+                        · {{ previewMemorySize(settings.effectivePreviewCache.memoryCacheBytes) }} memory budget
+                        · Grid {{ pixelSize(deployedSize('gridSize')) }} · Detail {{ pixelSize(deployedSize('detailSize')) }}.
+                        <span v-if="settings.restartRequired"> Saved changes need a restart.</span>
+                    </p>
                     <p v-if="cacheMode === 'Memory'" class="muted">Memory previews can disappear on restart or when space is needed. System paging and crash dumps remain an operator consideration; previews never authorize deletion of originals.</p>
                 </section>
                 <div class="storage-editor-actions"><span class="muted">{{ !hasChanges && valid ? 'No changes to review.' : 'Shared settings · review before saving' }}</span><button ref="reviewTrigger" type="submit" class="primary" :disabled="busy || stale || policyChanged || !online || !valid || !hasChanges">Review changes<UIcon name="i-lucide-arrow-right" /></button></div>

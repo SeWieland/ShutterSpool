@@ -22,10 +22,11 @@ var shutterspoolAdministrator = builder.AddParameter("shutterspool-administrator
 var shutterspoolAdministratorPassword = builder.AddParameter("shutterspool-administrator-password", secret: true);
 var shutterspoolAdministratorSubject = builder.AddParameter("shutterspool-administrator-subject");
 var securityEncryptionKey = builder.AddParameter("security-encryption-key", secret: true);
-var previewGenerationSlots = builder.AddParameter("preview-max-concurrent-generations", "32");
+var previewGenerationSlots = builder.AddParameter("preview-max-concurrent-generations", "3");
+var previewBackgroundSlots = builder.AddParameter("preview-max-concurrent-background-generations", "2");
 var previewQueueTimeout = builder.AddParameter("preview-queue-timeout-seconds", "60");
 var previewGenerationTimeout = builder.AddParameter("preview-generation-timeout-seconds", "90");
-var previewPrewarmMode = builder.AddParameter("preview-prewarm-mode", "GridOnly");
+var previewPrewarmMode = builder.AddParameter("preview-prewarm-mode", "Full");
 var imaginaryConcurrency = builder.AddParameter("imaginary-concurrency", "20");
 var imaginaryCpus = builder.AddParameter("imaginary-cpus", "2");
 var imaginaryHttpTimeout = builder.AddParameter("imaginary-http-timeout-seconds", "120");
@@ -123,6 +124,7 @@ var server = builder.AddDotnetProject("server", ServerProject, options => option
     .WithEnvironment("ShutterSpool__Spool__ReservedBytes", builder.Configuration["ShutterSpool:Spool:ReservedBytes"] ?? "1073741824")
     .WithEnvironment("ShutterSpool__Preview__ImaginaryUrl", imaginary.GetEndpoint("http"))
     .WithEnvironment("ShutterSpool__Preview__MaxConcurrentGenerations", previewGenerationSlots)
+    .WithEnvironment("ShutterSpool__Preview__MaxConcurrentBackgroundGenerations", previewBackgroundSlots)
     .WithEnvironment("ShutterSpool__Preview__GenerationQueueTimeoutSeconds", previewQueueTimeout)
     .WithEnvironment("ShutterSpool__Preview__GenerationTimeoutSeconds", previewGenerationTimeout)
     .WithEnvironment("ShutterSpool__Preview__PrewarmMode", previewPrewarmMode);

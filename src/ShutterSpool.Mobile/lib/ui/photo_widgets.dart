@@ -115,7 +115,9 @@ class PhotoPreview extends StatefulWidget {
       source: source,
       offlineSource: offlineSource,
       epoch: model.previewEpoch,
-      revision: model.previewRevision,
+      revision: model.previewVersion(id, detail),
+      canLoad: !detail || model.detail?['id'] == id,
+      cachedBytes: model.cachedPreview(capture, detail: detail),
       detail: detail,
       withdrawn: withdrawn,
       zoomedViewport: zoomedViewport,
@@ -131,6 +133,8 @@ class PhotoPreview extends StatefulWidget {
     required this.offlineSource,
     required this.epoch,
     required this.revision,
+    required this.canLoad,
+    required this.cachedBytes,
     required this.detail,
     required this.withdrawn,
     required this.zoomedViewport,
@@ -143,6 +147,8 @@ class PhotoPreview extends StatefulWidget {
   final String? offlineSource;
   final int epoch;
   final int revision;
+  final bool canLoad;
+  final Uint8List? cachedBytes;
   final bool detail;
   final bool withdrawn;
   final Size? zoomedViewport;
@@ -171,6 +177,8 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   _PreviewQuality _quality = _PreviewQuality.fit;
   bool _sharpenAttempted = false;
   bool _inspectionAttempted = false;
+  bool _seeded = false;
+  bool _usingGridFrame = false;
   String _state = 'loading';
 
   @override
@@ -179,13 +187,30 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     if (widget.withdrawn) {
       _state = 'unavailable';
     } else {
-      unawaited(_load());
+      if (widget.canLoad) unawaited(_load());
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_seeded) {
+      _seeded = true;
+      if (widget.cachedBytes case final bytes? when !widget.withdrawn) {
+        final exact = widget.model.decodedPreview(bytes, widget.detail);
+        final grid = exact == null && widget.detail
+            ? widget.model.decodedPreview(bytes, false)
+            : null;
+        final cached = exact ?? grid;
+        if (cached == null) {
+          _showPreview(bytes);
+        } else {
+          _frame = ImageInfo(image: cached);
+          _bytes = bytes;
+          _usingGridFrame = grid != null;
+        }
+      }
+    }
     final scroll = widget.offlineSource == null
         ? null
         : Scrollable.maybeOf(context)?.position;
@@ -198,7 +223,9 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   @override
   void didUpdateWidget(PhotoPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.withdrawn && oldWidget.revision != widget.revision) {
+    if (!widget.withdrawn &&
+        widget.canLoad &&
+        (!oldWidget.canLoad || oldWidget.revision != widget.revision)) {
       unawaited(_load());
     } else if (oldWidget.zoomedViewport != widget.zoomedViewport) {
       _trySharpen();
@@ -207,10 +234,11 @@ class _PhotoPreviewState extends State<PhotoPreview> {
 
   bool _current(int epoch, [int? revision]) {
     final model = widget.model;
-    final detail = model.detail;
+    final detail = model.displayPhoto(widget.id);
     return model.canBrowse &&
         model.previewEpoch == epoch &&
-        (revision == null || model.previewRevision == revision) &&
+        (revision == null ||
+            model.previewVersion(widget.id, widget.detail) == revision) &&
         (!widget.detail ||
             (detail != null &&
                 detail['id'] == widget.id &&
@@ -219,7 +247,6 @@ class _PhotoPreviewState extends State<PhotoPreview> {
   }
 
   Future<void> _load() async {
-    if (_decoding == _PreviewQuality.fit) _cancelCandidate?.call();
     _previewRequest?.complete();
     final request = _previewRequest = Completer<void>();
     final model = widget.model;
@@ -264,16 +291,16 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     }
     if (result.state != 'fallback' ||
         (_frame == null && _cancelCandidate == null)) {
-      _showPreview(bytes);
+      _showPreview(bytes, promote: result.state == 'ready');
     }
   }
 
-  void _showPreview(Uint8List bytes) {
+  void _showPreview(Uint8List bytes, {bool promote = false}) {
     if (_quality == _PreviewQuality.inspection ||
         _decoding == _PreviewQuality.inspection) {
       return;
     }
-    if (listEquals(bytes, _bytes)) {
+    if (listEquals(bytes, _bytes) && !(promote && _usingGridFrame)) {
       _bytes = bytes;
       _checkVisibilityAfterFrame();
       _trySharpen();
@@ -388,6 +415,13 @@ class _PhotoPreviewState extends State<PhotoPreview> {
           _quality = quality;
           _sharpenAttempted = quality != _PreviewQuality.fit;
         });
+        if (quality == _PreviewQuality.fit || widget.model.offline) {
+          widget.model.rememberDecodedPreview(
+            bytes,
+            widget.detail,
+            frame.image,
+          );
+        }
         _trySharpen();
       },
       onError: (_, _) {
@@ -408,6 +442,7 @@ class _PhotoPreviewState extends State<PhotoPreview> {
     _image = null;
     _bytes = null;
     _displayedBytes = null;
+    _usingGridFrame = false;
     _quality = _PreviewQuality.fit;
   }
 

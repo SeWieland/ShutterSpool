@@ -4,7 +4,8 @@ using ShutterSpool.Domain.Retention;
 namespace ShutterSpool.Application.Retention;
 
 public sealed record RetentionSettingsDocument(RetentionSettings Settings, SpoolQuotaSettings Quota,
-    PreviewCacheSettings PreviewCache, PreviewCacheSettings EffectivePreviewCache, bool RestartRequired);
+    PreviewCacheSettings PreviewCache, PreviewCacheSettings EffectivePreviewCache, bool RestartRequired,
+    long ServerMemoryCacheCeilingBytes = PreviewCacheSettings.MaximumMemoryCacheBytes);
 public sealed record RetentionSettingsImpact(DateTimeOffset AsOf, bool Complete, bool AccountingKnown, long UsedBytes,
     long ReservedBytes, long? ProposedQuotaHeadroomBytes, long ProtectedBytes,
     int? EligibleCaptureCount, int? PlannedTrashCaptureCount, long? PlannedBytes, bool OverQuota,

@@ -194,8 +194,6 @@ test('Settings validation identifies the invalid field group without blaming val
     await age.setValue(180);
     expect(wrapper.get('#retention-waiting-error').text()).toMatch(/no later than regular cleanup/);
     await age.setValue(24);
-    await input(wrapper, 'Memory budget').setValue(1025);
-    expect(wrapper.get('#retention-memory-error').text()).toMatch(/1.*1024/);
 });
 
 test('a workspace storage limit stays active and cannot exceed its assigned allocation', async () => {
@@ -212,6 +210,83 @@ test('a workspace storage limit stays active and cannot exceed its assigned allo
     expect(wrapper.find('#retention-quota-error').exists()).toBe(false);
     await review(wrapper);
     expect(preview.mock.calls[0][0].quota).toMatchObject({ isActive: true, quotaBytes: 11 * GiB });
+});
+
+test('preview sliders retain custom sizes and use the exact proposed Storage limit', async () => {
+    const MiB = 1024 ** 2;
+    const saved = { ...storageDocument(), serverMemoryCacheCeilingBytes: 150 * MiB,
+        previewCache: { cacheMode: 'Memory', memoryCacheBytes: 96 * MiB, gridSize: { width: 500, height: 375 } },
+        effectivePreviewCache: { cacheMode: 'Memory', memoryCacheBytes: 96 * MiB, gridSize: { width: 480, height: 480 },
+            detailSize: { width: 2048, height: 2048 } }, restartRequired: true };
+    const preview = vi.fn(() => ({ complete: true }));
+    const wrapper = await storage({ get: () => saved, preview });
+    const memory = input(wrapper, 'Memory budget');
+    expect(memory.attributes('aria-valuetext')).toBe('96 MiB');
+    expect(input(wrapper, 'Grid size').attributes('aria-valuetext')).toBe('Custom · 500 × 375 px');
+    expect(input(wrapper, 'Detail size').attributes('aria-valuetext')).toBe('Medium · 2,048 px');
+    expect(wrapper.text()).toContain('Saved changes need a restart');
+
+    await input(wrapper, 'Cleanup target (GiB)').setValue(16 / 1024);
+    await input(wrapper, 'Start cleanup above (GiB)').setValue(32 / 1024);
+    const exactCap = 83 * MiB + 17;
+    await quota(wrapper).setValue(exactCap / GiB);
+    expect(memory.attributes('aria-invalid')).toBe('true');
+    expect(button(wrapper, 'Review changes').element.disabled).toBe(true);
+    await click(wrapper, 'Use available memory budget');
+    expect(memory.attributes('aria-valuetext')).toBe('83 MiB (87,031,825 bytes)');
+    await input(wrapper, 'Detail size').setValue(3);
+    expect(input(wrapper, 'Detail size').attributes('aria-valuetext')).toBe('Large · 4,096 px');
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({
+        previewCache: { memoryCacheBytes: exactCap, gridSize: { width: 500, height: 375 }, detailSize: { width: 4096, height: 4096 } },
+        quota: { quotaBytes: exactCap },
+    });
+    expect(wrapper.get('.storage-change-list').text()).toContain('4,096 px');
+    expect(wrapper.get('.storage-change-list').text()).not.toContain('Grid size');
+});
+
+test('with Storage limit disabled the largest memory and Grid stops match the product maximums', async () => {
+    const saved = { ...storageDocument(false), serverMemoryCacheCeilingBytes: 8 * GiB,
+        previewCache: { cacheMode: 'Memory', memoryCacheBytes: GiB, gridSize: { width: 720, height: 720 } } };
+    const preview = vi.fn(() => ({ complete: true }));
+    const wrapper = await storage({ get: () => saved, preview });
+    const memory = input(wrapper, 'Memory budget');
+    const grid = input(wrapper, 'Grid size');
+    expect(grid.attributes('aria-valuetext')).toBe('Custom · 720 px');
+    await memory.setValue(memory.attributes('max'));
+    await grid.setValue(grid.attributes('max'));
+    expect(memory.attributes('aria-valuetext')).toBe('8 GiB');
+    expect(grid.attributes('aria-valuetext')).toBe('Large · 1,024 px');
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({
+        previewCache: { memoryCacheBytes: 8 * GiB, gridSize: { width: 1024, height: 1024 } },
+        quota: { isActive: false },
+    });
+});
+
+test('a dormant budget survives unrelated saves and the sub-MiB ceiling can be selected before switching to Memory', async () => {
+    const saved = { ...storageDocument(false), serverMemoryCacheCeilingBytes: 3581,
+        previewCache: { cacheMode: 'Disk', memoryCacheBytes: 64 * 1024 ** 2 } };
+    const preview = vi.fn(() => ({ complete: true }));
+    const wrapper = await storage({ get: () => saved, preview });
+    const memory = () => input(wrapper, 'Memory budget');
+    expect(memory().attributes('aria-describedby')).toBe('preview-memory-limit preview-memory-conflict');
+    expect(wrapper.get('#preview-memory-limit').text()).toContain('3,581 bytes');
+    expect(wrapper.get('#preview-memory-conflict').text()).toContain('64 MiB');
+    expect(memory().attributes('aria-invalid')).toBe('false');
+    await input(wrapper, 'Protection after Restore (hours)').setValue(96);
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({ previewCache: saved.previewCache });
+
+    await click(wrapper, 'Back to editing');
+    await wrapper.get('select').setValue('Memory');
+    expect(memory().attributes('aria-describedby')).toBe('preview-memory-limit preview-memory-conflict');
+    expect(memory().attributes('aria-invalid')).toBe('true');
+    expect(wrapper.get('#preview-memory-conflict').text()).toContain('64 MiB');
+    expect(button(wrapper, 'Review changes').element.disabled).toBe(true);
+    await click(wrapper, 'Use available memory budget');
+    await review(wrapper);
+    expect(preview.mock.lastCall?.[0]).toMatchObject({ previewCache: { cacheMode: 'Memory', memoryCacheBytes: 3581 } });
 });
 
 test('dedicated review ignores unchanged settings and fences old estimates after editing and newer requests', async () => {
@@ -614,7 +689,7 @@ test('a legacy zero-budget workspace can review unrelated settings and recover i
     expect(slots.element.disabled).toBe(true);
     expect(slots.element.value).toBe('0');
     expect(wrapper.text()).toContain('New camera uploads are paused');
-    await input(wrapper, 'Memory budget (MiB').setValue(96);
+    await input(wrapper, 'Memory budget').setValue(7);
     await review(wrapper);
     expect(preview.mock.lastCall?.[0]).not.toHaveProperty('cameraUploads');
 

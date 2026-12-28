@@ -11792,6 +11792,52 @@
               "string"
             ],
             "format": "int64"
+          },
+          "gridSize": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PreviewSizeDto"
+              }
+            ]
+          },
+          "detailSize": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PreviewSizeDto"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewSizeDto": {
+        "required": [
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -12704,7 +12750,8 @@
           "effectivePreviewCache",
           "restartRequired",
           "workspaceAllocatedBytes",
-          "cameraUploads"
+          "cameraUploads",
+          "serverMemoryCacheCeilingBytes"
         ],
         "type": "object",
         "properties": {
@@ -12734,6 +12781,14 @@
           },
           "cameraUploads": {
             "$ref": "#/components/schemas/CameraUploadSettingsResponse"
+          },
+          "serverMemoryCacheCeilingBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         },
         "additionalProperties": false

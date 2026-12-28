@@ -140,24 +140,49 @@ void main() {
     await stale;
   });
 
+  test('focus zoom maps source pixels to physical pixels across densities', () {
+    const source = Size(4000, 3000);
+    for (final dpr in [1.0, 2.0, 3.5]) {
+      for (final zoom in [1.0, 2.0, 4.0]) {
+        final photo = focusPhotoRect(
+          canvas: const Size(393, 843),
+          source: source,
+          center: const Offset(.42, .61),
+          zoom: zoom,
+          devicePixelRatio: dpr,
+        );
+        expect(photo.size.width * dpr, closeTo(source.width * zoom, .001));
+        expect(photo.size.height * dpr, closeTo(source.height * zoom, .001));
+        expect(photo.left * dpr, closeTo((photo.left * dpr).round(), .001));
+        expect(photo.top * dpr, closeTo((photo.top * dpr).round(), .001));
+      }
+    }
+  });
+
   testWidgets(
-    'viewer retains 1:1 pixels on revalidation and hides late movement on background',
+    'focus pans on the preview before the crop and hides stale crops on denial',
     (tester) async {
       tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = const Size(641, 1281);
+      tester.view.physicalSize = const Size(641, 2481);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final bytes = await tester.runAsync(() async {
+
+      Future<Uint8List> samples(int width, int height) async {
         final recorder = ui.PictureRecorder();
         Canvas(recorder).drawColor(Colors.blue, BlendMode.src);
         final picture = recorder.endRecording();
-        final image = await picture.toImage(40, 40);
+        final image = await picture.toImage(width, height);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         image.dispose();
         picture.dispose();
         return data!.buffer.asUint8List();
-      });
+      }
+
+      final (bytes, preview) = (await tester.runAsync(
+        () async => (await samples(1024, 1024), await samples(800, 400)),
+      ))!;
       final reads = <Uri>[];
+      final firstResponse = Completer<void>();
       final lateResponse = Completer<void>();
       final wakeAccess = Completer<void>();
       var resuming = false;
@@ -184,22 +209,28 @@ void main() {
               200,
             );
           }
+          if (req.url.path.endsWith('/detail')) {
+            return http.Response.bytes(
+              preview,
+              200,
+              headers: {'content-type': 'image/webp'},
+            );
+          }
           reads.add(req.url);
           if (focusStatus != 200) return http.Response('', focusStatus);
-          if (reads.length > 1) await lateResponse.future;
+          if (reads.length == 1) await firstResponse.future;
+          if (reads.length == 3) await lateResponse.future;
+          final x = int.parse(req.url.queryParameters['x']!);
+          final y = int.parse(req.url.queryParameters['y']!);
           return http.Response.bytes(
-            bytes!,
+            bytes,
             200,
             headers: {
               'content-type': 'image/png',
-              'x-source-width': '200',
-              'x-source-height': '40',
-              'x-crop-left':
-                  (int.parse(req.url.queryParameters['x']!) * 200 / 10000 - 20)
-                      .round()
-                      .clamp(0, 160)
-                      .toString(),
-              'x-crop-top': '0',
+              'x-source-width': '2000',
+              'x-source-height': '1600',
+              'x-crop-left': (x * .2 - 512).round().clamp(0, 976).toString(),
+              'x-crop-top': (y * .16 - 512).round().clamp(0, 576).toString(),
             },
           );
         }),
@@ -210,7 +241,6 @@ void main() {
         ..openId = 'one'
         ..detail = photo;
       addTearDown(model.dispose);
-      addTearDown(api.close);
       await tester.pumpWidget(
         MaterialApp(
           home: FocusInspection(
@@ -221,53 +251,53 @@ void main() {
           ),
         ),
       );
-      Future<void> waitForImage() => tester.runAsync(() async {
-        for (
-          var i = 0;
-          i < 50 && find.byType(RawImage).evaluate().isEmpty;
-          i++
-        ) {
+      final crop = find.byKey(const ValueKey('focus-crop'));
+      final overview = find.byWidgetPredicate(
+        (widget) =>
+            widget is RawImage && widget.key != const ValueKey('focus-crop'),
+      );
+      Future<void> waitFor(Finder finder) => tester.runAsync(() async {
+        for (var i = 0; i < 50 && finder.evaluate().isEmpty; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
           await tester.pump();
         }
       });
-      await waitForImage();
-      expect(tester.getSize(find.byType(RawImage)), const Size(20, 20));
-      final origin = tester.getTopLeft(find.byType(RawImage)) * 2;
-      expect(origin.dx, origin.dx.roundToDouble());
-      expect(origin.dy, origin.dy.roundToDouble());
-      expect(reads.single.queryParameters, {
-        'sourceAssetId': _source,
-        'x': '5000',
-        'y': '5000',
-      });
-      await model.refresh();
-      await tester.pump();
-      expect(tester.getSize(find.byType(RawImage)), const Size(20, 20));
-      expect(reads.length, 1);
-      final drag = await tester.startGesture(
-        tester.getCenter(find.byType(RawImage)),
-      );
-      for (var i = 0; i < 5; i++) {
-        await drag.moveBy(const Offset(-10, 0));
+      Future<void> pan() async {
+        final gesture = await tester.startGesture(const Offset(160, 620));
+        for (var i = 0; i < 5; i++) {
+          await gesture.moveBy(const Offset(-12, 0));
+          await tester.pump();
+        }
+        await gesture.up();
         await tester.pump();
       }
-      expect(reads.length, 1);
-      await drag.up();
-      await tester.pump();
-      expect(reads.length, 2);
+
+      await waitFor(overview);
+      final fitBeforePan = tester.getRect(overview);
+      expect(crop, findsNothing);
+      expect(reads, hasLength(1));
+      await pan();
+      expect(tester.getRect(overview).left, lessThan(fitBeforePan.left));
+      expect(reads, hasLength(2));
+      firstResponse.complete();
+      await waitFor(crop);
+      expect(tester.getSize(crop), const Size(1024, 1024));
+      final origin = tester.getTopLeft(crop) * 2;
+      expect(origin.dx, origin.dx.roundToDouble());
+      expect(origin.dy, origin.dy.roundToDouble());
       expect(int.parse(reads.last.queryParameters['x']!), greaterThan(5000));
-      expect(find.byType(RawImage), findsOneWidget);
-      expect(find.text('Loading next focus area…'), findsOneWidget);
-      expect(find.byTooltip('Move focus left'), findsOneWidget);
-      await tester.tap(find.byTooltip('Move focus left'));
+
+      await model.refresh();
       await tester.pump();
-      expect(reads.length, 3);
+      expect(tester.getSize(crop), const Size(1024, 1024));
+      expect(reads, hasLength(2));
+      await pan();
+      expect(reads, hasLength(3));
+      expect(crop, findsOneWidget);
+      expect(overview, findsOneWidget);
+      expect(find.text('Loading focus detail…'), findsOneWidget);
       final moved = reads.last.queryParameters;
-      expect(
-        int.parse(moved['x']!),
-        lessThan(int.parse(reads[1].queryParameters['x']!)),
-      );
+
       model.foreground(false);
       lateResponse.complete();
       await tester.pump();
@@ -276,25 +306,26 @@ void main() {
       resuming = true;
       model.foreground(true);
       await tester.pump();
-      expect(reads.length, 3);
+      expect(reads, hasLength(3));
       expect(find.byType(RawImage), findsNothing);
       wakeAccess.complete();
       await tester.pump();
-      await waitForImage();
+      await waitFor(crop);
+      await waitFor(overview);
       expect(reads.last.queryParameters, moved);
-      expect(find.byType(RawImage), findsOneWidget);
+      expect(crop, findsOneWidget);
 
       focusStatus = 429;
       await tester.tap(find.byTooltip('Move focus left'));
       await tester.pump();
-      expect(find.byType(RawImage), findsOneWidget);
+      expect(crop, findsOneWidget);
       expect(find.text('Retry focus detail'), findsOneWidget);
 
-      // Older servers can answer 404. Retry requires fresh Capture access.
       focusStatus = 404;
       await tester.tap(find.text('Retry focus detail'));
       await tester.pump();
-      expect(find.byType(RawImage), findsNothing);
+      expect(crop, findsNothing);
+      expect(overview, findsOneWidget);
       expect(find.text('Focus detail unavailable.'), findsOneWidget);
       expect(find.text('Retry focus detail'), findsOneWidget);
       final checkedCenter = reads.last.queryParameters;
@@ -306,6 +337,7 @@ void main() {
       expect(model.detail, isNull);
       expect(find.text('Retry focus detail'), findsNothing);
       expect(find.byType(RawImage), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

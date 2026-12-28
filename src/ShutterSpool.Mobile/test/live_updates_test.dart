@@ -103,6 +103,64 @@ class FakeSignalR {
 }
 
 void main() {
+  testWidgets(
+    'ready events are scoped by source and profile without capture rereads',
+    (tester) async {
+      final server = FakeSignalR();
+      var reconcile = 0;
+      var captures = 0;
+      final ready = <(String, String, String)>[];
+      final live = LiveUpdates(
+        server.api,
+        _workspace,
+        () => reconcile++,
+        (_) {},
+        onCaptureChanged: () => captures++,
+        onPreviewReady: (capture, source, profile) =>
+            ready.add((capture, source, profile)),
+      );
+      try {
+        await live.start();
+        server.sendChunk('data: {}$_recordEnd\n\n');
+        await tester.pump();
+
+        void hint(String target, Map<String, String> data) {
+          server.sendChunk(
+            'data: ${jsonEncode({
+              'type': 1,
+              'target': target,
+              'arguments': [data],
+            })}$_recordEnd\n\n',
+          );
+        }
+
+        for (final kind in ['preview-preparing', 'preview-finished']) {
+          hint('captureChanged', {'captureId': 'one', 'kind': kind});
+        }
+        for (final profile in ['grid', 'detail']) {
+          hint('previewReady', {
+            'captureId': 'one',
+            'assetId': 'jpeg',
+            'profile': profile,
+          });
+        }
+        await tester.pump();
+        expect(reconcile, 1);
+        expect(captures, 0);
+        expect(ready, [('one', 'jpeg', 'grid'), ('one', 'jpeg', 'detail')]);
+
+        hint('captureChanged', {'captureId': 'one', 'kind': 'grouped'});
+        hint('resyncRequired', {});
+        await tester.pump();
+        expect(captures, 1);
+        expect(reconcile, 2);
+      } finally {
+        live.close();
+        server.close();
+      }
+    },
+  );
+
   for (final stage in ['negotiate', 'stream', 'handshake', 'ping']) {
     testWidgets(
       'marked membership revocation during $stage closes the live connection',

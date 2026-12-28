@@ -222,10 +222,15 @@ public static class InfrastructureServices
     {
         var preview = configuration.GetSection("ShutterSpool:Preview").Get<PreviewSettings>() ?? new();
         preview.Validate();
-        services.AddSingleton<WorkspacePreviewResources>();
+        services.AddSingleton(_ => new WorkspacePreviewResources(preview.AggregateMemoryCacheBytes));
         services.AddScoped(provider =>
             provider.GetRequiredService<WorkspacePreviewResources>().Settings(provider.GetRequiredService<WorkspaceContext>().Required.Id,
-                () => TenantConfiguration(provider).GetSection("ShutterSpool:Preview").Get<PreviewSettings>() ?? new()));
+                () =>
+                {
+                    var settings = TenantConfiguration(provider).GetSection("ShutterSpool:Preview").Get<PreviewSettings>() ?? new();
+                    settings.AggregateMemoryCacheBytes = preview.AggregateMemoryCacheBytes;
+                    return settings;
+                }));
         services.AddSingleton(_ => new PreviewGenerationGate(preview));
         services.AddScoped(provider => provider.GetRequiredService<WorkspacePreviewResources>()
             .Uses(provider.GetRequiredService<WorkspaceContext>().Required.Id));
@@ -241,7 +246,10 @@ public static class InfrastructureServices
         services.AddScoped<IPreviewAssetCacheInvalidator>(provider =>
             new PreviewAssetCacheInvalidator((IPreviewAssetCacheInvalidator)provider.GetRequiredService<IPreviewCache>(),
                 provider.GetRequiredService<FileSystemPreviewCache>()));
-        services.AddScoped<IPreviewPrewarmStore, EfPreviewPrewarmStore>();
+        services.AddScoped<IPreviewPrewarmStore>(provider => new EfPreviewPrewarmStore(
+            provider.GetRequiredService<ShutterSpoolDbContext>(),
+            provider.GetRequiredService<WorkspacePreviewResources>()
+                .PrewarmSchedule(provider.GetRequiredService<WorkspaceContext>().Required.Id)));
         services.AddScoped<PreviewService>();
         services.AddScoped<PreviewPrewarmService>();
         services.AddHttpClient<ImaginaryPreviewGenerator>(client =>

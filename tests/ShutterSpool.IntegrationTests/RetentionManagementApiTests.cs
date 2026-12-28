@@ -575,6 +575,68 @@ public sealed partial class ConfigurationApiTests
         Assert.Equal(saved["settings"]!["revision"]!.GetValue<int>(), current["settings"]!["revision"]!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task Preview_cache_review_and_save_use_candidate_quota_and_preserve_saved_profiles()
+    {
+        await using var fixture = await ConfigurationApiFixture.CreateAsync(profileSettings: new()
+        {
+            MaximumUploadBytes = 32, MaximumConcurrentTransfers = 1, InitialUploadBytes = 5,
+            MaximumSessionsPerSource = 1,
+        });
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const string path = "/management/retention/settings";
+        const long exactBudget = 24 * 1024 * 1024 + 17;
+
+        static JsonObject Request(JsonNode document) => new()
+        {
+            ["expectedSettingsRevision"] = document["settings"]!["revision"]!.DeepClone(),
+            ["expectedQuotaRevision"] = document["quota"]!["revision"]!.DeepClone(),
+            ["settings"] = document["settings"]!.DeepClone(),
+            ["quota"] = document["quota"]!.DeepClone(),
+            ["previewCache"] = document["previewCache"]!.DeepClone(),
+        };
+
+        var saved = JsonNode.Parse(await fixture.Client.GetStringAsync(path, token))!;
+        JsonObject candidate = Request(saved);
+        candidate["quota"]!["quotaBytes"] = exactBudget;
+        candidate["quota"]!["highWatermarkBytes"] = exactBudget;
+        candidate["quota"]!["recoveryTargetBytes"] = exactBudget / 2;
+        candidate["previewCache"]!["cacheMode"] = "Memory";
+        candidate["previewCache"]!["memoryCacheBytes"] = exactBudget + 1;
+        candidate["previewCache"]!["gridSize"] = new JsonObject { ["width"] = 500, ["height"] = 360 };
+        candidate["previewCache"]!["detailSize"] = new JsonObject { ["width"] = 3072, ["height"] = 3072 };
+
+        using var rejectedPreview = await fixture.Client.PostAsJsonAsync(path + "/preview", candidate, token);
+        using var rejectedSave = await fixture.Client.PutAsJsonAsync(path, candidate, token);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedPreview.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedSave.StatusCode);
+
+        candidate["previewCache"]!["memoryCacheBytes"] = exactBudget;
+        using var acceptedPreview = await fixture.Client.PostAsJsonAsync(path + "/preview", candidate, token);
+        using var acceptedSave = await fixture.Client.PutAsJsonAsync(path, candidate, token);
+        Assert.Equal(HttpStatusCode.OK, acceptedPreview.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, acceptedSave.StatusCode);
+        JsonNode pending = JsonNode.Parse(await fixture.Client.GetStringAsync(path, token))!;
+        Assert.True(pending["restartRequired"]!.GetValue<bool>());
+        Assert.Equal("Disk", pending["effectivePreviewCache"]!["cacheMode"]!.GetValue<string>());
+        Assert.Equal(exactBudget, pending["previewCache"]!["memoryCacheBytes"]!.GetValue<long>());
+
+        JsonObject legacyClient = Request(pending);
+        JsonObject legacyCache = legacyClient["previewCache"]!.AsObject();
+        legacyCache.Remove("gridSize");
+        legacyCache.Remove("detailSize");
+        legacyCache["cacheMode"] = "Disk";
+        legacyClient["quota"]!["quotaBytes"] = exactBudget / 2;
+        legacyClient["quota"]!["highWatermarkBytes"] = exactBudget / 2;
+        legacyClient["quota"]!["recoveryTargetBytes"] = exactBudget / 4;
+        using var dormantSave = await fixture.Client.PutAsJsonAsync(path, legacyClient, token);
+        Assert.Equal(HttpStatusCode.OK, dormantSave.StatusCode);
+        JsonNode dormant = JsonNode.Parse(await fixture.Client.GetStringAsync(path, token))!;
+        Assert.Equal(exactBudget, dormant["previewCache"]!["memoryCacheBytes"]!.GetValue<long>());
+        Assert.Equal(360, dormant["previewCache"]!["gridSize"]!["height"]!.GetValue<int>());
+        Assert.Equal(3072, dormant["previewCache"]!["detailSize"]!["width"]!.GetValue<int>());
+    }
+
     private static async Task<Guid> SeedRetentionCaptureAsync(ConfigurationApiFixture fixture, CancellationToken token)
     {
         Guid captureId = (await SeedMetadataCapturesAsync(fixture, 1))[0];

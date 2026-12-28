@@ -7,7 +7,9 @@
       "ClientId": "shutterspool-enrollment"
     },
     "Preview": {
-      "PrewarmMode": "Off"
+      "PrewarmMode": "Full",
+      "MaxConcurrentGenerations": 3,
+      "MaxConcurrentBackgroundGenerations": 2
     },
     "Spool": {
       "ReservedBytes": 1073741824

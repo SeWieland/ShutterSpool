@@ -358,7 +358,8 @@ internal sealed class EfSpoolQuotaStore(
         return true;
     }
 
-    public async Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken)
+    public async Task<bool> PublishReservedPreviewAsync(Guid operationId, long actualBytes, Action publish,
+        CancellationToken cancellationToken)
     {
         if (actualBytes <= 0)
         {
@@ -371,6 +372,8 @@ internal sealed class EfSpoolQuotaStore(
             .SingleOrDefaultAsync(item => item.OperationId == operationId, cancellationToken);
         if (reservation is null || reservation.State != ActiveReservation || reservation.Category != PreviewCategory
             || actualBytes > reservation.ReservedBytes) return false;
+        // The atomic rename and the accounting transition must appear together to quota observers.
+        publish();
         reservation.ReservedBytes = actualBytes;
         reservation.WrittenBytes = actualBytes;
         reservation.FilesystemReservedBytes = actualBytes;

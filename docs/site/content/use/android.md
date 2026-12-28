@@ -7,7 +7,7 @@ description: Open a shoot without service and inspect focus when you’re back o
 
 While connected in the [Android development app](../../../../src/ShutterSpool.Mobile/README.md#connect-and-sign-in), open your workspace and view the photographs you will need. Once the app confirms workspace access and policy, it saves eligible previews. A shot seen only in the grid will open at thumbnail size.
 
-While connected, scroll down to load more photographs. If loading stops with a connection error, pull down to refresh.
+Scroll down to browse and load more photographs. The Gallery header scrolls with the photos. Return to the top for filters, workspace actions and **Appearance**, where you can choose one, two or three columns in portrait. The app remembers your choice and fits more columns in landscape. If loading stops with a connection error, pull down to refresh.
 
 The app shows a matching saved preview first, even when connected. If only a thumbnail is available, you can still see it while the app requests a larger preview. A temporary preview service outage can delay that upgrade. Photos without a saved copy may remain unavailable until the service recovers.
 
@@ -19,11 +19,13 @@ Previews stay in app-private storage outside the photo library and device backup
 
 ## Inspect a photograph on Android
 
-Tap a shot for its details, then tap the picture to go fullscreen. Pinch to zoom and drag to pan. At **Fit photograph**, swipe or tap an arrow to browse the current filter. **Close fullscreen** or Android Back returns to the details of the photograph on screen.
+Tap a photograph to open its details. Swipe across the photograph or tap an arrow to move through the current filter. Scroll down to see the file and curation details.
 
-### Check focus at 1:1
+Tap the picture or **Open fullscreen** to see it edge to edge. Controls hide after three seconds of inactivity. Tap the picture to reveal them. At **Fit photograph**, swipe or tap an arrow to change photographs. Pinch to zoom and drag to pan. **Close fullscreen** or Android Back returns to the details of the photograph on screen.
 
-While online, center a detail and choose **Inspect at 1:1** to see it at the primary JPEG’s native resolution. Drag or use the directional controls to move across the frame. Viewers can inspect visible photographs even when downloads are disabled. If detail is unavailable, choose **Retry focus detail** or **Close focus view**.
+### Check original detail
+
+While online, center the area you want to inspect and choose **Inspect focus**. Focus starts at 200%. Pinch between 100% and 400%. At 100%, one original JPEG pixel maps to one physical screen pixel. Drag or use the directional controls to move around the photograph. The preview stays visible while original detail loads. If it fails, choose **Retry focus detail**. Viewers can inspect visible photographs even when downloads are disabled.
 
 ## Mark or remove a Favorite on Android
 

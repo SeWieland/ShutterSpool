@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shutterspool_mobile/data/api.dart';
@@ -777,43 +778,51 @@ void main() {
     },
   );
 
-  test('refresh discards superseded requests without resetting displayed preview identity', () async {
-    final arriving = <Completer<PreviewData>>[];
-    final api = FakeApi()
-      ..respond = (method, path, workspace, query, body) async {
-        return path.endsWith('/access')
-            ? curator
-            : inboxPage([
-                for (var index = 0; index < 8; index++) capture('$index', 1),
-              ]);
+  test(
+    'refresh keeps authorized preview loads and discards removed rows',
+    () async {
+      var count = 8;
+      final arriving = <Completer<PreviewData>>[];
+      final api = FakeApi()
+        ..respond = (method, path, workspace, query, body) async {
+          return path.endsWith('/access')
+              ? curator
+              : inboxPage([
+                  for (var index = 0; index < count; index++)
+                    capture('$index', 1),
+                ]);
+        }
+        ..photo = (id, workspace, detail) {
+          final response = Completer<PreviewData>();
+          arriving.add(response);
+          return response.future;
+        };
+      final inbox = InboxModel(api);
+      addTearDown(inbox.dispose);
+      await inbox.choose({'id': 'a'});
+      final previews = [
+        for (var index = 0; index < 8; index++) inbox.preview('$index'),
+      ];
+      expect(arriving, hasLength(4));
+      final epoch = inbox.previewEpoch;
+      count = 2;
+      await inbox.refresh();
+      expect(inbox.previewEpoch, epoch);
+      for (final preview in arriving) {
+        preview.complete((state: 'ready', bytes: Uint8List(4)));
       }
-      ..photo = (id, workspace, detail) {
-        final response = Completer<PreviewData>();
-        arriving.add(response);
-        return response.future;
-      };
-    final inbox = InboxModel(api);
-    addTearDown(inbox.dispose);
-    await inbox.choose({'id': 'a'});
-    final previews = [
-      for (var index = 0; index < 8; index++) inbox.preview('$index'),
-    ];
-    expect(arriving, hasLength(4));
-    final epoch = inbox.previewEpoch;
-    await inbox.refresh();
-    expect(inbox.previewEpoch, epoch);
-    for (final preview in arriving) {
-      preview.complete((state: 'ready', bytes: Uint8List(4)));
-    }
-    expect(
-      (await Future.wait(previews)).map((item) => item.bytes),
-      everyElement(isNull),
-    );
-    expect(arriving, hasLength(4));
-    expect(inbox.previews, isEmpty);
-    expect((await inbox.preview('not-authorized')).bytes, isNull);
-    expect(arriving, hasLength(4));
-  });
+      final finished = await Future.wait(previews);
+      expect(
+        finished.take(2).map((item) => item.bytes),
+        everyElement(hasLength(4)),
+      );
+      expect(finished.skip(2).map((item) => item.bytes), everyElement(isNull));
+      expect(arriving, hasLength(4));
+      expect(inbox.previews, hasLength(2));
+      expect((await inbox.preview('not-authorized')).bytes, isNull);
+      expect(arriving, hasLength(4));
+    },
+  );
 
   test('preview cache stays within both the byte and entry budgets', () async {
     var large = true;
@@ -830,7 +839,19 @@ void main() {
     final inbox = InboxModel(api);
     addTearDown(inbox.dispose);
     await inbox.choose({'id': 'a'});
-    for (var index = 0; index < 7; index++) {
+    final first = (await inbox.preview('0')).bytes!;
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xff0000ff), ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    final frame = await picture.toImage(1, 1);
+    picture.dispose();
+    inbox.rememberDecodedPreview(first, false, frame);
+    inbox.rememberDecodedPreview(first, true, frame);
+    frame.dispose();
+    final cached = inbox.decodedPreview(first, false);
+    expect(cached, isNotNull);
+    cached?.dispose();
+    for (var index = 1; index < 7; index++) {
       await inbox.preview('$index');
     }
     expect(
@@ -841,6 +862,8 @@ void main() {
       24 * 1024 * 1024,
     );
     expect(inbox.previews.containsKey('0/false'), isFalse);
+    expect(inbox.decodedPreview(first, false), isNull);
+    expect(inbox.decodedPreview(first, true), isNull);
 
     await inbox.refresh();
     large = false;
@@ -887,6 +910,111 @@ void main() {
     expect((await lateRequest).bytes, isNull);
     expect(inbox.previews, isEmpty);
   });
+
+  testWidgets(
+    'live hints target pending renditions and healthy polling renews access',
+    (tester) async {
+      final reads = <(String, bool)>[];
+      var pending = true;
+      final photo = {...capture('one', 1), 'previewAssetId': 'one-jpeg'};
+      final api = FakeApi()
+        ..respond = (method, path, workspace, query, body) async {
+          return switch (path) {
+            '/management/access' => curator,
+            '/management/captures/one' => photo,
+            _ => inboxPage([photo, capture('two', 1)]),
+          };
+        }
+        ..photo = (id, _, detail) async {
+          reads.add((id, detail));
+          return id == 'one' && pending
+              ? (state: 'pending', bytes: null)
+              : (state: 'ready', bytes: Uint8List(4));
+        };
+      final model = InboxModel(api);
+      addTearDown(model.dispose);
+      await model.choose({'id': 'a'});
+      await model.open('one');
+      await model.preview('one');
+      await model.preview('one', detail: true);
+      await model.preview('two');
+      model.previewReady('one', 'old-jpeg', 'grid');
+      expect(model.previewVersion('one', false), 0);
+
+      pending = false;
+      model.previewReady('one', 'one-jpeg', 'grid');
+      model.previewReady('one', 'one-jpeg', 'detail');
+      model.previewReady('one', 'one-jpeg', 'detail');
+      expect(model.previewVersion('one', false), 1);
+      expect(model.previewVersion('one', true), 1);
+      expect(model.previewVersion('two', false), 0);
+      await model.preview('one');
+      await model.preview('one', detail: true);
+      model.setLive(true);
+      api.calls.clear();
+      await tester.pump(const Duration(seconds: 40));
+      expect(api.calls, ['/management/access', '/management/captures/one']);
+      await model.preview('one');
+      await model.preview('one', detail: true);
+      await model.preview('two');
+      expect(reads, [
+        ('one', false),
+        ('one', true),
+        ('two', false),
+        ('one', false),
+        ('one', true),
+      ]);
+
+      api.calls.clear();
+      model.captureChanged();
+      model.captureChanged();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        api.calls.where((path) => path == '/management/captures'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'a late obsolete load cannot intercept a ready hint for its replacement',
+    () async {
+      var source = 'old';
+      var newReady = false;
+      var newReads = 0;
+      final obsolete = Completer<PreviewData>();
+      final api = FakeApi()
+        ..respond = (_, path, _, _, _) async {
+          return path == '/management/access'
+              ? curator
+              : inboxPage([
+                  {...capture('one', 1), 'previewAssetId': source},
+                ]);
+        }
+        ..photo = (_, _, _) async {
+          if (source == 'old') return obsolete.future;
+          newReads++;
+          return newReady
+              ? (state: 'ready', bytes: Uint8List.fromList([2]))
+              : (state: 'pending', bytes: null);
+        };
+      final model = InboxModel(api);
+      addTearDown(model.dispose);
+      await model.choose({'id': 'a'});
+      final oldRead = model.preview('one');
+      source = 'new';
+      await model.refresh();
+      expect((await model.preview('one')).state, 'pending');
+      newReady = true;
+      model.previewReady('one', 'new', 'grid');
+      expect(model.previewVersion('one', false), 1);
+      expect((await model.preview('one')).bytes, [2]);
+      obsolete.complete((state: 'ready', bytes: Uint8List.fromList([1])));
+      expect((await oldRead).state, 'discarded');
+      expect(model.cachedPreview(model.items.single, detail: false), [2]);
+      expect(newReads, 2);
+    },
+  );
 
   testWidgets(
     'a missed hint cannot retain an unauthorized later page, preview or export',

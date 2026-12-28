@@ -16,10 +16,8 @@ namespace ShutterSpool.Infrastructure.Preview;
 internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCacheInvalidator, IPreviewCacheReclaimer
 {
     private const int MaximumOutputBytes = PreviewCacheReclamation.MaximumOutputBytes;
-    private const string OperationLockFileName = ".shutterspool-preview-cache.lock";
     private readonly string _cacheRoot;
     private readonly IServiceScopeFactory? _scopeFactory;
-    private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     public FileSystemPreviewCache(IConfiguration configuration, IServiceScopeFactory? scopeFactory = null)
     {
@@ -31,15 +29,10 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
     public async Task<byte[]?> ReadAsync(string key, PreviewSize size, CancellationToken cancellationToken)
     {
         string path = CachePath(key);
-        if (!System.IO.Directory.Exists(_cacheRoot)) return null;
-        await using CacheOperationGate operation = await AcquireOperationGateAsync(createRoot: false,
-            TimeSpan.FromSeconds(30), cancellationToken);
-        EnsureSafePath(path, allowMissingLeaf: true);
-        if (!File.Exists(path)) return null;
         try
         {
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            EnsureSafePath(path);
+            await using var file = OpenRead(path);
             if (file.Length is <= 0 or > MaximumOutputBytes) return null;
             byte[] bytes = new byte[(int)file.Length];
             await file.ReadExactlyAsync(bytes, cancellationToken);
@@ -47,51 +40,85 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
             return PreviewMediaValidation.IsWebP(bytes, size) ? bytes : null;
         }
         catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
         catch (EndOfStreamException) { return null; }
     }
 
     public async Task<bool> ContainsAsync(string key, PreviewSize size, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return await ReadAsync(key, size, cancellationToken) is not null;
+        string path = CachePath(key);
+        try
+        {
+            EnsureSafePath(path);
+            await using var file = OpenRead(path);
+            long length = file.Length;
+            if (length is < 30 or > MaximumOutputBytes) return false;
+            byte[] header = new byte[30];
+            await file.ReadExactlyAsync(header, cancellationToken);
+            return PreviewMediaValidation.HasWebPHeader(header, length, size);
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (EndOfStreamException) { return false; }
     }
+
+    private static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read,
+        FileShare.Read | FileShare.Delete, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
     public async Task<bool> WriteAsync(string key, byte[] content, CancellationToken cancellationToken)
     {
-        if (content.Length is <= 0 or > MaximumOutputBytes) throw new InvalidDataException("Invalid preview output size.");
         string path = CachePath(key);
-        await using CacheOperationGate operation = await AcquireOperationGateAsync(createRoot: true,
-            TimeSpan.FromSeconds(30), cancellationToken);
-        EnsureSafePath(path, allowMissingLeaf: true);
-        QuotaReservation reservation = await ReserveQuotaAsync(key, cancellationToken);
-        if (reservation.Rejected) return false;
+        _ = PreviewCacheReclamation.TryGetDerivativeSize(Path.GetFileName(path), out var size);
+        if (!PreviewMediaValidation.IsWebP(content, size)) throw new InvalidDataException("Invalid preview output.");
+        SemaphoreSlim gate = PreviewCacheReclamation.MutationGate(path);
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (await ReadAsync(key, size, cancellationToken) is not null) return true;
+            EnsureSafePath(path);
+            try { File.Delete(path); }
+            catch (DirectoryNotFoundException) { }
+            return await WriteEntryAsync(key, path, content, cancellationToken);
+        }
+        finally { gate.Release(); }
+    }
 
-        string temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+    private async Task<bool> WriteEntryAsync(string key, string path, byte[] content, CancellationToken cancellationToken)
+    {
+        string suffix = $".{Guid.NewGuid():N}.tmp";
+        string temporary = path + suffix;
+        QuotaReservation reservation = await ReserveQuotaAsync(key, suffix, cancellationToken);
+        if (reservation.Rejected) return false;
+        bool moved = false;
         try
         {
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            EnsureSafePath(path, allowMissingLeaf: true);
-            await File.WriteAllBytesAsync(temporary, content, cancellationToken);
-            File.Move(temporary, path, overwrite: true);
-            if (reservation.Reserved && !await reservation.Quota!.MarkReservationRetainedAsync(
-                    reservation.Id, content.Length, cancellationToken))
-                throw new IOException("The preview quota reservation could not be retained.");
+            EnsureSafePath(path);
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                await output.WriteAsync(content, cancellationToken);
+            if (reservation.Reserved)
+                return await reservation.Quota!.PublishReservedPreviewAsync(reservation.Id, content.Length, Publish, cancellationToken);
+            Publish();
             return true;
         }
         finally
         {
             if (File.Exists(temporary)) File.Delete(temporary);
             reservation.Scope?.Dispose();
-            if (reservation.Reserved && !File.Exists(path))
-            {
-                using IServiceScope releaseScope = _scopeFactory!.CreateScope();
-                await releaseScope.ServiceProvider.GetRequiredService<ISpoolQuotaStore>()
-                    .ReleaseReservationAsync(reservation.Id, CancellationToken.None);
-            }
+            if (reservation.Reserved && !moved) await ReleaseReservationAsync(key);
+        }
+
+        void Publish()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureSafePath(path);
+            File.Move(temporary, path, overwrite: true);
+            moved = true;
         }
     }
 
-    private async Task<QuotaReservation> ReserveQuotaAsync(string key, CancellationToken cancellationToken)
+    private async Task<QuotaReservation> ReserveQuotaAsync(string key, string temporarySuffix, CancellationToken cancellationToken)
     {
         Guid reservationId = ReservationId(key);
         if (_scopeFactory is null) return new(reservationId, null, null, false, false);
@@ -105,7 +132,7 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
 
             string quotaKey = $"previews/{key}";
             bool reserved = await quota.TryReserveAsync(new SpoolQuotaReservation(reservationId,
-                AssetIdFromKey(key), MaximumOutputBytes, 0, [quotaKey], MaximumOutputBytes,
+                AssetIdFromKey(key), MaximumOutputBytes, 0, [quotaKey, quotaKey + temporarySuffix], MaximumOutputBytes,
                 SpoolQuotaReservationCategory.DiskPreview), cancellationToken);
             if (reserved) return new(reservationId, scope, quota, true, false);
         }
@@ -123,8 +150,7 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!System.IO.Directory.Exists(_cacheRoot)) return;
-        await using CacheOperationGate operation = await AcquireOperationGateAsync(createRoot: false,
-            TimeSpan.FromSeconds(30), cancellationToken);
+        ValidateCacheAncestors();
         FileAttributes rootAttributes;
         try { rootAttributes = File.GetAttributes(_cacheRoot); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return; }
@@ -136,35 +162,65 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
             if (File.GetAttributes(captureDirectory).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("Preview cache contains a linked capture directory.");
             if (!Guid.TryParseExact(Path.GetFileName(captureDirectory), "N", out _)) continue;
-            await RemoveAssetDerivativesAsync(captureDirectory, assetId);
+            await RemoveAssetDerivativesAsync(captureDirectory, assetId, cancellationToken);
         }
     }
 
-    private async Task RemoveAssetDerivativesAsync(string captureDirectory, Guid assetId)
+    private async Task RemoveAssetDerivativesAsync(string captureDirectory, Guid assetId, CancellationToken cancellationToken)
     {
         string assetDirectory = Path.Combine(captureDirectory, assetId.ToString("N"));
         try { _ = File.GetAttributes(assetDirectory); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return; }
         EnsureNoReparsePoints(assetDirectory);
+        var reservationKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (string entry in System.IO.Directory.EnumerateFiles(assetDirectory))
         {
             string filename = Path.GetFileName(entry);
             bool derivative = PreviewCacheReclamation.IsDerivativeFilename(filename);
             if (!derivative && !IsTemporaryDerivativeFilename(filename)) continue;
-            if (File.GetAttributes(entry).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Preview cache contains a linked derivative.");
-            File.Delete(entry);
-            if (derivative)
+            // Generation is drained by the caller. Coordinate exact debt cleanup with eviction.
+            SemaphoreSlim gate = PreviewCacheReclamation.MutationGate(entry);
+            await gate.WaitAsync(cancellationToken);
+            try
             {
-                string key = $"{Path.GetFileName(captureDirectory)}/{assetId:N}/{filename}";
-                await ReleaseReservationAsync(key);
+                EnsureSafePath(entry);
+                File.Delete(entry);
+                string finalName = derivative ? filename : filename[..filename.LastIndexOf('.', filename.Length - 5)];
+                reservationKeys.Add($"{Path.GetFileName(captureDirectory)}/{assetId:N}/{finalName}");
             }
+            finally { gate.Release(); }
         }
+        foreach (string key in reservationKeys)
+            await ReleaseReservationAsync(key);
         if (!System.IO.Directory.EnumerateFileSystemEntries(assetDirectory).Any())
             System.IO.Directory.Delete(assetDirectory);
     }
 
-    public async Task<PreviewCacheReclaimResult> ReclaimAsync(long maximumBytes, int maximumEntries,
+    internal bool RemoveInterruptedStage(Guid operationId, Guid? assetId, string[] keys)
+    {
+        const string prefix = "previews/";
+        if (keys.Length is < 1 or > 2 || !keys[0].StartsWith(prefix, StringComparison.Ordinal)) return false;
+        string key = keys[0][prefix.Length..];
+        string final = CachePath(key);
+        if (assetId != AssetIdFromKey(key) || operationId != ReservationId(key)) return false;
+        EnsureSafePath(final);
+        if (keys.Length == 2)
+        {
+            if (!keys[1].StartsWith(keys[0] + ".", StringComparison.Ordinal)) return false;
+            string suffix = keys[1][keys[0].Length..];
+            if (!IsTemporaryDerivativeFilename(Path.GetFileName(final) + suffix)) return false;
+            string stage = final + suffix;
+            EnsureSafePath(stage);
+            try { File.Delete(stage); }
+            catch (DirectoryNotFoundException) { }
+        }
+        return !File.Exists(final);
+    }
+
+    public Task<PreviewCacheReclaimResult> ReclaimAsync(long maximumBytes, int maximumEntries,
+        CancellationToken cancellationToken) => Task.FromResult(Reclaim(maximumBytes, maximumEntries, cancellationToken));
+
+    private PreviewCacheReclaimResult Reclaim(long maximumBytes, int maximumEntries,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
@@ -175,8 +231,6 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
         PreviewCacheReclaimResult result = new(0, 0, false);
         try
         {
-            await using CacheOperationGate operation = await AcquireOperationGateAsync(createRoot: false,
-                TimeSpan.FromMilliseconds(100), cancellationToken);
             string root = ValidateCacheRoot();
             result = PreviewCacheReclamation.Reclaim(root, maximumBytes, maximumEntries, timer, cancellationToken);
             return result;
@@ -199,70 +253,11 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
         }
     }
 
-    private async Task<CacheOperationGate> AcquireOperationGateAsync(bool createRoot, TimeSpan lockWait,
-        CancellationToken cancellationToken)
-    {
-        if (!await _operationGate.WaitAsync(lockWait, cancellationToken))
-            throw new IOException("The preview cache operation gate is busy.");
-        try
-        {
-            if (createRoot)
-            {
-                ValidateCacheAncestors();
-                System.IO.Directory.CreateDirectory(_cacheRoot);
-            }
-            string root = ValidateCacheRoot();
-            string lockPath = Path.Combine(root, OperationLockFileName);
-            return await OpenOperationLockAsync(lockPath, lockWait, cancellationToken);
-        }
-        catch
-        {
-            _operationGate.Release();
-            throw;
-        }
-    }
-
-    private async Task<CacheOperationGate> OpenOperationLockAsync(string lockPath, TimeSpan lockWait,
-        CancellationToken cancellationToken)
-    {
-        if (File.Exists(lockPath) && File.GetAttributes(lockPath).HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException("The preview cache operation lock is linked.");
-
-        Stopwatch timer = Stopwatch.StartNew();
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            FileStream? stream = null;
-            try
-            {
-                stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
-                    1, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                if (File.GetAttributes(lockPath).HasFlag(FileAttributes.ReparsePoint))
-                    throw new IOException("The preview cache operation lock is linked.");
-                return new CacheOperationGate(stream, _operationGate);
-            }
-            catch (IOException) when (timer.Elapsed < lockWait)
-            {
-                if (stream is not null) await stream.DisposeAsync();
-                await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
-            }
-            catch
-            {
-                if (stream is not null) await stream.DisposeAsync();
-                throw;
-            }
-        }
-    }
-
     private void ValidateCacheAncestors()
     {
         DirectoryInfo? parent = new(Path.GetDirectoryName(_cacheRoot)!);
         for (; parent is not null; parent = parent.Parent)
-        {
-            if (!parent.Exists) continue;
-            if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Preview cache path traverses a linked directory.");
-        }
+            RejectLinkedPath(parent.FullName);
     }
 
     private string ValidateCacheRoot()
@@ -270,24 +265,8 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
         var root = new DirectoryInfo(_cacheRoot);
         if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("Preview cache root is unavailable or linked.");
-        for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
-            if (parent.Exists && parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Preview cache path traverses a linked directory.");
+        ValidateCacheAncestors();
         return Path.GetFullPath(root.FullName);
-    }
-
-    private sealed class CacheOperationGate(FileStream stream, SemaphoreSlim localGate) : IAsyncDisposable
-    {
-        private FileStream? _stream = stream;
-        private readonly SemaphoreSlim _localGate = localGate;
-
-        public async ValueTask DisposeAsync()
-        {
-            FileStream? owned = Interlocked.Exchange(ref _stream, null);
-            if (owned is null) return;
-            try { await owned.DisposeAsync(); }
-            finally { _localGate.Release(); }
-        }
     }
 
     private sealed record QuotaReservation(Guid Id, IServiceScope? Scope, ISpoolQuotaStore? Quota,
@@ -329,9 +308,10 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
     private static bool IsTemporaryDerivativeFilename(string filename)
     {
         if (!filename.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
-        string[] segments = filename[..^4].Split('.');
-        return segments.Length == 2 && PreviewCacheReclamation.IsDerivativeFilename(segments[0])
-            && Guid.TryParseExact(segments[1], "N", out _);
+        ReadOnlySpan<char> stem = filename.AsSpan(0, filename.Length - 4);
+        int separator = stem.LastIndexOf('.');
+        return separator > 0 && PreviewCacheReclamation.IsDerivativeFilename(filename[..separator])
+            && Guid.TryParseExact(stem[(separator + 1)..], "N", out _);
     }
 
     private static Guid? AssetIdFromKey(string key) => Guid.TryParseExact(key.Split('/')[1], "N", out Guid assetId) ? assetId : null;
@@ -350,26 +330,59 @@ internal sealed class FileSystemPreviewCache : IPreviewCache, IPreviewAssetCache
             .ReleaseReservationAsync(ReservationId(key), CancellationToken.None);
     }
 
-    private void EnsureSafePath(string path, bool allowMissingLeaf)
+    internal static void EnsureSafePath(string path)
     {
-        for (DirectoryInfo? directory = new(Path.GetDirectoryName(path)!); directory is not null; directory = directory.Parent)
-        {
-            if (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Preview cache traverses a linked directory.");
-            if (PathEquals(directory.FullName, _cacheRoot)) break;
-        }
-        if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException("Preview cache entry is a linked file.");
-        if (!allowMissingLeaf && !File.Exists(path)) throw new FileNotFoundException("Preview derivative is unavailable.", path);
+        for (string? part = path; part is not null; part = Path.GetDirectoryName(part))
+            RejectLinkedPath(part);
     }
 
-    private static bool PathEquals(string left, string right) => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private static void RejectLinkedPath(string path)
+    {
+        try
+        {
+            if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Preview cache traverses a linked path.");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+    }
 }
 
 internal static class PreviewMediaValidation
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
+
+    // Imaginary publishes stripped WebP. This header check is only a readiness hint.
+    public static bool HasWebPHeader(ReadOnlySpan<byte> header, long length, PreviewSize size)
+    {
+        if (!header.StartsWith("RIFF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != length - 8
+            || !header[8..].StartsWith("WEBP"u8)) return false;
+        uint chunkLength = BinaryPrimitives.ReadUInt32LittleEndian(header[16..]);
+        if (20L + chunkLength + (chunkLength & 1) > length) return false;
+
+        ReadOnlySpan<byte> chunk = header[12..16], data = header[20..];
+        int width, height;
+        if (chunk.SequenceEqual("VP8 "u8) && chunkLength >= 10
+            && data[3] == 0x9d && data[4] == 1 && data[5] == 0x2a)
+        {
+            width = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]) & 0x3fff;
+            height = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]) & 0x3fff;
+        }
+        else if (chunk.SequenceEqual("VP8L"u8) && chunkLength >= 5 && data[0] == 0x2f)
+        {
+            uint dimensions = BinaryPrimitives.ReadUInt32LittleEndian(data[1..]);
+            width = (int)(dimensions & 0x3fff) + 1;
+            height = (int)((dimensions >> 14) & 0x3fff) + 1;
+        }
+        else if (chunk.SequenceEqual("VP8X"u8) && chunkLength == 10)
+        {
+            width = (int)(BinaryPrimitives.ReadUInt32LittleEndian(data[4..]) & 0xffffff) + 1;
+            height = (data[7] | data[8] << 8 | data[9] << 16) + 1;
+        }
+        else return false;
+
+        return width is > 0 and <= 4096 && height is > 0 and <= 4096 && width <= size.Width && height <= size.Height;
+    }
 
     public static bool IsWebP(byte[] bytes, PreviewSize size)
     {

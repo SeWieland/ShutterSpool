@@ -43,7 +43,7 @@ internal static class FocusPreviewEndpoint
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["coordinates"] = ["Provide x and y from 0 to 10000."] });
         try
         {
-            var source = await publication.ResolvePrimaryJpegAsync(captureId, includeTrash: false, token);
+            var source = (await publication.ResolveAsync(captureId, includeTrash: false, token)).Source;
             if (source is null || source.AssetId != sourceAssetId) return Missing();
             FocusCrop? crop;
             try { crop = await generator.GenerateFocusAsync(source, x, y, token); }

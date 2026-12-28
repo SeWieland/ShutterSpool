@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using ShutterSpool.Application.Workspaces;
 using ShutterSpool.Infrastructure.Persistence;
+using ShutterSpool.Infrastructure.Preview;
+using ShutterSpool.Application.Retention;
 using System.Text.Json;
 
 namespace ShutterSpool.Infrastructure.Workspaces;
@@ -102,13 +104,21 @@ internal static class WorkspaceRuntime
         WorkspaceDefinition workspace = services.GetRequiredService<WorkspaceContext>().Required;
         ShutterSpoolDbContext database = services.GetRequiredService<ShutterSpoolDbContext>();
         var reservations = await database.SpoolQuotaReservations.AsNoTracking()
-            .Where(item => item.AssetId == null && item.Category == "Spool")
+            .Where(item => item.AssetId == null && item.Category == nameof(SpoolQuotaReservationCategory.Spool)
+                || item.State == "Active" && item.Category == nameof(SpoolQuotaReservationCategory.DiskPreview))
             .OrderBy(item => item.OperationId)
             .Take(100_001).ToArrayAsync(token);
         if (reservations.Length > 100_000) throw new WorkspaceOperator.RefusedException("Temporary media recovery reached its reservation bound.");
         var removed = new List<Guid>();
         foreach (var reservation in reservations)
         {
+            if (reservation.Category == nameof(SpoolQuotaReservationCategory.DiskPreview))
+            {
+                if (services.GetRequiredService<FileSystemPreviewCache>().RemoveInterruptedStage(
+                        reservation.OperationId, reservation.AssetId, reservation.SpoolKeys))
+                    removed.Add(reservation.OperationId);
+                continue;
+            }
             string key = $"incoming/media-temporary/{reservation.OperationId:N}.tmp";
             if (reservation.SpoolKeys.Length != 1 || reservation.SpoolKeys[0] != key) continue;
             string directory = Path.Combine(workspace.StorageRoot, "incoming", "media-temporary");
@@ -123,7 +133,7 @@ internal static class WorkspaceRuntime
             if (!File.Exists(path)) removed.Add(reservation.OperationId);
         }
         foreach (Guid operation in removed)
-            await services.GetRequiredService<ShutterSpool.Application.Retention.ISpoolQuotaStore>().ReleaseReservationAsync(operation, token);
+            await services.GetRequiredService<ISpoolQuotaStore>().ReleaseReservationAsync(operation, token);
     }
 }
 

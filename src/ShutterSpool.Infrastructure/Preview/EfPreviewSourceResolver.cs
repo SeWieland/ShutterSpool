@@ -16,10 +16,16 @@ internal sealed class EfPreviewSourceResolver(ShutterSpoolDbContext database) : 
         var jpeg = await (from membership in database.CaptureAssets
                           join asset in database.Assets on membership.AssetId equals asset.Id
                           where membership.CaptureId == captureId && membership.IsPrimary && membership.Role == "JPEG"
-                          select new { asset.Id, asset.SpoolKey, asset.Size, asset.State })
+                          select new
+                          {
+                              asset.Id, asset.SpoolKey, asset.Size,
+                              Available = asset.State == "Spooled"
+                                  && !database.AssetRemovalOperations.Any(operation => operation.AssetId == asset.Id)
+                                  && !database.PrivacyErasureAssets.Any(erased => erased.AssetId == asset.Id),
+                          })
             .SingleOrDefaultAsync(cancellationToken);
         if (jpeg is null) return new(true, null);
-        if (jpeg.State != "Spooled") return new(true, null, true);
+        if (!jpeg.Available) return new(true, null, true);
         return new(true, new PreviewSource(jpeg.Id, jpeg.SpoolKey, jpeg.Size));
     }
 

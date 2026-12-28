@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart'
-    show BoxParentData, PaintingContext, RenderPositionedBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
 import '../inbox/inbox_model.dart';
+import 'inspection_canvas.dart';
+import 'offline_browsing.dart';
 import 'photo_widgets.dart';
 
 Offset focusPosition(Size canvas, Size photo, Offset scenePoint) {
@@ -19,45 +19,27 @@ Offset focusPosition(Size canvas, Size photo, Offset scenePoint) {
   );
 }
 
-// Center can land between physical pixels on an odd-sized canvas.
-class _PixelCenter extends SingleChildRenderObjectWidget {
-  const _PixelCenter({required this.devicePixelRatio, required super.child});
-  final double devicePixelRatio;
-
-  @override
-  _RenderPixelCenter createRenderObject(BuildContext context) =>
-      _RenderPixelCenter(devicePixelRatio);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderPixelCenter renderObject,
-  ) {
-    if (renderObject.dpr != devicePixelRatio) {
-      renderObject.dpr = devicePixelRatio;
-      renderObject.markNeedsPaint();
-    }
-  }
+Offset _boundedCenter(Offset center, Size photo, Size canvas) {
+  final x = math.min(.5, canvas.width / (2 * photo.width));
+  final y = math.min(.5, canvas.height / (2 * photo.height));
+  return Offset(center.dx.clamp(x, 1 - x), center.dy.clamp(y, 1 - y));
 }
 
-class _RenderPixelCenter extends RenderPositionedBox {
-  _RenderPixelCenter(this.dpr);
-  double dpr;
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final photo = child!;
-    final center = Alignment.center.alongOffset(
-      Offset(size.width - photo.size.width, size.height - photo.size.height),
-    );
-    final global = localToGlobal(center);
-    final snapped = Offset(
-      (global.dx * dpr).round() / dpr,
-      (global.dy * dpr).round() / dpr,
-    );
-    (photo.parentData! as BoxParentData).offset = center + (snapped - global);
-    super.paint(context, offset);
-  }
+Rect focusPhotoRect({
+  required Size canvas,
+  required Size source,
+  required Offset center,
+  required double zoom,
+  required double devicePixelRatio,
+}) {
+  final rendered = source * (zoom / devicePixelRatio);
+  final bounded = _boundedCenter(center, rendered, canvas);
+  final origin =
+      canvas.center(Offset.zero) -
+      Offset(rendered.width * bounded.dx, rendered.height * bounded.dy);
+  double snap(double value) =>
+      (value * devicePixelRatio).round() / devicePixelRatio;
+  return Offset(snap(origin.dx), snap(origin.dy)) & rendered;
 }
 
 class FocusInspection extends StatefulWidget {
@@ -67,12 +49,14 @@ class FocusInspection extends StatefulWidget {
     required this.id,
     required this.source,
     required this.initialCenter,
+    this.initialFrameSize,
   }) : workspace = model.workspaceId,
        filter = model.filter;
 
   final InboxModel model;
   final String id;
   final Offset initialCenter;
+  final Size? initialFrameSize;
   final String? workspace;
   final String filter;
   final String source;
@@ -84,60 +68,61 @@ class FocusInspection extends StatefulWidget {
 class _FocusInspectionState extends State<FocusInspection> {
   InboxModel get _model => widget.model;
   late int _epoch = _model.previewEpoch;
-  bool _reloadAfterWake = false;
   late Offset _center = widget.initialCenter;
+  late Size? _sourceSize = _model.focusSourceSize(widget.id, widget.source);
+  double _zoom = 2;
+  double _startZoom = 2;
+  Offset? _gestureAnchor;
   Completer<void>? _request;
+  Offset? _loadedCenter;
   FocusRegion? _region;
   ui.Image? _image;
-  String? _status = 'Loading focus detail…';
-  bool _canRetry = false;
+  bool _failed = false;
+  bool _resumeWhenEligible = false;
+  bool _wasOffline = false;
 
-  bool get _inScope {
-    final photo = _model.detail;
-    return _model.active &&
-        !_model.offline &&
-        _model.access != null &&
-        _model.workspaceId == widget.workspace &&
-        _model.filter == widget.filter &&
-        _model.openId == widget.id &&
-        photo != null &&
-        photo['id'] == widget.id &&
-        previewSourceId(photo) == widget.source &&
-        !previewWithdrawn(photo);
+  Json? get _photo {
+    if (_model.workspaceId != widget.workspace ||
+        (!_model.offline && _model.filter != widget.filter)) {
+      return null;
+    }
+    final photo = _model.displayPhoto(widget.id);
+    return photo != null &&
+            previewSourceId(photo) == widget.source &&
+            !previewWithdrawn(photo)
+        ? photo
+        : null;
   }
+
+  bool get _eligible =>
+      !_model.offline && _photo != null && _model.detail?['id'] == widget.id;
 
   @override
   void initState() {
     super.initState();
     _model.addListener(_scopeChanged);
-    if (_inScope) {
-      unawaited(_load());
-    } else {
-      _status = 'Focus detail unavailable.';
-    }
+    _wasOffline = _model.offline;
+    if (_eligible) unawaited(_load());
   }
 
   void _scopeChanged() {
-    if (_model.offline) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && ModalRoute.isCurrentOf(context) == true) {
-          Navigator.of(context).pop();
-        }
-      });
+    final eligible = _eligible;
+    final epochChanged = _epoch != _model.previewEpoch;
+    final resumedOnline = _wasOffline && !_model.offline;
+    _wasOffline = _model.offline;
+    _epoch = _model.previewEpoch;
+    if (epochChanged || !_model.active || resumedOnline) {
+      _resumeWhenEligible = true;
     }
-    if (!_inScope) {
-      if (!_model.active) _reloadAfterWake = true;
-      setState(() {
-        _clear();
-        _canRetry = true;
-        _status = !_model.active || _model.busy
-            ? 'Checking photograph access…'
-            : 'Focus detail unavailable.';
-      });
-    } else if (_reloadAfterWake || _epoch != _model.previewEpoch) {
-      _reloadAfterWake = false;
-      _epoch = _model.previewEpoch;
+    if (!eligible || epochChanged) {
+      final retryRequested = _failed || _request != null;
       _clear();
+      // A region 404 may reread photo access. Wait for deliberate retry if
+      // that read authorizes the same source again.
+      _failed = retryRequested && !_resumeWhenEligible;
+    }
+    if (eligible && _resumeWhenEligible) {
+      _resumeWhenEligible = false;
       unawaited(_load());
     } else {
       setState(() {});
@@ -145,38 +130,39 @@ class _FocusInspectionState extends State<FocusInspection> {
   }
 
   void _clear() {
-    _cancelRequest();
+    _cancel();
     _image?.dispose();
     _image = null;
     _region = null;
+    _sourceSize = null;
+    _loadedCenter = null;
+    _gestureAnchor = null;
+    _failed = false;
   }
 
-  void _cancelRequest() {
+  void _cancel() {
     _request?.complete();
     _request = null;
   }
 
   Future<void> _load() async {
-    if (!_inScope) return;
-    setState(() {
-      _cancelRequest();
-      _canRetry = false;
-      _status = _image == null
-          ? 'Loading focus detail…'
-          : 'Loading next focus area…';
-    });
+    if (!_eligible) return;
+    _cancel();
     final request = _request = Completer<void>();
-    bool current() => mounted && !request.isCompleted && _inScope;
+    final wanted = _center;
+    final epoch = _epoch;
+    setState(() => _failed = false);
+    bool current() =>
+        mounted && !request.isCompleted && _eligible && _epoch == epoch;
     try {
       final region = await _model.focusRegion(
         widget.id,
         sourceAssetId: widget.source,
-        x: (_center.dx * 10000).round(),
-        y: (_center.dy * 10000).round(),
+        x: (wanted.dx * 10000).round(),
+        y: (wanted.dy * 10000).round(),
         abortTrigger: request.future,
       );
       if (!current()) return;
-      // Private crops stay outside Flutter's shared image cache.
       final codec = await ui.instantiateImageCodec(region.bytes);
       try {
         if (!current()) return;
@@ -189,26 +175,20 @@ class _FocusInspectionState extends State<FocusInspection> {
           _image?.dispose();
           _image = frame.image;
           _region = region;
-          _status = null;
+          _loadedCenter = wanted;
+          _sourceSize = Size(
+            region.sourceWidth.toDouble(),
+            region.sourceHeight.toDouble(),
+          );
         });
       } finally {
         codec.dispose();
       }
-    } catch (error) {
-      if (current()) {
-        setState(() {
-          _canRetry = true;
-          _status = switch (error) {
-            _ when _image != null => 'Could not load the new focus area.',
-            ApiFailure(status: 0 || 429 || >= 500) =>
-              'Focus detail could not be loaded.',
-            _ => 'Focus detail unavailable.',
-          };
-        });
-      }
+    } catch (_) {
+      if (current()) setState(() => _failed = true);
     } finally {
       if (!request.isCompleted) request.complete();
-      if (identical(_request, request)) _request = null;
+      if (identical(_request, request)) setState(() => _request = null);
     }
   }
 
@@ -220,182 +200,254 @@ class _FocusInspectionState extends State<FocusInspection> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    appBar: AppBar(
-      backgroundColor: Colors.black,
-      foregroundColor: Colors.white,
-      leading: IconButton(
-        tooltip: 'Close focus view',
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () => Navigator.pop(context),
-      ),
-      title: const Text('1:1 focus'),
-    ),
-    body: SafeArea(
-      top: false,
-      child: _image == null || !_inScope
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  StatusText(_status ?? 'Focus detail unavailable.'),
-                  if (_inScope && _canRetry)
-                    TextButton(
-                      onPressed: _load,
-                      child: const Text('Retry focus detail'),
-                    ),
-                ],
+  Widget build(BuildContext context) {
+    final photo = _photo;
+    if (photo == null) {
+      return InspectionCanvas(
+        title: 'Focus',
+        closeLabel: 'Close focus view',
+        photo: _model.offlineLocked
+            ? SafeArea(child: OfflineUnlock(model: _model))
+            : Center(
+                child: StatusText(
+                  !_model.active || _model.busy
+                      ? 'Checking photograph access…'
+                      : 'Focus detail unavailable.',
+                ),
               ),
-            )
-          : LayoutBuilder(builder: _view),
-    ),
-  );
-
-  Widget _view(BuildContext context, BoxConstraints bounds) {
-    final region = _region!;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    // Keep the square within both the phone's canvas and the source crop.
-    final span = math.min(
-      region.side.toDouble(),
-      math.max(
-        1.0,
-        (math.min(bounds.maxWidth, bounds.maxHeight - 64) * dpr)
-            .floorToDouble(),
+      );
+    }
+    return PhotoPreview(
+      model: _model,
+      capture: photo,
+      detail: true,
+      builder: (preview, frame) => LayoutBuilder(
+        builder: (context, bounds) {
+          final canvas = bounds.biggest;
+          final dpr = MediaQuery.devicePixelRatioOf(context);
+          final available = frame ?? widget.initialFrameSize;
+          final estimate = available == null
+              ? null
+              : available *
+                    math.max(
+                      1,
+                      applyBoxFit(
+                            BoxFit.contain,
+                            available,
+                            canvas,
+                          ).destination.width *
+                          dpr *
+                          1.5 /
+                          available.width,
+                    );
+          return _view(context, canvas, preview, _sourceSize ?? estimate);
+        },
       ),
     );
-    final half = span / 2;
-    Offset clampCenter(Offset point) => Offset(
-      point.dx.clamp(half, region.sourceWidth - half),
-      point.dy.clamp(half, region.sourceHeight - half),
-    );
-    Offset currentCenter() => clampCenter(
-      Offset(_center.dx * region.sourceWidth, _center.dy * region.sourceHeight),
-    );
-    final center = currentCenter();
-    bool covered(Offset p) =>
-        p.dx - half >= region.left &&
-        p.dx + half <= region.left + region.side &&
-        p.dy - half >= region.top &&
-        p.dy + half <= region.top + region.side;
-    void move(Offset offset) {
-      final point = clampCenter(currentCenter() + offset);
+  }
+
+  Widget _view(
+    BuildContext context,
+    Size canvas,
+    Widget preview,
+    Size? source,
+  ) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final rect = source == null
+        ? Offset.zero & canvas
+        : focusPhotoRect(
+            canvas: canvas,
+            source: source,
+            center: _center,
+            zoom: _zoom,
+            devicePixelRatio: dpr,
+          );
+    final region = _region;
+    final scale = _zoom / dpr;
+    final crop = region == null
+        ? null
+        : Rect.fromLTWH(
+            rect.left + region.left * scale,
+            rect.top + region.top * scale,
+            region.side * scale,
+            region.side * scale,
+          );
+    final showsOriginal =
+        crop != null && _image != null && crop.overlaps(Offset.zero & canvas);
+
+    void move(Offset center, double zoom) {
+      if (source == null) return;
+      _cancel();
       setState(() {
-        _canRetry = false;
-        _status = covered(point) ? null : 'Release to load this area.';
-        _center = Offset(
-          point.dx / region.sourceWidth,
-          point.dy / region.sourceHeight,
-        );
+        _zoom = zoom;
+        _center = _boundedCenter(center, source * (zoom / dpr), canvas);
       });
     }
 
-    void settle() {
-      final point = currentCenter();
-      if (!covered(point)) {
-        unawaited(_load());
-      } else {
-        _cancelRequest();
-        setState(() => _status = null);
-      }
+    void zoomBy(double factor) {
+      move(_center, (_zoom * factor).clamp(1.0, 4.0));
+      _refreshCoverage(canvas, dpr);
     }
 
     Widget arrow(String name, IconData icon, Offset direction) {
-      final delta = direction * (span * .75);
+      final delta = Offset(
+        source == null ? 0 : direction.dx * canvas.width / rect.width * .6,
+        source == null ? 0 : direction.dy * canvas.height / rect.height * .6,
+      );
+      final target = _boundedCenter(_center + delta, rect.size, canvas);
       return IconButton(
         tooltip: 'Move focus $name',
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        onPressed: clampCenter(center + delta) == center
+        onPressed:
+            source == null ||
+                target == _boundedCenter(_center, rect.size, canvas)
             ? null
             : () {
-                move(delta);
-                settle();
+                move(target, _zoom);
+                _refreshCoverage(canvas, dpr);
               },
         icon: Icon(icon),
       );
     }
 
-    double origin(double offset) =>
-        offset.clamp(span - region.side, 0).round() / dpr;
+    final status = _model.offline
+        ? 'Offline • preview'
+        : _failed
+        ? 'Focus detail unavailable.'
+        : _request != null
+        ? 'Loading focus detail…'
+        : showsOriginal
+        ? 'Original detail • ${(_zoom * 100).round()}%'
+        : 'Preview • ${(_zoom * 100).round()}%';
 
-    return Column(
-      children: [
-        Expanded(
+    return InspectionCanvas(
+      title: 'Focus',
+      closeLabel: 'Close focus view',
+      photo: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onScaleStart: source == null
+            ? null
+            : (event) {
+                _startZoom = _zoom;
+                final local = event.localFocalPoint - rect.topLeft;
+                _gestureAnchor = Offset(
+                  local.dx / rect.width,
+                  local.dy / rect.height,
+                );
+              },
+        onScaleUpdate: source == null
+            ? null
+            : (event) {
+                final anchor = _gestureAnchor;
+                if (anchor == null) return;
+                final zoom = (_startZoom * event.scale).clamp(1.0, 4.0);
+                final delta =
+                    canvas.center(Offset.zero) - event.localFocalPoint;
+                move(
+                  anchor +
+                      Offset(
+                        delta.dx * dpr / (source.width * zoom),
+                        delta.dy * dpr / (source.height * zoom),
+                      ),
+                  zoom,
+                );
+              },
+        onScaleEnd: source == null
+            ? null
+            : (_) {
+                _gestureAnchor = null;
+                _refreshCoverage(canvas, dpr);
+              },
+        child: ClipRect(
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _PixelCenter(
-                devicePixelRatio: dpr,
-                child: GestureDetector(
-                  onPanStart: (_) => _cancelRequest(),
-                  onPanUpdate: (event) => move(-event.delta * dpr),
-                  onPanEnd: (_) => settle(),
-                  onPanCancel: settle,
-                  behavior: HitTestBehavior.opaque,
-                  child: Semantics(
-                    image: true,
-                    label: _status == null
-                        ? 'Photograph at 1:1'
-                        : 'Previous focus area at 1:1',
-                    child: SizedBox.square(
-                      dimension: span / dpr,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: origin(region.left - center.dx + half),
-                            top: origin(region.top - center.dy + half),
-                            width: region.side / dpr,
-                            height: region.side / dpr,
-                            child: RawImage(
-                              image: _image,
-                              fit: BoxFit.fill,
-                              filterQuality: FilterQuality.none,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+              Positioned.fromRect(rect: rect, child: preview),
+              if (crop != null && _image != null && _eligible)
+                Positioned.fromRect(
+                  rect: crop,
+                  child: RawImage(
+                    key: const ValueKey('focus-crop'),
+                    image: _image,
+                    fit: BoxFit.fill,
+                    filterQuality: FilterQuality.none,
+                    invertColors: MediaQuery.invertColorsOf(context),
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+      status: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(status, style: Theme.of(context).textTheme.labelSmall),
+            if (_eligible && _failed)
+              TextButton(
+                onPressed: _load,
+                child: const Text('Retry focus detail'),
               ),
-              if (_status case final status?)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: ColoredBox(
-                    color: Colors.black87,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          StatusText(status),
-                          if (_canRetry)
-                            TextButton(
-                              onPressed: _load,
-                              child: const Text('Retry focus detail'),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              arrow('left', Icons.arrow_back, const Offset(-1, 0)),
-              arrow('up', Icons.arrow_upward, const Offset(0, -1)),
-              arrow('down', Icons.arrow_downward, const Offset(0, 1)),
-              arrow('right', Icons.arrow_forward, const Offset(1, 0)),
-            ],
+      ),
+      controls: Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'Zoom out',
+            onPressed: source != null && _zoom > 1
+                ? () => zoomBy(1 / math.sqrt2)
+                : null,
+            icon: const Icon(Icons.zoom_out),
           ),
-        ),
-      ],
+          arrow('left', Icons.chevron_left, const Offset(-1, 0)),
+          arrow('up', Icons.keyboard_arrow_up, const Offset(0, -1)),
+          arrow('down', Icons.keyboard_arrow_down, const Offset(0, 1)),
+          arrow('right', Icons.chevron_right, const Offset(1, 0)),
+          IconButton(
+            tooltip: 'Zoom in',
+            onPressed: source != null && _zoom < 4
+                ? () => zoomBy(math.sqrt2)
+                : null,
+            icon: const Icon(Icons.zoom_in),
+          ),
+        ],
+      ),
     );
+  }
+
+  void _refreshCoverage(Size canvas, double dpr) {
+    final source = _sourceSize;
+    if (!_eligible) return;
+    if (source == null) {
+      unawaited(_load());
+      return;
+    }
+    final region = _region;
+    final extent = Size(
+      canvas.width * dpr / _zoom,
+      canvas.height * dpr / _zoom,
+    );
+    final center = _boundedCenter(_center, source, extent);
+    final visible = Rect.fromCenter(
+      center: Offset(center.dx * source.width, center.dy * source.height),
+      width: math.min(extent.width, source.width),
+      height: math.min(extent.height, source.height),
+    );
+    final covered =
+        region != null &&
+        visible.left >= region.left &&
+        visible.top >= region.top &&
+        visible.right <= region.left + region.side &&
+        visible.bottom <= region.top + region.side;
+    if (!covered && (_loadedCenter != center || _failed)) {
+      _center = center;
+      unawaited(_load());
+    } else {
+      _cancel();
+      setState(() => _failed = false);
+    }
   }
 }

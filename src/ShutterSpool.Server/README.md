@@ -40,6 +40,8 @@ Management requests use `X-ShutterSpool-Workspace`. Only live transport accepts 
 
 Every availability or ETag check requires current workspace access. Specify `sourceAssetId` to bind pixels to the expected primary JPEG. A changed or withdrawn source returns 404. Hide the bound preview on `preview-access-unverified`. A 403 carrying `X-ShutterSpool-Access-Denial: membership-revoked` confirms loss of workspace access. Other 403 responses can deny only the requested operation.
 
+Cached responses use the source admitted at the start of the request. The next request resolves current visibility and source identity. Newly generated previews and focus crops also recheck access before responding.
+
 [PreviewEndpoint](Api/Previews/PreviewEndpoint.cs) serves grid/detail WebP. [FocusPreviewEndpoint](Api/Previews/FocusPreviewEndpoint.cs) requires the primary JPEG ID and display-oriented coordinates from 0 to 10,000. It returns a metadata-stripped PNG crop. Private Imaginary receives selected bytes and requires no spool mount. [Preview storage and generation](../ShutterSpool.Infrastructure/README.md#capture-previews)
 
 ## Private Capture downloads

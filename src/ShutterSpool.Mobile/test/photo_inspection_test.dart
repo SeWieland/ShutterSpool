@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,15 @@ import 'package:shutterspool_mobile/ui/inbox_screen.dart';
 import 'package:shutterspool_mobile/ui/photo_widgets.dart';
 
 import '../integration_test/synthetic_workspace.dart' show previewBytes;
+
+Finder _namedPhoto(String name) => find.byWidgetPredicate(
+  (widget) => switch (widget) {
+    Text(data: final text) => text == name,
+    Semantics(properties: final semantics) => semantics.label == name,
+    _ => false,
+  },
+  description: 'photograph named $name',
+);
 
 const _studio = {'id': 'studio', 'name': 'Studio'};
 const _close = 'Close fullscreen';
@@ -43,6 +53,7 @@ class _PhotoApi extends CompanionApi {
   bool member = true;
   bool firstPending = false;
   Completer<PreviewData>? secondDetail;
+  final detailGates = <String, Completer<Json>>{};
   Uint8List? detailBytes;
   final inspectionReads = <String>[];
   final inspection = Completer<PreviewData>();
@@ -91,7 +102,9 @@ class _PhotoApi extends CompanionApi {
         'nextCursor': !paged && photos.containsKey('two') ? 'next' : null,
       };
     }
-    if (photos[path.split('/').last] case final photo?) return photo;
+    final id = path.split('/').last;
+    if (detailGates[id] case final gate?) return gate.future;
+    if (photos[id] case final photo?) return photo;
     throw const ApiFailure(404);
   }
 
@@ -103,9 +116,9 @@ class _PhotoApi extends CompanionApi {
     String? sourceAssetId,
     Future<void>? abortTrigger,
   }) async {
+    if (id == 'one' && firstPending) return (state: 'pending', bytes: null);
     if (detail) {
       previewReads.add(id);
-      if (id == 'one' && firstPending) return (state: 'pending', bytes: null);
       if (id == 'two' && secondDetail != null) return secondDetail!.future;
     }
     return (
@@ -224,7 +237,7 @@ Future<InboxModel> _mountInbox(WidgetTester tester, _PhotoApi api) async {
 
 Future<InboxModel> _launch(WidgetTester tester, _PhotoApi api) async {
   final model = await _mountInbox(tester, api);
-  await tester.tap(find.text('First.jpg'));
+  await tester.tap(_namedPhoto('First.jpg'));
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pumpAndSettle();
   return model;
@@ -380,6 +393,136 @@ _startSharpen(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'Gallery keeps names accessible and stores its portrait columns',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final api = _PhotoApi();
+      await _mountInbox(tester, api);
+      final grid = find.byType(SliverGrid);
+      SliverGridDelegateWithFixedCrossAxisCount columns() =>
+          tester.widget<SliverGrid>(grid).gridDelegate
+              as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(columns().crossAxisCount, 2);
+      expect(columns().crossAxisSpacing, 2);
+      expect(find.text('First.jpg'), findsNothing);
+      expect(_namedPhoto('First.jpg'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Appearance'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) => widget is CheckedPopupMenuItem<int> && widget.value == 3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(columns().crossAxisCount, 3);
+      tester.view.physicalSize = const Size(640, 360);
+      await tester.pumpAndSettle();
+      expect(columns().crossAxisCount, 5);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.view.physicalSize = const Size(360, 640);
+      await _mountInbox(tester, _PhotoApi());
+      expect(columns().crossAxisCount, 3);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Detail can revisit and swipe through authorized warm frames before metadata',
+    (tester) async {
+      final api = _PhotoApi()
+        ..pages = [
+          ['one', 'two'],
+        ];
+      final model = await _launch(tester, api);
+      await _decode(tester, _preview('one'), previewBytes);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final metadata = api.detailGates['one'] = Completer<Json>();
+      await tester.tap(_namedPhoto('First.jpg'));
+      await tester.pumpAndSettle();
+      expect(model.detail, isNull);
+      expect(
+        find.descendant(of: _preview('one'), matching: find.byType(RawImage)),
+        findsOneWidget,
+      );
+      expect(find.text('Loading preview'), findsNothing);
+      expect(find.text('Checking photograph access…'), findsNothing);
+      expect(api.previewReads, ['one']);
+
+      final detail = find.byType(ListView);
+      await tester.drag(detail, const Offset(-160, 0));
+      await tester.pumpAndSettle();
+      expect(model.openId, 'two');
+      await tester.drag(detail, const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(model.openId, 'one');
+      expect(model.detail, isNull);
+      expect(
+        find.descendant(of: _preview('one'), matching: find.byType(RawImage)),
+        findsOneWidget,
+      );
+      metadata.complete(api.photos['one']!);
+      await tester.pumpAndSettle();
+      expect(model.detail?['id'], 'one');
+      expect(api.previewReads.where((id) => id == 'one'), hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'fullscreen chrome hides and returns without changing the canvas',
+    (tester) async {
+      await _launch(tester, _PhotoApi());
+      await _openFullscreen(tester);
+      for (final size in [const Size(360, 640), const Size(640, 360)]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pump();
+        final fitted = tester.getRect(_canvas);
+        expect(fitted.size, size);
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.byTooltip(_close), findsNothing);
+        expect(tester.getRect(_canvas), fitted);
+        await tester.tap(_canvas);
+        await tester.pump();
+        expect(find.byTooltip(_close), findsOneWidget);
+        expect(tester.getRect(_canvas), fitted);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Open fullscreen'), findsOneWidget);
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+
+  testWidgets('viewer chrome waits for the last finger to release', (
+    tester,
+  ) async {
+    await _launch(tester, _PhotoApi());
+    await _openFullscreen(tester);
+    await _decode(tester, _preview('one'), previewBytes);
+    final center = tester.getCenter(_canvas);
+    final first = await tester.startGesture(center - const Offset(30, 0));
+    final second = await tester.startGesture(center + const Offset(30, 0));
+    await first.moveBy(const Offset(-35, 0));
+    await second.moveBy(const Offset(35, 0));
+    await second.up();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byTooltip(_close), findsOneWidget);
+    await first.moveBy(const Offset(0, 60));
+    await first.up();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byTooltip(_close), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
     'Gallery fills the viewport, then loads the last page on scroll',
     (tester) async {
       final api = _PhotoApi();
@@ -395,16 +538,16 @@ void main() {
 
       await _mountInbox(tester, api);
       expect(api.pageCursors.whereType<String>(), ['1']);
-      expect(find.text('First.jpg'), findsOneWidget);
+      expect(_namedPhoto('First.jpg'), findsOneWidget);
       expect(find.text('Load more photographs'), findsNothing);
 
       await tester.scrollUntilVisible(
-        find.text('Second.jpg'),
+        _namedPhoto('Second.jpg'),
         300,
         scrollable: find.byType(Scrollable),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
       expect(api.pageCursors.whereType<String>(), ['1', '2']);
     },
   );
@@ -415,13 +558,13 @@ void main() {
     final api = _PhotoApi()..failPaging = true;
     await _mountInbox(tester, api);
     expect(api.pageCursors.whereType<String>(), ['next']);
-    expect(find.text('First.jpg'), findsOneWidget);
-    expect(find.text('Second.jpg'), findsNothing);
+    expect(_namedPhoto('First.jpg'), findsOneWidget);
+    expect(_namedPhoto('Second.jpg'), findsNothing);
 
     api.failPaging = false;
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 360));
     await tester.pumpAndSettle();
-    expect(find.text('Second.jpg'), findsOneWidget);
+    expect(_namedPhoto('Second.jpg'), findsOneWidget);
     expect(api.pageCursors.whereType<String>(), ['next', 'next']);
   });
 
@@ -451,15 +594,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.byTooltip('Filter photographs'), findsNothing);
-    await tester.tap(find.text('First.jpg'));
+    await tester.tap(_namedPhoto('First.jpg'));
     await tester.pumpAndSettle();
-    expect(find.text('First.jpg'), findsOneWidget);
+    expect(_namedPhoto('First.jpg'), findsOneWidget);
     expect(find.text('Download JPEG'), findsNothing);
     expect(find.text('Share JPEG'), findsNothing);
     expect(find.byTooltip('Mark Favorite'), findsNothing);
     await tester.tap(find.byTooltip(_next));
     await tester.pumpAndSettle();
-    expect(find.text('Second.jpg'), findsOneWidget);
+    expect(_namedPhoto('Second.jpg'), findsOneWidget);
 
     await _openFullscreen(tester);
     await _decode(
@@ -470,21 +613,21 @@ void main() {
       height: 4096,
     );
     expect(_displayed(tester), isNotNull);
-    expect(find.byTooltip('Inspect at 1:1'), findsNothing);
+    expect(find.byTooltip('Inspect focus'), findsNothing);
     await tester.tap(find.byTooltip('Zoom in'));
     await tester.pumpAndSettle();
     expect(_transform(tester).value.getMaxScaleOnAxis(), greaterThan(1));
 
     model.foreground(false);
     await tester.pumpAndSettle();
-    expect(find.text('Second.jpg'), findsNothing);
+    expect(_namedPhoto('Second.jpg'), findsNothing);
     expect(_displayed(tester), isNull);
 
     model.foreground(true);
     await tester.pumpAndSettle();
     expect(find.text('Checking offline photo access…'), findsOneWidget);
     expect(find.text('Unlock offline photos'), findsNothing);
-    expect(find.text('Second.jpg'), findsNothing);
+    expect(_namedPhoto('Second.jpg'), findsNothing);
     expect(_displayed(tester), isNull);
 
     model.lock(requiresDeviceUnlock: true);
@@ -494,7 +637,7 @@ void main() {
       find.textContaining('screen lock in Android settings'),
       findsOneWidget,
     );
-    expect(find.text('Second.jpg'), findsNothing);
+    expect(_namedPhoto('Second.jpg'), findsNothing);
     expect(_displayed(tester), isNull);
     await tester.tap(find.text('Unlock offline photos'));
     await tester.pumpAndSettle();
@@ -559,7 +702,7 @@ void main() {
         'Zoom out',
         'Fit photograph',
         'Zoom in',
-        'Inspect at 1:1',
+        'Inspect focus',
         _next,
       ]) {
         final target = find.byTooltip(name);
@@ -567,7 +710,7 @@ void main() {
         expect(tester.getSize(target).width, greaterThanOrEqualTo(48));
         expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
       }
-      expect(find.text('1:1'), findsOneWidget);
+      expect(find.byTooltip('Inspect focus'), findsOneWidget);
     },
   );
   testWidgets('focus activation checks the source of the displayed frame', (
@@ -577,7 +720,7 @@ void main() {
     final model = await _launch(tester, api);
     await _openFullscreen(tester);
     await _decode(tester, _preview('one'), previewBytes);
-    final inspect = _button(tester, 'Inspect at 1:1').onPressed!;
+    final inspect = _button(tester, 'Inspect focus').onPressed!;
     api.photos['one'] = {
       ...api.photos['one']!,
       'previewAssetId': 'replacement',
@@ -613,22 +756,22 @@ void main() {
       await tester.drag(_canvas, const Offset(-180, 0));
       await tester.pumpAndSettle();
       expect(model.openId, 'two');
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
       expect(_button(tester, _next).onPressed, isNull);
       expect(api.pageFilters.last, 'Picked');
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byTooltip(_close), findsNothing);
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
       expect(find.text('Download JPEG'), findsNothing);
       expect(find.text('Share JPEG'), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(model.openId, isNull);
-      expect(find.text('First.jpg'), findsOneWidget);
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('First.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
     },
   );
 
@@ -657,13 +800,13 @@ void main() {
       await model.refresh();
       await tester.pumpAndSettle();
       expect(model.items.map(captureId), ['a']);
-      expect(find.text('First.jpg'), findsOneWidget);
+      expect(_namedPhoto('First.jpg'), findsOneWidget);
 
       final previousPages = api.pageFilters.length;
       await tester.tap(find.byTooltip(_previous));
       await tester.pumpAndSettle();
       expect(api.pageFilters.skip(previousPages), ['Picked', 'Picked']);
-      expect(find.text('First.jpg'), findsOneWidget);
+      expect(_namedPhoto('First.jpg'), findsOneWidget);
 
       await tester.tap(find.byTooltip(_previous));
       await tester.pumpAndSettle();
@@ -673,7 +816,7 @@ void main() {
         'Picked',
       ]);
       expect(model.openId, 'c');
-      expect(find.text('C.jpg'), findsOneWidget);
+      expect(_namedPhoto('C.jpg'), findsOneWidget);
       await tester.tap(find.byTooltip(_next));
       await tester.pumpAndSettle();
       expect(model.openId, 'one');
@@ -735,7 +878,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(_close));
       await tester.pumpAndSettle();
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
       expect(model.drafts['one']?['rating'], 3);
       expect(model.drafts.containsKey('two'), isFalse);
     },
@@ -749,12 +892,12 @@ void main() {
       await _openFullscreen(tester);
       await tester.tap(find.byTooltip(_next));
       await tester.pumpAndSettle();
-      expect(find.text('Second.jpg'), findsOneWidget);
+      expect(_namedPhoto('Second.jpg'), findsOneWidget);
 
       api.photos.remove('two');
       await model.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Second.jpg'), findsNothing);
+      expect(_namedPhoto('Second.jpg'), findsNothing);
       expect(_preview('two'), findsNothing);
       api.secondDetail!.complete((state: 'ready', bytes: previewBytes));
       await tester.pumpAndSettle();
@@ -762,8 +905,8 @@ void main() {
 
       await tester.tap(find.byTooltip(_close));
       await tester.pumpAndSettle();
-      expect(find.text('Second.jpg'), findsNothing);
-      expect(find.text('First.jpg'), findsNothing);
+      expect(_namedPhoto('Second.jpg'), findsNothing);
+      expect(_namedPhoto('First.jpg'), findsNothing);
     },
   );
 
@@ -805,7 +948,7 @@ void main() {
     await tester.drag(_canvas, const Offset(-180, 0));
     await tester.pumpAndSettle();
     await _decode(tester, _preview('two'), previewBytes);
-    expect(find.text('Second.jpg'), findsOneWidget);
+    expect(_namedPhoto('Second.jpg'), findsOneWidget);
     final second = _displayed(tester);
     expect(second?.width, 16);
     state.pending.complete(await _decodedFrame(tester, state.bytes));
@@ -820,7 +963,7 @@ void main() {
     state.api.member = false;
     await state.model.refresh();
     await tester.pumpAndSettle();
-    expect(find.text('First.jpg'), findsNothing);
+    expect(_namedPhoto('First.jpg'), findsNothing);
     expect(_displayed(tester), isNull);
     state.pending.complete(await _decodedFrame(tester, state.bytes));
     await tester.pumpAndSettle();
@@ -893,7 +1036,7 @@ void main() {
     api.inspection.complete((state: 'missing', bytes: null));
     await tester.pumpAndSettle();
     expect(model.detail, isNull);
-    expect(find.text('First.jpg'), findsNothing);
+    expect(_namedPhoto('First.jpg'), findsNothing);
     expect(_displayed(tester), isNull);
   });
 

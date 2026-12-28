@@ -11,6 +11,8 @@ namespace ShutterSpool.IntegrationTests;
 [Collection(MediaTempFileCollection.Name)]
 public sealed class PreviewBackendTests
 {
+    private static readonly byte[] CacheWebP = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+
     [Fact]
     public async Task Invalid_cached_WebP_is_not_served()
     {
@@ -45,7 +47,7 @@ public sealed class PreviewBackendTests
     }
 
     [Fact]
-    public async Task Cancelling_a_contended_disk_lock_allows_the_next_cache_operation()
+    public async Task Legacy_disk_lock_does_not_block_reads_writes_or_readiness()
     {
         string root = Directory.CreateTempSubdirectory("shutterspool-preview-").FullName;
         try
@@ -55,16 +57,13 @@ public sealed class PreviewBackendTests
                 ["ShutterSpool:Preview:CacheRootPath"] = root,
             }).Build());
             string key = $"{Guid.NewGuid():N}/{Guid.NewGuid():N}/grid-480x480.webp";
-            using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            CancellationToken token = TestContext.Current.CancellationToken;
             await using (File.Open(Path.Combine(root, ".shutterspool-preview-cache.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
-                Task<bool> write = cache.WriteAsync(key, [1], caller.Token);
-                Assert.False(write.IsCompleted);
-                caller.Cancel();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+                Assert.True(await cache.WriteAsync(key, CacheWebP, token));
+                Assert.True(await cache.ContainsAsync(key, new(480, 480), token));
+                Assert.Equal(CacheWebP, await cache.ReadAsync(key, new(480, 480), token));
             }
-
-            Assert.True(await cache.WriteAsync(key, [1], TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -90,7 +89,7 @@ public sealed class PreviewBackendTests
             string key = $"{Guid.NewGuid():N}/{Guid.NewGuid():N}/grid-480x480.webp";
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                cache.WriteAsync(key, [1], TestContext.Current.CancellationToken));
+                cache.WriteAsync(key, CacheWebP, TestContext.Current.CancellationToken));
 
             Assert.Same(failure, error);
             Assert.Equal(1, quota.ReservationAttempts);
@@ -122,6 +121,26 @@ public sealed class PreviewBackendTests
 
         Assert.Null(await cache.ReadAsync(first, new PreviewSize(480, 480), TestContext.Current.CancellationToken));
         Assert.NotNull(await cache.ReadAsync(second, new PreviewSize(480, 480), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Workspace_memory_caches_enforce_both_budgets_under_concurrent_writes()
+    {
+        byte[] webp = Convert.FromBase64String("UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoCAAMAAUAmJZQCdAFAAAD+/DeBV/fU6D4r4AAA");
+        var resources = new WorkspacePreviewResources(webp.Length * 3);
+        var settings = new PreviewSettings { MemoryCacheBytes = webp.Length * 2 };
+        MemoryPreviewCache[] caches = [resources.Cache(Guid.NewGuid(), settings), resources.Cache(Guid.NewGuid(), settings)];
+        var size = new PreviewSize(480, 480);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        string[] keys = Enumerable.Range(0, 20).Select(index => $"capture/{Guid.NewGuid():N}/{index}").ToArray();
+
+        await Task.WhenAll(caches.SelectMany(cache => keys.Select(key =>
+            Task.Run(() => cache.WriteAsync(key, webp, cancellationToken), cancellationToken))));
+
+        bool[][] hits = await Task.WhenAll(caches.Select(cache =>
+            Task.WhenAll(keys.Select(key => cache.ContainsAsync(key, size, cancellationToken)))));
+        Assert.All(hits, workspace => Assert.InRange(workspace.Count(hit => hit), 1, 2));
+        Assert.Equal(3, hits.Sum(workspace => workspace.Count(hit => hit)));
     }
 
     [Fact]
@@ -513,8 +532,8 @@ public sealed class PreviewBackendTests
             CancellationToken token = TestContext.Current.CancellationToken;
             string legacy = $"{prefix}/detail-2048x2048.webp";
             string current = $"{prefix}/detail-02048x02048.webp";
-            Assert.True(await cache.WriteAsync(legacy, [1], token));
-            Assert.True(await cache.WriteAsync(current, [2], token));
+            Assert.True(await cache.WriteAsync(legacy, CacheWebP, token));
+            Assert.True(await cache.WriteAsync(current, CacheWebP, token));
 
             await cache.RemoveAssetAsync(assetId, token);
 
@@ -569,7 +588,8 @@ public sealed class PreviewBackendTests
         public Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys,
             long reservedBytes, long writtenBytes, long filesystemReservedBytes, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-        public Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken) =>
+        public Task<bool> PublishReservedPreviewAsync(Guid operationId, long actualBytes, Action publish,
+            CancellationToken cancellationToken) =>
             throw new NotSupportedException();
         public Task ReleaseUnadmittedReservationAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReleaseReservationAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();

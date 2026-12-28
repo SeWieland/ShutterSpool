@@ -1,4 +1,5 @@
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Retention;
 using ShutterSpool.Application.Spool;
 
 namespace ShutterSpool.Core.Tests;
@@ -34,6 +35,27 @@ public sealed class PreviewServiceTests
 
     [Theory]
     [InlineData(0)]
+    [InlineData(129)]
+    public void Background_preview_concurrency_rejects_out_of_range_limits(int limit) =>
+        Assert.Throws<InvalidOperationException>(() =>
+            new PreviewSettings { MaxConcurrentBackgroundGenerations = limit }.Validate());
+
+    [Fact]
+    public void Background_preview_concurrency_defaults_to_two_and_leaves_capacity_for_interactive_work()
+    {
+        var settings = new PreviewSettings();
+        Assert.Equal(3, settings.MaxConcurrentGenerations);
+        Assert.Equal(2, settings.EffectiveBackgroundConcurrency);
+        settings.MaxConcurrentBackgroundGenerations = 128;
+        settings.MaxConcurrentGenerations = 128;
+        settings.Validate();
+        Assert.Equal(127, settings.EffectiveBackgroundConcurrency);
+        settings.MaxConcurrentGenerations = 1;
+        Assert.Equal(0, settings.EffectiveBackgroundConcurrency);
+    }
+
+    [Theory]
+    [InlineData(0)]
     [InlineData(-1)]
     public void Preview_cache_requires_a_positive_memory_budget(long bytes)
     {
@@ -45,20 +67,34 @@ public sealed class PreviewServiceTests
     {
         Assert.Throws<InvalidOperationException>(() => new PreviewSettings
         {
-            MemoryCacheBytes = (1L << 30) + 1,
+            MemoryCacheBytes = (8L << 30) + 1,
         }.Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new PreviewCacheSettings(PreviewCacheMode.Memory, (1L << 30) + 1).ApplyTo(new PreviewSettings()));
+            new PreviewCacheSettings(PreviewCacheMode.Memory, (8L << 30) + 1).Validate());
     }
 
     [Fact]
-    public void Persisted_preview_cache_settings_apply_to_startup_settings()
+    public async Task Persisted_preview_cache_settings_apply_to_startup_and_derivative_keys()
     {
-        var settings = new PreviewSettings();
-        new PreviewCacheSettings(PreviewCacheMode.Memory, (1L << 30)).ApplyTo(settings);
+        var settings = new PreviewSettings { GridWidth = 360, GridHeight = 240, AggregateMemoryCacheBytes = 1L << 30 };
+        var saved = new PreviewCacheSettings(PreviewCacheMode.Memory, 2L << 30, DetailSize: new(1536, 1536));
+        saved.ApplyTo(settings, new SpoolQuotaSettings());
 
         Assert.Equal(PreviewCacheMode.Memory, settings.CacheMode);
         Assert.Equal((1L << 30), settings.MemoryCacheBytes);
+        Assert.Equal(360, settings.GridWidth);
+        Assert.Equal(240, settings.GridHeight);
+        Assert.Equal(1536, settings.DetailWidth);
+        Assert.Equal(1536, settings.DetailHeight);
+
+        var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/jpeg", 3)) };
+        var service = adapters.CreateService(settings);
+        Guid captureId = Guid.NewGuid();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: token);
+        await service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("grid-00360x00240.webp", StringComparison.Ordinal));
+        Assert.Contains(adapters.Cache.Keys, key => key.EndsWith("detail-01536x01536.webp", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -99,20 +135,20 @@ public sealed class PreviewServiceTests
     }
 
     [Fact]
-    public async Task An_inflight_source_change_is_visible_on_the_next_request()
+    public async Task A_JPEG_replaced_during_generation_cannot_publish_its_old_derivative()
     {
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/old", 3)) };
         adapters.OnGenerate = () => adapters.Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/new", 3));
         var service = adapters.CreateService(new PreviewSettings());
 
         Guid captureId = Guid.NewGuid();
-        Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Single(adapters.Cache);
-        Assert.Equal(1, adapters.ResolutionCount);
+        Assert.Equal(PreviewState.Pending, (await service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: TestContext.Current.CancellationToken)).State);
+        Assert.Empty(adapters.Cache);
+        adapters.OnGenerate = null;
 
         Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Equal(2, adapters.Cache.Count);
-        Assert.Equal(2, adapters.ResolutionCount);
+        Assert.Equal(PreviewService.CreateCacheKey(captureId, adapters.Resolution.Source!.AssetId, PreviewProfile.Detail,
+            new(2048, 2048)), Assert.Single(adapters.Cache.Keys));
     }
 
     [Fact]
@@ -252,14 +288,13 @@ public sealed class PreviewServiceTests
 
         Assert.False(read.IsCompleted);
         Assert.False(warm.IsCompleted);
-        Assert.Equal(2, locks.SharedAcquisitions);
-        Assert.True(locks.LastLease!.Disposed);
+        Assert.Equal(0, locks.SharedAcquisitions);
         Assert.Equal(0, adapters.GenerationCount);
         slot.Dispose();
 
         Assert.Equal(PreviewState.Ready, (await read).State);
         Assert.Equal(PreviewWarmOutcome.Ready, await warm);
-        Assert.Equal(4, locks.SharedAcquisitions);
+        Assert.Equal(1, locks.SharedAcquisitions);
         Assert.Equal(1, adapters.GenerationCount);
     }
 
@@ -369,7 +404,50 @@ public sealed class PreviewServiceTests
     }
 
     [Fact]
-    public async Task Shared_asset_lock_covers_current_source_check_cache_read_generation_and_publication()
+    public async Task Privacy_erasure_drains_an_active_renderer_and_prevents_publication()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid assetId = Guid.NewGuid(), captureId = Guid.NewGuid();
+        var source = new PreviewSource(assetId, "spool/jpeg", 3);
+        var useGate = new PreviewAssetUseGate();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapters = new FakePreviewAdapters
+        {
+            Resolution = new(true, source),
+            OnGenerateAsync = async cancellationToken =>
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken);
+            },
+        };
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(),
+            useGate: useGate, assetLock: new FakeOriginalAssetLock());
+        Task<PreviewResult> generation = service.GetAsync(captureId, PreviewProfile.Detail, cancellationToken: token);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            adapters.Resolution = new(true, null, SourceUnavailable: true);
+            Task<IDisposable> draining = useGate.FenceAsync(assetId, token);
+            Assert.False(draining.IsCompleted);
+
+            var admittedBeforeErasure = await service.GetAsync(captureId, new PreviewResolution(true, source),
+                PreviewProfile.Grid, cancellationToken: token);
+            Assert.Equal(PreviewState.Missing, admittedBeforeErasure.State);
+            release.TrySetResult();
+            using IDisposable fence = await draining.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(PreviewState.Unavailable, (await generation).State);
+            Assert.Empty(adapters.Cache);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await generation;
+        }
+    }
+
+    [Fact]
+    public async Task Shared_asset_lock_covers_generation_and_leaves_admitted_cache_hits_unlocked()
     {
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(Guid.NewGuid(), "spool/jpeg", 3)) };
         var locks = new FakeOriginalAssetLock();
@@ -383,31 +461,32 @@ public sealed class PreviewServiceTests
         Assert.Same(locks.LastLease, adapters.SharedLeaseUsed);
         Assert.True(locks.LastLease!.Disposed);
 
-        Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, PreviewProfile.Grid,
+        Assert.Equal(PreviewState.Ready, (await service.GetAsync(captureId, adapters.Resolution, PreviewProfile.Grid,
             cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Equal(2, adapters.ResolutionCount);
+        Assert.Equal(1, adapters.ResolutionCount);
         Assert.Same(locks.LastLease, adapters.CheckedLease);
-        Assert.Equal(3, locks.SharedAcquisitions);
+        Assert.Equal(1, locks.SharedAcquisitions);
         Assert.Equal(1, adapters.GenerationCount);
     }
 
     [Fact]
-    public async Task Durable_removal_fence_rejects_cached_preview_hits_and_prewarm()
+    public async Task Active_privacy_erasure_fence_rejects_cached_preview_hits_and_prewarm()
     {
         Guid captureId = Guid.NewGuid();
         Guid assetId = Guid.NewGuid();
         var adapters = new FakePreviewAdapters { Resolution = new(true, new PreviewSource(assetId, "spool/jpeg", 3)) };
         adapters.Cache[$"{captureId:N}/{assetId:N}/grid-00480x00480.webp"] = [1, 2, 3];
-        var locks = new FakeOriginalAssetLock { Available = false };
-        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), assetLock: locks);
+        var locks = new FakeOriginalAssetLock();
+        var useGate = new PreviewAssetUseGate();
+        var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), useGate: useGate, assetLock: locks);
+        using IDisposable fence = await useGate.FenceAsync(assetId, TestContext.Current.CancellationToken);
 
         Assert.Equal(PreviewState.Unavailable, (await service.GetAsync(captureId, PreviewProfile.Grid,
             cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.Equal(PreviewWarmOutcome.Obsolete, await service.WarmAsync(captureId, assetId, PreviewProfile.Grid,
+        Assert.Equal(PreviewWarmOutcome.Retry, await service.WarmAsync(captureId, assetId, PreviewProfile.Grid,
             TestContext.Current.CancellationToken));
         Assert.Equal(0, adapters.GenerationCount);
-        Assert.Equal(locks.SharedAcquisitions, adapters.ResolutionCount);
-        Assert.True(locks.LastLease!.Disposed);
+        Assert.Equal(0, locks.SharedAcquisitions);
     }
 
     [Theory]
@@ -415,7 +494,7 @@ public sealed class PreviewServiceTests
     [InlineData(true, null, false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
     [InlineData(true, null, true, PreviewState.Unavailable, PreviewWarmOutcome.Retry)]
     [InlineData(true, "spool/new", false, PreviewState.Pending, PreviewWarmOutcome.Obsolete)]
-    public async Task A_source_change_under_the_shared_lock_prevents_serving_the_old_preview(
+    public async Task A_source_change_under_the_shared_lock_prevents_generation(
         bool captureExists, string? newKey, bool unavailable, PreviewState expected, PreviewWarmOutcome expectedWarmOutcome)
     {
         Guid captureId = Guid.NewGuid();
@@ -427,7 +506,6 @@ public sealed class PreviewServiceTests
             Resolution = new(true, new PreviewSource(assetId, "spool/old", 3)),
             ResolveChange = () => locks.LastLease is { Disposed: false } ? changed : null
         };
-        adapters.Cache[$"{captureId:N}/{assetId:N}/grid-00480x00480.webp"] = [1, 2, 3];
         var service = new PreviewService(adapters, adapters, adapters, new PreviewSettings(), assetLock: locks);
 
         PreviewResult result = await service.GetAsync(captureId, PreviewProfile.Grid, cancellationToken: TestContext.Current.CancellationToken);

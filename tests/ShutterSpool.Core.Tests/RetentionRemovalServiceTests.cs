@@ -254,7 +254,8 @@ public sealed class RetentionRemovalServiceTests
         public Task<long> GetCameraGrantAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<long> GrowCameraGrantAsync(Guid operationId, long writtenBytes, long maximumBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> UpdateReservationAsync(Guid operationId, Guid? assetId, IReadOnlyList<string> spoolKeys, long reservedBytes, long writtenBytes, long filesystemReservedBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<bool> MarkReservationRetainedAsync(Guid operationId, long actualBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool> PublishReservedPreviewAsync(Guid operationId, long actualBytes, Action publish,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReleaseUnadmittedReservationAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReleaseReservationAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReconcileReservationsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();

@@ -24,8 +24,7 @@ internal sealed class EfRetentionSettingsStore(ShutterSpoolDbContext database, I
         SpoolQuotaSettings quota = EfSpoolQuotaStore.ToContract(saved.Quota, workspace);
         RetentionSettings settings = ReadPolicy(saved.Policy?.PolicyJson);
         PreviewCacheSettings configured = ReadPreviewCache(saved.Policy?.PreviewCacheJson);
-        PreviewCacheSettings effective = new(effectivePreviewSettings.CacheMode, effectivePreviewSettings.MemoryCacheBytes);
-        return new(settings, quota, configured, effective, configured != effective);
+        return BuildDocument(settings, quota, configured);
     }
 
     public async Task<RetentionSettingsImpact> PreviewAsync(RetentionSettings settings, SpoolQuotaSettings quota,
@@ -37,9 +36,14 @@ internal sealed class EfRetentionSettingsStore(ShutterSpoolDbContext database, I
         DateTimeOffset now = clock.GetUtcNow();
         SpoolQuotaSnapshot snapshot = await quotaStore.GetSnapshotAsync(cancellationToken);
         long protectedBytes = await ReadProtectedBytesAsync(now, cancellationToken);
-        string? currentPolicyJson = await database.RetentionPolicies.AsNoTracking().Where(item => item.Id == 1)
-            .Select(item => item.PolicyJson).SingleOrDefaultAsync(cancellationToken);
-        RetentionSettings currentPolicy = ReadPolicy(currentPolicyJson);
+        var saved = await database.RetentionPolicies.AsNoTracking().Where(item => item.Id == 1)
+            .Select(item => new { item.PolicyJson, item.PreviewCacheJson }).SingleOrDefaultAsync(cancellationToken);
+        PreviewCacheSettings currentCache = ReadPreviewCache(saved?.PreviewCacheJson);
+        long memoryLimit = PreviewCacheSettings.MemoryLimit(quota, effectivePreviewSettings.AggregateMemoryCacheBytes);
+        if ((previewCache.CacheMode == PreviewCacheMode.Memory || previewCache.MemoryCacheBytes != currentCache.MemoryCacheBytes)
+            && previewCache.MemoryCacheBytes > memoryLimit)
+            throw new ArgumentException("The preview memory budget exceeds the proposed Storage limit or the Server memory-cache ceiling.");
+        RetentionSettings currentPolicy = ReadPolicy(saved?.PolicyJson);
         SpoolQuotaSettings currentQuota = await quotaStore.GetSettingsAsync(cancellationToken);
         bool factsComplete = !await database.Captures.AsNoTracking().AnyAsync(capture =>
             capture.RetentionDisposition == "Active" && capture.RetentionFactsDirty, cancellationToken);
@@ -169,10 +173,17 @@ internal sealed class EfRetentionSettingsStore(ShutterSpoolDbContext database, I
             PolicyJson = policy.PolicyJson, PreviewCacheJson = policy.PreviewCacheJson, CommittedAt = policy.UpdatedAt });
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        var updated = new RetentionSettingsDocument(ReadPolicy(policy.PolicyJson), staged!, ReadPreviewCache(policy.PreviewCacheJson),
-            new PreviewCacheSettings(effectivePreviewSettings.CacheMode, effectivePreviewSettings.MemoryCacheBytes),
-            ReadPreviewCache(policy.PreviewCacheJson) != new PreviewCacheSettings(effectivePreviewSettings.CacheMode, effectivePreviewSettings.MemoryCacheBytes));
+        RetentionSettingsDocument updated = BuildDocument(ReadPolicy(policy.PolicyJson), staged!, previewCache);
         return new(true, updated, impact, null);
+    }
+
+    private RetentionSettingsDocument BuildDocument(RetentionSettings settings, SpoolQuotaSettings quota,
+        PreviewCacheSettings configured)
+    {
+        PreviewCacheSettings effective = PreviewCacheSettings.FromRuntime(effectivePreviewSettings);
+        long serverCeiling = effectivePreviewSettings.AggregateMemoryCacheBytes;
+        long memoryLimit = PreviewCacheSettings.MemoryLimit(quota, serverCeiling);
+        return new(settings, quota, configured, effective, configured.RequiresRestart(effective, memoryLimit), serverCeiling);
     }
 
     private async Task<RetentionPolicyEntity> LockOrCreatePolicyAsync(CancellationToken cancellationToken)

@@ -3,11 +3,13 @@ using ShutterSpool.Server.Api.Live;
 
 namespace ShutterSpool.Server.Hosting;
 
-internal sealed partial class PreviewPrewarmWorker(IServiceScopeFactory scopes, ILogger<PreviewPrewarmWorker> logger) : BackgroundService
+internal sealed partial class PreviewPrewarmWorker(IServiceScopeFactory scopes, ILogger<PreviewPrewarmWorker> logger,
+    int concurrency) : BackgroundService
 {
     private readonly WorkspaceWorkerCursor tenants = new(scopes);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(RunAsync(stoppingToken), RunAsync(stoppingToken));
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(Enumerable.Range(0, concurrency).Select(_ => RunAsync(stoppingToken)));
 
     private async Task RunAsync(CancellationToken stoppingToken)
     {

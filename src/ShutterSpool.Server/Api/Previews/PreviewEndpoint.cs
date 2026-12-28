@@ -13,9 +13,6 @@ public static class PreviewEndpoint
     {
         [FromQuery(Name = "maximumDimension")] public int? MaximumDimension { get; init; }
         [FromQuery(Name = "sourceAssetId")] public Guid? SourceAssetId { get; init; }
-
-        public bool RequiresRevalidation(PreviewProfile profile) =>
-            SourceAssetId.HasValue || (profile == PreviewProfile.Detail && MaximumDimension == 4096);
     }
 
     private const string Placeholder = """
@@ -79,26 +76,23 @@ public static class PreviewEndpoint
     private static async Task<IResult> ReadAsync(Guid captureId, PreviewProfile profile, RenditionQuery query, PreviewService previews,
         LiveChangeNotifier changes, HttpContext context, PreviewPublicationAccess publication)
     {
-        bool revalidatePublication = query.RequiresRevalidation(profile);
         bool includeTrash = !query.SourceAssetId.HasValue;
         CancellationToken token = context.RequestAborted;
+        if (!publication.HasUnexpiredToken(context)) return Results.Unauthorized();
         PreviewResult result;
         try
         {
-            if (includeTrash && !await publication.CanReadUnboundCaptureAsync(captureId, token))
+            PreviewResolution resolution = await publication.ResolveAsync(captureId, includeTrash, token);
+            if (query.SourceAssetId.HasValue && resolution.Source?.AssetId != query.SourceAssetId)
                 return PreviewPublicationAccess.Missing();
-            PreviewSource? source = revalidatePublication ? await publication.ResolvePrimaryJpegAsync(captureId, includeTrash, token) : null;
-            if (query.SourceAssetId.HasValue && source?.AssetId != query.SourceAssetId) return PreviewPublicationAccess.Missing();
-            result = await previews.GetAsync(captureId, profile, query.MaximumDimension, token);
-            if (revalidatePublication && result.State == PreviewState.Ready && (source is null || source.AssetId != result.SourceAssetId))
-                return PreviewPublicationAccess.Missing();
-            if (source is not null)
+            result = await previews.GetAsync(captureId, resolution, profile, query.MaximumDimension, token);
+            if (result.RequiresRevalidation && resolution.Source is { } source)
             {
                 var denied = await publication.RevalidateAsync(context, captureId, source, includeTrash, token);
                 if (denied is not null) return denied;
             }
         }
-        catch (Exception) when (revalidatePublication && !token.IsCancellationRequested)
+        catch (Exception) when (!token.IsCancellationRequested)
         {
             return query.SourceAssetId.HasValue ? PreviewPublicationAccess.AccessUnverified() : PreviewPublicationAccess.Unavailable();
         }

@@ -58,13 +58,16 @@ internal static class WorkspaceStartup
         string? previewCacheJson = await services.GetRequiredService<ShutterSpoolDbContext>()
             .RetentionPolicies.AsNoTracking().Where(policy => policy.Id == 1)
             .Select(policy => policy.PreviewCacheJson).SingleOrDefaultAsync(token);
-        if (previewCacheJson is not null)
-            (JsonSerializer.Deserialize<PreviewCacheSettings>(previewCacheJson, JsonSerializerOptions.Web)
-                ?? throw new InvalidOperationException("The saved preview cache settings are invalid."))
-                .ApplyTo(services.GetRequiredService<PreviewSettings>());
+        PreviewSettings runtimePreview = services.GetRequiredService<PreviewSettings>();
+        PreviewCacheSettings previewCache = previewCacheJson is null
+            ? PreviewCacheSettings.FromRuntime(runtimePreview)
+            : JsonSerializer.Deserialize<PreviewCacheSettings>(previewCacheJson, JsonSerializerOptions.Web)
+                ?? throw new InvalidOperationException("The saved preview cache settings are invalid.");
+        ISpoolQuotaStore quotaStore = services.GetRequiredService<ISpoolQuotaStore>();
+        previewCache.ApplyTo(runtimePreview, await quotaStore.GetSettingsAsync(token));
         await WorkspaceRuntime.RecoverTemporaryAsync(services, token);
         await services.GetRequiredService<IngestService>().RecoverAsync(token);
-        if (!(await services.GetRequiredService<ISpoolQuotaStore>().GetSnapshotAsync(token)).IsKnown)
+        if (!(await quotaStore.GetSnapshotAsync(token)).IsKnown)
             throw new InvalidOperationException("Workspace accounting is unknown; writers remain closed.");
         if (configuration.GetValue<bool>("ShutterSpool:CameraIngress:Enabled"))
             await services.GetRequiredService<CameraIngressService>().RecoverAsync(

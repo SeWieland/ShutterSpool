@@ -163,7 +163,13 @@ internal static class ServerComposition
         builder.Services.AddHostedService<CaptureDeliveryWorker>();
         builder.Services.AddHostedService<RetentionRemovalWorker>();
         var preview = builder.Configuration.GetSection("ShutterSpool:Preview").Get<PreviewSettings>() ?? new();
-        if (preview.PrewarmMode != PreviewPrewarmMode.Off) builder.Services.AddHostedService<PreviewPrewarmWorker>();
+        // Startup verifies that the configured workspace names match the frozen ready inventory.
+        int workspaceCount = builder.Configuration.GetSection("ShutterSpool:Workspaces:Definitions").GetChildren().Count();
+        int prewarmConcurrency = Math.Min(preview.EffectiveBackgroundConcurrency, Math.Max(1, workspaceCount));
+        if (preview.PrewarmMode != PreviewPrewarmMode.Off && prewarmConcurrency > 0)
+            builder.Services.AddHostedService(services => new PreviewPrewarmWorker(
+                services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<PreviewPrewarmWorker>>(),
+                prewarmConcurrency));
     }
 
     public static Task InitializeShutterSpoolServerAsync(this WebApplication app) =>
