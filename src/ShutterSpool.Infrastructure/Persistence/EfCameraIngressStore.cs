@@ -370,7 +370,7 @@ internal sealed class EfCameraIngressStore(ShutterSpoolDbContext database, TimeP
         return job?.State switch
         {
             "Invalid" => CameraTransferPhase.FailedUnavailable,
-            "Pending" or "Processing" when capture?.CanPrewarm != true => CameraTransferPhase.AcceptedAwaitingGrouping,
+            "Pending" or "Processing" when capture is { CanPrewarm: false } => CameraTransferPhase.AcceptedAwaitingGrouping,
             "Pending" when job.RetryAt > observedBefore => CameraTransferPhase.FailedUnavailable,
             "Processing" when job.LeaseUntil <= observedBefore => CameraTransferPhase.Stale,
             "Complete" => CameraTransferPhase.Ready,
