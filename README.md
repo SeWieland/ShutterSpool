@@ -1,29 +1,24 @@
 # ShutterSpool
 
-ShutterSpool helps you move photos straight from a compatible camera into your editing and sharing workflow. Send a shot from the camera, review it in your browser, and deliver the originals to folders you choose.
+ShutterSpool is a self-hosted way to send photographs from your camera to the folders you choose.
 
-## How it fits your workflow
+Take one RAW+JPEG shot and send both originals over FTPS. With a [Manual Source](docs/site/content/admin/index.md#choose-when-photographs-release), open your browser and go to **Curation**, give the shot four stars and add the tag `send-to-studio`. Choose **Release now**. With [two routing rules](docs/site/content/admin/delivery.md#send-raw-and-jpeg-to-separate-folders) in place, the RAW arrives in your editing folder and the JPEG in your sharing folder. Open **Gallery** to check that both say **Delivered**.
 
-- 📱 **Save a JPEG to your phone.** Send a shot from an FTPS-capable camera and download its JPEG from Gallery in your phone’s browser.
-- 🗂️ **Send RAW and JPEG to different folders.** Route RAW originals to your editing folder and JPEGs to a sharing folder on local storage or a WebDAV server.
-- ⭐ **Choose what goes out.** Rate and tag photos before releasing them, or set your camera source to release automatically.
+[See the illustrated story](https://shutterspool.com/) · [Follow the steps in the manual](https://docs.shutterspool.com/use/delivery/) · [Explore the roadmap](https://docs.shutterspool.com/roadmap/)
 
 ShutterSpool holds originals while you work. Keep a separate copy for long-term storage.
 
-## Find your guide
+## Get started
 
-Open the [ShutterSpool Manual](https://docs.shutterspool.com/) or jump to your task.
+- **Try the demo.** You need an invitation. [Request one by email](mailto:support@shutterspool.com?subject=ShutterSpool%20demo%20request) or [sign in to the demo](https://demo.shutterspool.com/?login=1).
+- **Self-host.** [Install a release](docs/site/content/operate/index.md) and [connect your first camera](docs/site/content/admin/index.md).
+- **Contribute.** [Run from source](docs/site/content/develop/index.md) and read the [contribution guide](CONTRIBUTING.md).
 
-- [Connect your camera and see tested models](https://docs.shutterspool.com/use/camera/)
-- [Save a photo to your phone](https://docs.shutterspool.com/use/)
-- [Rate and release a RAW+JPEG shot](https://docs.shutterspool.com/use/delivery/)
-- [Set up a camera in your workspace](https://docs.shutterspool.com/admin/)
-- [Install and operate ShutterSpool](https://docs.shutterspool.com/operate/)
-- [Run ShutterSpool from source](https://docs.shutterspool.com/develop/) · [Contribute to the project](CONTRIBUTING.md)
+Browse the [online manual](https://docs.shutterspool.com/) or open the [guide index for this checkout](docs/README.md).
 
-See what’s planned in the [public roadmap](https://docs.shutterspool.com/roadmap/).
+## Security
 
-For instructions that match this revision, see the [guides in this repository](docs/README.md).
+[Report a vulnerability privately](SECURITY.md#report-a-vulnerability-privately). Please keep security reports out of public issues.
 
 ## License
 
