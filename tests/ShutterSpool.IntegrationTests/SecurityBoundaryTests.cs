@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using ShutterSpool.Application.Preview;
+using ShutterSpool.Application.Security;
 using ShutterSpool.Application.Spool;
 using ShutterSpool.Infrastructure.Persistence;
 using ShutterSpool.Server.Api.Live;
@@ -205,9 +206,11 @@ public sealed class SecurityBoundaryTests(WorkspaceWebApplicationFactory factory
         using WebApplicationFactory<Program> server = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IPreviewSourceResolver>();
+            services.RemoveAll<IVisiblePrimaryJpegResolver>();
             services.RemoveAll<IPreviewCache>();
             services.RemoveAll<IPreviewGenerator>();
             services.AddSingleton<IPreviewSourceResolver>(previews);
+            services.AddSingleton<IVisiblePrimaryJpegResolver>(previews);
             services.AddSingleton<IPreviewCache>(previews);
             services.AddSingleton<IPreviewGenerator>(previews);
             services.RemoveAll<IOriginalAssetLock>();
@@ -344,7 +347,7 @@ public sealed class SecurityBoundaryTests(WorkspaceWebApplicationFactory factory
         }
     }
 
-    private sealed class CachedPreview : IPreviewSourceResolver, IPreviewCache, IPreviewGenerator
+    private sealed class CachedPreview : IPreviewSourceResolver, IVisiblePrimaryJpegResolver, IPreviewCache, IPreviewGenerator
     {
         public int Lookups { get; private set; }
         public bool Pending { get; set; }
@@ -353,6 +356,10 @@ public sealed class SecurityBoundaryTests(WorkspaceWebApplicationFactory factory
             Lookups++;
             return Task.FromResult(new PreviewResolution(true, Pending ? null : new PreviewSource(Guid.Empty, "spool/test", 12)));
         }
+        public Task<PreviewResolution> ResolvePreviewAsync(Guid captureId, WorkspaceAccessContext access, bool includeTrash,
+            CancellationToken cancellationToken) => ResolveAsync(captureId, cancellationToken);
+        public Task<Dictionary<Guid, Guid>> GetActivePrimaryJpegIdsAsync(Guid[] captureIds, WorkspaceAccessContext access,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<LockedPreviewSource> CheckLockedAsync(Guid captureId, IOriginalAssetLockLease sharedLease, CancellationToken cancellationToken) =>
             Task.FromResult(LockedPreviewSource.Current);
         public Task<byte[]?> ReadAsync(string key, PreviewSize size, CancellationToken cancellationToken) => Task.FromResult<byte[]?>("RIFF\0\0\0\0WEBP"u8.ToArray());
