@@ -127,10 +127,8 @@ internal static class PreviewCacheReclamation
                 scan.FailureCode = LinkedPathFailureCode;
                 break;
             }
-            if (attributes.HasFlag(FileAttributes.Directory)) continue;
-
-            string filename = Path.GetFileName(entry);
-            if (!IsDerivativeFilename(filename)) continue;
+            if (attributes.HasFlag(FileAttributes.Directory) || !IsDerivativeFilename(Path.GetFileName(entry)))
+                continue;
             Candidate? candidate = ReadStableCandidate(entry, scan);
             if (scan.FailureCode is not null) break;
             if (candidate is not null) candidates.Add(candidate);
