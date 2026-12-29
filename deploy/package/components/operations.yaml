@@ -5,6 +5,7 @@ services:
     command: [--operations]
     environment:
       ASPNETCORE_ENVIRONMENT: Operations
+      Operations__ServerOrigin: http://server:8080
     networks: [backend, operations]
     ports:
       - "127.0.0.1:${OPERATIONS_PORT:-8091}:8080"

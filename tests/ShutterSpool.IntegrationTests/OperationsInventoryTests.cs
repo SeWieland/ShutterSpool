@@ -30,7 +30,9 @@ public sealed class OperationsInventoryTests
 
         storage.ObservedAt = DateTimeOffset.UtcNow.AddMinutes(-10);
         await tenant.SaveChangesAsync(token);
+        fixture.Configuration[WorkspaceFixture.ConnectionKey(0)] = "invalid connection";
         inventory = await OperationsInventory.ReadAsync(fixture.Configuration, token);
+        Assert.Null(inventory.Single(row => row.Name == WorkspaceFixture.WorkspaceName(0)).Metrics);
         metrics = Assert.IsType<OperationsMetrics>(inventory.Single(row => row.Name == WorkspaceFixture.WorkspaceName(1)).Metrics);
         Assert.Null(metrics.UsedBytes);
         Assert.NotNull(metrics.ObservedAt);

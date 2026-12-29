@@ -104,8 +104,8 @@ public sealed class OperationsPage(IConfiguration configuration, HttpClient exec
     {
         try
         {
-            if (!Uri.TryCreate(configuration["Operations:ServerOrigin"] ?? "http://server:8080", UriKind.Absolute, out var origin)
-                || origin.Scheme is not ("http" or "https") || origin.UserInfo.Length != 0)
+            if (!Uri.TryCreate(configuration["Operations:ServerOrigin"], UriKind.Absolute, out var origin)
+                || origin.UserInfo.Length != 0 || !IsReadinessTransportAllowed(origin))
                 return false;
             using var response = await readiness.GetAsync(new Uri(origin, "/health/ready"), HttpCompletionOption.ResponseHeadersRead, token);
             return response.IsSuccessStatusCode;
@@ -113,6 +113,11 @@ public sealed class OperationsPage(IConfiguration configuration, HttpClient exec
         catch (HttpRequestException) { return false; }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
     }
+
+    // The local AppHost and the private Compose service expose an unauthenticated status endpoint.
+    private static bool IsReadinessTransportAllowed(Uri origin) =>
+        origin.Scheme == Uri.UriSchemeHttps || origin.Scheme == Uri.UriSchemeHttp
+        && (origin.IsLoopback || origin.Authority == "server:8080");
 
     public IActionResult OnPostLogout() => SignOut(new AuthenticationProperties { RedirectUri = "/signed-out" },
         "Cookies", "OpenIdConnect");

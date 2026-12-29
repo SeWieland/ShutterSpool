@@ -29,8 +29,10 @@ public sealed class OperatorAuthenticationTests
     [InlineData(Issuer, Client, Client, "member", "account", 60, false)]
     [InlineData(Issuer, Client, Client, "operator", "another", 60, false)]
     [InlineData(Issuer, Client, Client, "operator", "account", -1, false)]
+    [InlineData(Issuer, Client, Client, "operator", "account", 60, false, false)]
     public async Task Browser_grant_requires_a_matching_operator_token_and_stops_at_its_expiry(
-        string issuer, string audience, string client, string role, string subject, int lifetimeSeconds, bool accepted)
+        string issuer, string audience, string client, string role, string subject, int lifetimeSeconds, bool accepted,
+        bool hasAccessToken = true)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -58,7 +60,8 @@ public sealed class OperatorAuthenticationTests
             new ClaimsPrincipal(identity), new AuthenticationProperties())
         {
             SecurityToken = new JwtSecurityToken(issuer: Issuer),
-            TokenEndpointResponse = new OpenIdConnectMessage { AccessToken = new JwtSecurityTokenHandler().WriteToken(grant) },
+            TokenEndpointResponse = hasAccessToken
+                ? new OpenIdConnectMessage { AccessToken = new JwtSecurityTokenHandler().WriteToken(grant) } : null,
         };
 
         await options.Events.TokenValidated(context);

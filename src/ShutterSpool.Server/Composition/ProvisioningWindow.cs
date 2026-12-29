@@ -7,6 +7,7 @@ internal sealed record OwnerAssignment(Guid Window, string Subject, bool Confirm
 internal sealed record ProvisioningWindow(Guid Id, string Name, long Allocation, string Issuer, string? Terms)
 {
     private const string SocketPath = "/run/operations/provision.sock";
+    private const string SocketHost = "localhost";
 
     internal static ProvisioningWindow Open(IConfiguration configuration, string name)
     {
@@ -52,7 +53,7 @@ internal sealed record ProvisioningWindow(Guid Id, string Name, long Allocation,
         var window = Open(configuration, name);
         if (configuration.GetSection("Kestrel:Endpoints").Exists())
             throw new InvalidOperationException("The maintenance window cannot use configured network listeners.");
-        builder.Configuration["AllowedHosts"] = "localhost";
+        builder.Configuration["AllowedHosts"] = SocketHost;
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options =>
         {
@@ -80,6 +81,7 @@ internal sealed record ProvisioningWindow(Guid Id, string Name, long Allocation,
     internal static HttpClient CreateClient(string socketPath = SocketPath) => new(new SocketsHttpHandler
     {
         UseProxy = false,
+        AllowAutoRedirect = false,
         ConnectCallback = async (_, token) =>
         {
             var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -94,5 +96,10 @@ internal sealed record ProvisioningWindow(Guid Id, string Name, long Allocation,
                 throw;
             }
         },
-    }) { BaseAddress = new Uri("http://localhost/"), Timeout = TimeSpan.FromMinutes(3) };
+    })
+    {
+        // HTTP requires a Host header even though ConnectCallback only opens a Unix socket.
+        BaseAddress = new UriBuilder(Uri.UriSchemeHttp, SocketHost).Uri,
+        Timeout = TimeSpan.FromMinutes(3),
+    };
 }

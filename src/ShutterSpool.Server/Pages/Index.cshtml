@@ -10,7 +10,7 @@
     var complete = rows?.All(row => !row.Ready || row.Metrics != null) == true;
     var samples = rows?.Where(row => row.Metrics != null).Select(row => row.Metrics!).ToList();
     var failures = samples?.Sum(item => item.Failures);
-    string Size(long? bytes) => bytes switch
+    static string Size(long? bytes) => bytes switch
     {
         null => "Unknown",
         >= 1073741824 => $"{bytes / 1073741824d:0.##} GiB",
@@ -40,7 +40,7 @@
         <a class="button" href="/">Refresh</a>
     </div>
     <div class="overview">
-    @if (Model.Outcome is { } outcome) { <p role="status" id="setup" tabindex="-1">@outcome</p> }
+    @if (Model.Outcome is { } outcome) { <output id="setup" tabindex="-1">@outcome</output> }
     @if (rows == null)
     {
         @if (Model.Problem is { } error) { <p role="alert" id="setup" tabindex="-1">@error</p> }
@@ -68,10 +68,16 @@
                 @foreach (var row in rows.OrderByDescending(row => row.Metrics?.Failures > 0))
                 {
                     var metrics = row.Metrics;
+                    var state = row switch
+                    {
+                        { Ready: false } => "Provisioning incomplete",
+                        { Metrics: null } => "Metrics unavailable",
+                        _ => "Ready"
+                    };
                     <article class="row">
                         <div>
                             <h3>@row.Name</h3>
-                            <span class="@(metrics == null ? "warning" : "ok")">@(metrics != null ? "Ready" : row.Ready ? "Metrics unavailable" : "Provisioning incomplete")</span>
+                            <span class="@(metrics == null ? "warning" : "ok")">@state</span>
                             <small>@Size(row.AllocatedBytes) allocated</small>
                         </div>
                         @if (metrics != null)
@@ -123,16 +129,19 @@
         <h2>Instance settings</h2>
         <p>Shared package configuration. Service-specific overrides are excluded.</p>
         <dl>
-        @foreach (var (label, key) in new[] {
-            ("Camera host", "CameraIngress:Hostname"), ("Participant issuer", "Security:Authority"),
-            ("Preview prewarming", "Preview:PrewarmMode"), ("Concurrent previews", "Preview:MaxConcurrentGenerations"),
-            ("Background previews", "Preview:MaxConcurrentBackgroundGenerations"), ("Shutdown timeout (s)", "ShutdownTimeoutSeconds")
+        @foreach (var (label, value) in new[] {
+            ("Camera host", Model.Setting("CameraIngress:Hostname")),
+            ("Participant issuer", Model.Setting("Security:Authority")),
+            ("Preview prewarming", Model.Setting("Preview:PrewarmMode")),
+            ("Concurrent previews", Model.Setting("Preview:MaxConcurrentGenerations")),
+            ("Background previews", Model.Setting("Preview:MaxConcurrentBackgroundGenerations")),
+            ("Shutdown timeout (s)", Model.Setting("ShutdownTimeoutSeconds")),
+            ("Spool reserve", Size(Configuration.GetValue<long?>("ShutterSpool:Spool:ReservedBytes"))),
+            ("Operator issuer", Configuration["Operations:Authority"])
         })
         {
-            <div><dt>@label</dt><dd>@(Model.Setting(key) ?? "Default")</dd></div>
+            <div><dt>@label</dt><dd>@(value ?? "Default")</dd></div>
         }
-        <div><dt>Spool reserve</dt><dd>@Size(Configuration.GetValue<long?>("ShutterSpool:Spool:ReservedBytes"))</dd></div>
-        <div><dt>Operator issuer</dt><dd>@Configuration["Operations:Authority"]</dd></div>
         </dl>
     </section>
 </main>
