@@ -43,6 +43,8 @@ PostgreSQL scanning recovers missed worker wakeups. Clients reread authorized st
 
 ### Workspaces
 
+The optional [operations process](../../deploy/operations/README.md#operations-dashboard) authenticates a separate operator realm and reads aggregate registry and tenant data. It has no spool mount or migration credentials. A host operator can temporarily open a private Unix socket in stopped-writer maintenance for one named slot. Only maintenance provisions the verified first Owner. Existing memberships remain under workspace authority.
+
 Every workspace has a separate PostgreSQL database and fixed filesystem allocation. The control registry resolves identities and allocations. Workflow and membership decisions live in tenant databases. Each request and worker pass binds an immutable workspace scope before resolving its services. Unavailable scope fails closed. [Workspace configuration](../../src/ShutterSpool.Server/README.md#workspace-configuration)
 
 ### Workflow transactions

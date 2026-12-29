@@ -30,6 +30,8 @@ As a Viewer, you can [browse eligible shots](./gallery.md) and their delivery ou
 
 Viewers can also save or share eligible JPEGs in the Android companion when an Owner or Administrator [enables Viewer JPEG export](../admin/viewers.md#let-viewers-save-jpegs-on-android).
 
+The [installation operator](../operate/index.md#monitor-workspaces-and-assign-a-first-owner) can see workspace names, capacity and aggregate activity and assign the first Owner. That role cannot browse or delete your media, join your workspace or invite readers. Only workspace Owners and Administrators invite participants. Whoever controls the host, databases or identity provider can access data outside the application.
+
 Owners and Administrators configure the Sources and destinations enabled for the deployment. They can set [workspace retention and quotas](../admin/retention.md) within the operator’s allocation. Media protections apply to every role. Ask the installation operator about host settings, keys or a larger storage allocation.
 
 ## Leave a workspace

@@ -192,7 +192,7 @@ internal sealed class EfSpoolQuotaStore(
             return reservation.Category != SpoolQuotaReservationCategory.DiskPreview
                 && existing.State == ActiveReservation && IsSame(existing, reservation);
 
-        ReservationTotals totals = await GetReservationTotalsAsync(cancellationToken);
+        ReservationTotals totals = await GetReservationTotalsAsync(database, cancellationToken);
         if (totals.Count > MaximumReconciledRows)
         {
             Reject(UnknownAccounting);
@@ -307,7 +307,7 @@ internal sealed class EfSpoolQuotaStore(
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         await LockSettingsAsync(cancellationToken);
-        ReservationTotals totals = await GetReservationTotalsAsync(cancellationToken);
+        ReservationTotals totals = await GetReservationTotalsAsync(database, cancellationToken);
         SpoolQuotaSettings settings = await GetSettingsAsync(cancellationToken);
         SpoolQuotaSnapshot snapshot = await AdmissionSnapshotAsync(settings, totals, cancellationToken);
         SpoolQuotaReservationEntity? reservation = await database.SpoolQuotaReservations
@@ -684,7 +684,16 @@ internal sealed class EfSpoolQuotaStore(
         observation.UnknownReason = snapshot.UnknownReason;
     }
 
-    private async Task<ReservationTotals> GetReservationTotalsAsync(CancellationToken cancellationToken)
+    // Monitoring reads an existing observation without acquiring a writer lease or walking the spool.
+    internal static async Task<SpoolQuotaSnapshot> ReadCachedSnapshotAsync(ShutterSpoolDbContext database, CancellationToken token)
+    {
+        var settings = await database.SpoolQuotaSettings.AsNoTracking().SingleAsync(token);
+        var observation = await database.SpoolQuotaObservations.AsNoTracking().SingleAsync(token);
+        var totals = await GetReservationTotalsAsync(database, token);
+        return BuildCachedSnapshot(ToContract(settings, null), observation, totals, DateTimeOffset.UtcNow);
+    }
+
+    private static async Task<ReservationTotals> GetReservationTotalsAsync(ShutterSpoolDbContext database, CancellationToken cancellationToken)
     {
         long count = await database.SpoolQuotaReservations.LongCountAsync(cancellationToken);
         if (count > MaximumReconciledRows)

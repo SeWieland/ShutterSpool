@@ -12,4 +12,7 @@ artifacts
 **/TestResults
 **/*.log
 **/.env*
+deploy/config/appsettings.*.json
+deploy/config/operations-realm.json
+deploy/operations/run
 src/ShutterSpool.Server/wwwroot

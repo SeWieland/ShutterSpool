@@ -24,6 +24,9 @@ src/ShutterSpool.Server/wwwroot/
 **/secrets.json
 /deploy/config/appsettings.Production.json
 /deploy/config/appsettings.Maintenance.json
+/deploy/config/appsettings.Operations.json
+/deploy/config/operations-realm.json
+/deploy/operations/run/
 *.pfx
 *.p12
 *.key

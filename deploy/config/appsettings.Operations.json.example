@@ -1,0 +1,15 @@
+{
+  "Operations": {
+    "Origin": "https://operations.example.invalid",
+    "Authority": "https://identity.example.invalid/realms/shutterspool-operations",
+    "ClientSecret": "REPLACE_WITH_OPERATIONS_CLIENT_SECRET"
+  },
+  "ConnectionStrings": {
+    "shutterspool-control": "Host=postgres;Database=shutterspool_control;Username=shutterspool_control_runtime;Password=REPLACE_WITH_CONTROL_RUNTIME_PASSWORD",
+    "Workspaces": {
+      "studio": {
+        "Runtime": "Host=postgres;Database=shutterspool_studio;Username=shutterspool_studio_runtime;Password=REPLACE_WITH_STUDIO_RUNTIME_PASSWORD"
+      }
+    }
+  }
+}

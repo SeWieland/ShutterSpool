@@ -4,6 +4,8 @@ Server hosts the management API, private media, static Web client, camera callba
 
 ## Build and generated contracts
 
+The [optional operations dashboard](../../deploy/operations/README.md#operations-dashboard) runs with `--operations`. Its Razor Pages and operator sign-in use a separate listener and process. The maintenance-only `--workspace-window <name>` mode exposes one prepared slot through a private Unix socket. Neither mode starts participant APIs or workers.
+
 Build from the root using the [contributor commands](../../CONTRIBUTING.md). The Server build emits the [OpenAPI document](openapi/ShutterSpool_Server.json). Regenerate the [Web client](../ShutterSpool.Web/README.md) after changing a contract. The production SPA is served from `wwwroot`.
 
 ## Local security configuration

@@ -80,6 +80,8 @@ Operators need Docker Engine/Compose with Linux storage, OpenSSL, PostgreSQL/arc
 
 Choose one proxy. Append any local overrides to the same `COMPOSE_FILE` for startup and maintenance. Never run two Servers against the same databases and spool.
 
+To monitor multiple workspaces and assign an initial Owner, optionally [enable the operations dashboard](operations/README.md#operations-dashboard). It runs separately from the participant site.
+
 ## Identity and proxy integration
 
 The browser and API share one HTTPS origin. Bundled Keycloak has separate public and administration hostname settings (`KC_HOSTNAME` and `KC_HOSTNAME_ADMIN`). Keep administration and the master realm private on **both** hosts. A hostname setting alone does not restrict access.

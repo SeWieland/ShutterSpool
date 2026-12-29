@@ -22,6 +22,7 @@ COPY src/ShutterSpool.Application/ src/ShutterSpool.Application/
 COPY src/ShutterSpool.Infrastructure/ src/ShutterSpool.Infrastructure/
 COPY src/ShutterSpool.ServiceDefaults/ src/ShutterSpool.ServiceDefaults/
 COPY src/ShutterSpool.Server/ src/ShutterSpool.Server/
+COPY src/ShutterSpool.Web/public/favicon.svg src/ShutterSpool.Web/public/favicon.svg
 COPY tools/collect-dotnet-notices.cs tools/collect-dotnet-notices.cs
 COPY tools/dotnet-notices/ tools/dotnet-notices/
 COPY --from=web /source/src/ShutterSpool.Server/wwwroot/ src/ShutterSpool.Server/wwwroot/

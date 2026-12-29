@@ -66,10 +66,53 @@ docker compose run --rm --no-deps maintenance --workspace-provision studio
 ```
 
 For external PostgreSQL, use its normal service procedure instead of starting `postgres`.
-One-off maintenance containers publish no service ports and exit without starting HTTP or workers.
+One-off maintenance commands publish no service ports. The optional provisioning window serves only a private Unix socket until stopped.
 Only start the normal graph after every workspace provisions successfully.
 
 On interruption retry the same name, databases, storage and verified identities. A conflict, unknown nonempty root or failed audit leaves setup incomplete. Preserve original data and markers. Startup validates schema, roles, keys and storage identity before recovery. Restart cannot replay a removed Owner grant.
+
+## Operations dashboard
+
+The optional dashboard runs the same image in a separate process. Leave the overlay out to keep the usual command-line workflow. Use a separate HTTPS hostname for operations. Never route it under the participant site.
+
+### Enable the dashboard
+
+1. Prepare the [databases, allocations and shared configuration](#prepare-the-boundaries). Initialize the control registry once. For an empty slot you want to provision in the dashboard, set `DashboardProvisioning` to `true` and `OwnerSubject` to `""` in its shared definition. Keep `OwnerIssuer` identical to the participant authority. The dashboard supplies the setup operator from sign-in. Keep existing workspace definitions intact.
+2. Choose the exact browser origin, for example `https://operations.example.org:9443`. Replace both occurrences of `https://operations.example.invalid` in `config/operations-realm.json` with that origin, without a trailing slash. In Keycloak **Create realm**, import the edited file once. In the new realm create an operator account, set its credentials and assign the **operator** realm role. Keep participant accounts in their original realm.
+3. In `config/appsettings.Operations.json`, set `Origin`, the new realm's public HTTPS `Authority` and the client secret from **Clients → shutterspool-operations → Credentials**. Copy only the control and workspace runtime connection strings from Production. Protect this file like the Production secret. Never mount Production or Maintenance settings, Docker or workspace storage in operations.
+4. Append `:components/operations.yaml` to `COMPOSE_FILE` in `.env`. Run these commands from the package root. The socket directory must be private to UID 1654.
+
+   ```sh
+   install -d -m 0700 -o 1654 -g 1654 operations/run
+   docker compose config --quiet
+   docker compose up -d --no-deps operations
+   ```
+
+5. Terminate trusted HTTPS on your own proxy and forward to `http://127.0.0.1:8091` on the host. Preserve the exact browser Host including any nonstandard port. Set `OPERATIONS_PORT` to change this loopback port. Exclude callback query strings from proxy logs. The browser and operations container must both reach and trust the operator issuer. For SSH access, listen for TLS on host loopback only, map the dashboard hostname to workstation loopback and forward the TLS port, for example `ssh -N -L 127.0.0.1:9443:127.0.0.1:9443 operator@host`. Open the configured HTTPS origin.
+
+**Bundled Keycloak** needs one additional realm route on the identity host. For Traefik, in `package/traefik/dynamic.yml` add ``PathPrefix(`/realms/shutterspool-operations/`)`` as another alternative inside the identity rule's parentheses. For nginx, duplicate the `location /realms/shutterspool/` block in `config/nginx.conf` with the prefix `/realms/shutterspool-operations/`. Keep administration and master realm routes private. Reload the selected proxy and verify the operator issuer's `/.well-known/openid-configuration` from the workstation and the operations network before signing in.
+
+Use **Refresh** to sample again. **Server ready** reflects the Server readiness endpoint at check time. **Ready** beside a workspace means provisioned. Expect the Server to be unreachable during a provisioning window. Missing database readings and stale storage samples do not establish free space or authorize deletion. Shared settings exclude service overrides. Removing the operator role takes effect by expiry of the current access token. Sign out after use.
+
+### Provision a prepared slot
+
+1. Have the participant realm administrator verify the intended person and their exact user ID in the participant Keycloak realm. Record their assent outside the dashboard before granting access. For trials record acceptance of the trial agreement. To also require terms for later invitations, [publish invitation terms](#require-terms-for-a-new-workspace).
+2. Block traffic to the participant site while keeping the identity and operations hosts reachable. Use only the edge drain and Server stop commands from [the backup shutdown procedure](#stop-writers-before-capture). Verify normal exits. Leave the proxy, PostgreSQL, Keycloak and operations running. Keep other maintenance and workspace writers stopped. Open a separate shell for one named slot.
+
+   ```sh
+   docker compose run --rm --no-deps maintenance --workspace-window studio
+   ```
+
+3. Refresh operations. Under **First Owner setup**, check the slot, allocation and participant issuer. Enter the verified lowercase Keycloak UUID, confirm assent and provision. No invitation or password is sent. The participant signs in to the normal site with their existing account.
+4. On refusal or lost response keep traffic closed. Refresh and ask the database administrator to check the following in the named workspace database. Compare the single result privately with the verified participant issuer and UUID. Reopen only when the workspace is **Ready** and the grant matches. If setup is incomplete, retry only with the same slot, manifest, terms and identity. Stop on any conflict. A new window invalidates old forms. Completed setup cannot replace an Owner.
+
+   ```sql
+   SELECT g."Issuer", g."Subject", g."Role", g."IsActive"
+   FROM workspace_access_operations AS a
+   JOIN authorization_grants AS g ON g."Id" = a."TargetId"
+   WHERE a."Kind" = 'operator-setup';
+   ```
+5. After success stop the window with Ctrl+C. Keep the empty configured subject for dashboard slots. The registry retains the original assignment. Complete the usual allocation, recovery and health checks before reopening traffic. Include the new database and storage in every backup. Protect the operations secret and operator realm with the rest of the installation. Exclude the transient `operations/run` socket from backups.
 
 ### Require terms for a new workspace
 
@@ -287,6 +330,7 @@ Restore the callback identity and public trust file with the matching package an
 Before any Compose command, choose distinct free `BACKEND_SUBNET`, `PROXY_SUBNET` and `IDENTITY_PROXY_SUBNET` values: the stopped original installation still owns its networks.
 Supply isolated external databases where applicable; do not retain old explicit volume names or database targets.
 Keep proxy and camera edges stopped throughout validation.
+If operations is enabled, remove `components/operations.yaml` from the candidate `COMPOSE_FILE` during validation. Before enabling it again, recreate the private `operations/run` directory as described in [dashboard setup](#enable-the-dashboard), retarget the operations connections to the restored databases and verify the restored operator realm, access and routing.
 
 Before creating, starting or copying into any candidate container, prepare a fresh qualified empty host allocation for **every workspace**.
 Changing the Compose project name does not change absolute bind sources: the restored `components/workspaces.yaml` still points at the original host roots.

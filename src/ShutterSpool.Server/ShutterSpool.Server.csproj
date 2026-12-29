@@ -11,9 +11,12 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ShutterSpool.IntegrationTests" />
+    <EmbeddedResource Include="Pages/operations.css" />
+    <EmbeddedResource Include="../ShutterSpool.Web/public/favicon.svg" LogicalName="Operations.Mark" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <!-- Pin the patched version while IdentityModel depends on an affected release. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <!-- Keep the JWT and OIDC discovery packages on the same IdentityModel release. -->

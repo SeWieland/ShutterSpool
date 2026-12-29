@@ -8,6 +8,7 @@ namespace ShutterSpool.Infrastructure.Workspaces;
 internal sealed record WorkspaceManifest(string StorageRoot, long AllocatedBytes, string OwnerIssuer, string OwnerSubject)
 {
     public bool RequireInvitationTerms { get; init; }
+    public bool DashboardProvisioning { get; init; }
     public string? InvitationTermsText { get; init; }
     internal string ConnectionString { get; init; } = "";
     internal string? MigrationConnectionString { get; init; }
@@ -25,12 +26,13 @@ internal sealed record WorkspaceManifest(string StorageRoot, long AllocatedBytes
     {
         WorkspaceManifest manifest = configuration.GetSection($"ShutterSpool:Workspaces:Definitions:{name}").Get<WorkspaceManifest>()
             ?? throw new WorkspaceOperator.RefusedException("The named workspace manifest is required.");
+        bool awaitingOwner = manifest.DashboardProvisioning && manifest.OwnerSubject == "";
         if (string.IsNullOrWhiteSpace(name) || name.Length > 256 || name != name.Trim()
             || !Path.IsPathFullyQualified(manifest.StorageRoot) || manifest.AllocatedBytes < 10
             || !Uri.TryCreate(manifest.OwnerIssuer, UriKind.Absolute, out Uri? issuer)
             || issuer.Scheme != "https" && (issuer.Scheme != "http" || !issuer.IsLoopback || configuration.GetValue<bool>("ShutterSpool:Deployment:Packaged"))
             || !string.Equals(manifest.OwnerIssuer.TrimEnd('/'), configuration["ShutterSpool:Security:Authority"]?.TrimEnd('/'), StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(manifest.OwnerSubject) || manifest.OwnerSubject.Length > 512)
+            || !awaitingOwner && (string.IsNullOrWhiteSpace(manifest.OwnerSubject) || manifest.OwnerSubject.Length > 512))
             throw new WorkspaceOperator.RefusedException("The workspace manifest requires an allocated root and independently verified initial Owner from the configured OIDC issuer.");
         string connection = configuration.GetConnectionString($"Workspaces:{name}:Runtime")
             ?? throw new WorkspaceOperator.RefusedException("The named workspace runtime connection string is required.");
@@ -40,6 +42,16 @@ internal sealed record WorkspaceManifest(string StorageRoot, long AllocatedBytes
             StorageRoot = Path.GetFullPath(manifest.StorageRoot), ConnectionString = connection,
             MigrationConnectionString = configuration.GetConnectionString($"Workspaces:{name}:Migration"),
         };
+    }
+
+    // Dashboard slots keep the bootstrapped subject in the registry instead of the shared file.
+    internal WorkspaceManifest WithRecordedOwner(string stored)
+    {
+        if (!DashboardProvisioning || OwnerSubject != "") return this;
+        var proof = JsonSerializer.Deserialize<ProvisioningProof>(stored);
+        if (string.IsNullOrWhiteSpace(proof?.OwnerSubject))
+            throw new WorkspaceOperator.RefusedException("The initial Owner record is unavailable.");
+        return this with { OwnerSubject = proof.OwnerSubject };
     }
 
     // Persist target identity and initial authority, never credentials or secret-file locations.
