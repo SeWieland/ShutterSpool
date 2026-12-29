@@ -39,6 +39,7 @@
         <span>Checked @now.ToString("dd MMM · HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) UTC</span>
         <a class="button" href="/">Refresh</a>
     </div>
+    <div class="overview">
     @if (Model.Outcome is { } outcome) { <p role="status" id="setup" tabindex="-1">@outcome</p> }
     @if (rows == null)
     {
@@ -117,6 +118,7 @@
             }
         </section>
     }
+    </div>
     <section id="instance">
         <h2>Instance settings</h2>
         <p>Shared package configuration. Service-specific overrides are excluded.</p>

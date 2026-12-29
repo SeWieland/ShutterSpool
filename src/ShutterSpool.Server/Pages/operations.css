@@ -12,15 +12,16 @@
 }
 * { box-sizing: border-box }
 body, h1, h3, dd { margin: 0 }
-.wrap { width: min(1120px, 92%); margin: auto }
-main { padding: 40px 0 64px }
-header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 0 }
+.wrap { margin-inline: clamp(16px, 3vw, 64px) }
+main { padding-block: 20px 28px }
+header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 0 }
+.title { margin-bottom: 18px }
 .bar, strong { display: flex; align-items: center; gap: 18px }
 strong { gap: 10px; font-size: 18px; letter-spacing: -.02em }
 img { border-radius: 6px }
 .bar > :first-child { margin-right: auto }
 h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.025em }
-h2 { font-size: 22px; letter-spacing: -.02em; margin: 36px 0 14px }
+h2 { font-size: 22px; letter-spacing: -.02em; margin: 24px 0 10px }
 h3 { font-size: 17px }
 a { color: #afc5ff; text-underline-offset: 4px }
 button, .button, input { border-radius: 6px; border: 1px solid #59616c; background: var(--panel); color: inherit; font: inherit; padding: 8px 16px }
@@ -29,15 +30,15 @@ button:hover, .button:hover { background: #303740; border-color: var(--muted) }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px }
 p, small, dt, .bar span, .summary, .labels, .mobile { color: var(--muted); font-size: 14px }
 .summary, .sheet, .setup form { background: var(--panel); border: 1px solid var(--line); border-radius: 10px }
-.summary { display: grid; grid-template-columns: 2fr 1.4fr 1fr 1fr; margin-top: 24px; padding: 24px 0 }
-.summary div { padding: 0 24px; border-left: 1px solid var(--line) }
+.summary { display: grid; grid-template-columns: 1.7fr 1.3fr 1fr 1fr; padding: 16px 0 }
+.summary div { padding: 0 18px; border-left: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere }
 .summary div:first-child { border: 0 }
 b { display: block; color: #f0f3f7; font-size: 26px; font-weight: 600; padding-top: 4px }
 small { font-weight: 400 }
 progress { display: block; width: 100%; height: 12px; margin: 6px 0 0 }
-.row { display: grid; grid-template-columns: 1.4fr 1.7fr repeat(4, 1fr); align-items: center; padding: 18px 24px; gap: 12px; text-align: right }
+.row { display: grid; grid-template-columns: 1.4fr 1.7fr repeat(4, 1fr); align-items: center; padding: 12px 18px; gap: 12px; text-align: right; overflow-wrap: anywhere }
 .row > :nth-child(-n+2) { text-align: left; overflow-wrap: anywhere }
-.labels { padding-block: 12px }
+.labels { padding-block: 9px }
 article { border-top: 1px solid var(--line) }
 article small { display: block; margin-top: 4px }
 .ok, .bar .ok, [role=status] { color: #88dbb8 }
@@ -51,13 +52,21 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 2px 0 }
 blockquote { white-space: pre-wrap; max-width: 72ch; margin: 18px 0; padding-left: 18px; border-left: 2px solid var(--line) }
 .primary { background: #91adff; color: #071534; border-color: transparent }
 .primary:hover { background: #b3c6ff }
-dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px }
-dl div { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-bottom: 0 }
+dl div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+dd { min-width: 0 }
+@media (min-width: 1200px) {
+    main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 480px); column-gap: 2vw }
+    .title { grid-column: 1 / -1 }
+    #instance { border-left: 1px solid var(--line); padding-left: 2vw }
+    #instance h2 { margin-top: 0 }
+    dl { display: block }
+}
 @media (min-width: 861px) {
     .mobile { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 }
 @media (max-width: 860px) {
-    .summary, .row { grid-template-columns: 1fr 1fr; gap: 20px 12px; text-align: left; padding: 18px }
+    .summary, .row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; text-align: left; padding: 16px }
     .summary div { border: 0; padding: 0 }
     .mobile { display: block }
     .labels { display: none }
