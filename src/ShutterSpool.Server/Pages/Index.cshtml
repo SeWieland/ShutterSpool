@@ -10,6 +10,7 @@
     var complete = rows?.All(row => !row.Ready || row.Metrics != null) == true;
     var samples = rows?.Where(row => row.Metrics != null).Select(row => row.Metrics!).ToList();
     var failures = samples?.Sum(item => item.Failures);
+    var reservedBytes = Configuration.GetValue<long?>("ShutterSpool:Spool:ReservedBytes");
     static string Size(long? bytes) => bytes switch
     {
         null => "Unknown",
@@ -136,7 +137,7 @@
             ("Concurrent previews", Model.Setting("Preview:MaxConcurrentGenerations")),
             ("Background previews", Model.Setting("Preview:MaxConcurrentBackgroundGenerations")),
             ("Shutdown timeout (s)", Model.Setting("ShutdownTimeoutSeconds")),
-            ("Spool reserve", Size(Configuration.GetValue<long?>("ShutterSpool:Spool:ReservedBytes"))),
+            ("Spool reserve", Size(reservedBytes)),
             ("Operator issuer", Configuration["Operations:Authority"])
         })
         {
