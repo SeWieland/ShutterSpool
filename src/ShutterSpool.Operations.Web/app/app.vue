@@ -17,8 +17,9 @@ const http = new HttpClient(undefined, {
   execute: (url, init) => fetch(url, { ...init, mode: 'same-origin', redirect: 'error' }),
 })
 const adapter = new DefaultRequestAdapter({
-  authenticateRequest: async request => {
+  authenticateRequest: request => {
     request.headers.add('RequestVerificationToken', csrf)
+    return Promise.resolve()
   },
 }, undefined, undefined, http)
 adapter.baseUrl = location.origin
@@ -28,7 +29,7 @@ async function refresh() {
   busy.value = true
   try {
     const snapshot = await api.dashboard.get()
-    if (!snapshot?.checkedAt) throw new Error()
+    if (!snapshot?.checkedAt) throw new Error('Missing dashboard timestamp')
     // Kiota can deserialize a JSON null object as an empty model.
     if (!snapshot.window?.id) snapshot.window = null
     for (const row of snapshot.workspaces ?? []) {
@@ -55,7 +56,7 @@ async function provision(subject: string, confirmed: boolean) {
     else if (result?.outcome) {
       outcome.value = result.outcome
       await refresh()
-    } else throw new Error()
+    } else throw new Error('Missing provisioning result')
   } catch {
     problem.value = 'No confirmed result. Check the registry and setup audit before retrying with the same Owner.'
   } finally {
@@ -75,8 +76,8 @@ onMounted(refresh)
     <main v-else>
       <h1>Operations</h1>
       <UButton color="neutral" variant="ghost" @click="logout?.submit()">Sign out</UButton>
-      <p v-if="outcome" role="status">{{ outcome }}</p>
-      <p v-if="busy" role="status">Loading operations…</p>
+      <output v-if="outcome">{{ outcome }}</output>
+      <output v-if="busy">Loading operations…</output>
       <template v-else>
         <p role="alert">{{ problem }}</p>
         <a href="/">Reload operations</a>

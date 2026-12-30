@@ -9,12 +9,18 @@
   "scripts": {
     "build": "nuxt generate",
     "typecheck": "nuxt typecheck",
-    "generate-client": "dotnet tool run kiota generate --language TypeScript --openapi ../ShutterSpool.Server/openapi/ShutterSpool_Server_operations.json --output app/api --clean-output --class-name OperationsClient --namespace-name Operations.Api && node ../ShutterSpool.Web/scripts/trim-generated.mjs app/api/operationsClient.ts"
+    "generate-client": "dotnet tool run kiota generate --language TypeScript --openapi ../ShutterSpool.Server/openapi/ShutterSpool_Server_operations.json --output app/api --clean-output --class-name OperationsClient --namespace-name Operations.Api && node ../ShutterSpool.Web/scripts/trim-generated.mjs operations",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@iconify-json/lucide": "1.2.169",
+    "@nuxt/test-utils": "4.5.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
     "nuxt": "npm:nuxt-nightly@5.0.0-2611192005-90d717d",
     "typescript": "6.0.3",
+    "vitest": "5.1.2",
     "vue-tsc": "3.4.4"
   },
   "dependencies": {

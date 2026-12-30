@@ -47,7 +47,7 @@ p + p { margin-top: 8px; }
 .warning { color: #f0c969; }
 .problem, .outcome { padding: 12px 16px; border: 1px solid; border-radius: 6px; margin-bottom: 16px; }
 .problem { color: #ffa5a5; }
-.outcome { color: #d9e7ff; background: #13264a; border-color: var(--accent); }
+.outcome { display: block; color: #d9e7ff; background: #13264a; border-color: var(--accent); }
 
 .app-header, .brand, .settings-link, .toolbar, .readiness { display: flex; align-items: center; gap: 8px; }
 .app-header { min-height: 80px; padding: 0 var(--gutter); border-bottom: 1px solid var(--ui-border); }

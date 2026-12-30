@@ -150,7 +150,7 @@ function total(field: 'queued' | 'failures') {
 
       <section v-if="data.workspaces || problem || outcome" id="setup" tabindex="-1">
         <h2>First Owner setup</h2>
-        <p v-if="outcome" role="status" class="outcome">{{ outcome }}</p>
+        <output v-if="outcome" class="outcome">{{ outcome }}</output>
         <p v-if="problem" role="alert" class="problem">{{ problem }}</p>
         <template v-if="data.workspaces">
           <form v-if="data.window" @submit.prevent="provision">

@@ -7,6 +7,7 @@ After [checkout setup](../../docs/site/content/develop/index.md#prepare-the-chec
 ```sh
 npm ci --engine-strict --ignore-scripts
 npm run typecheck
+npm test
 npm run build
 ```
 

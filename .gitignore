@@ -3,6 +3,7 @@
 **/node_modules/
 **/.nuxt/
 /src/ShutterSpool.Web/.nuxtrc
+/src/ShutterSpool.Operations.Web/.nuxtrc
 **/.output/
 /docs/site/public/architecture.js
 **/dist/

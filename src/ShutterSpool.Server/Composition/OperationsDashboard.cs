@@ -46,7 +46,7 @@ internal static class OperationsDashboard
             // The operator's TLS proxy preserves Host. Never infer the public callback from forwarding headers.
             request.Scheme = "https";
             context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'";
             // Same-origin form posts need an Origin header. Keep callback paths and queries private.
             context.Response.Headers["Referrer-Policy"] = "strict-origin";
             await next();
