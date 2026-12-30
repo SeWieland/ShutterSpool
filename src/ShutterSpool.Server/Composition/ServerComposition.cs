@@ -88,6 +88,8 @@ internal static class ServerComposition
         if (cameraIngress.Enabled) ConfigureCameraListener(builder, cameraIngress);
         builder.AddServiceDefaults();
         builder.Services.AddOpenApi();
+        if (IsGeneratingOpenApi)
+            builder.Services.AddOpenApi("operations", options => options.ShouldInclude = api => api.GroupName == "operations");
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
         {
             context.ProblemDetails.Extensions.TryAdd("errorCode", context.ProblemDetails.Status switch
@@ -197,6 +199,7 @@ internal static class ServerComposition
         app.UseExceptionHandler(handler => handler.Run(WriteExceptionProblemAsync));
         app.UseCors();
         app.MapOpenApi();
+        if (IsGeneratingOpenApi) OperationsDashboard.MapApi(app);
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseAuthentication();

@@ -1,0 +1,36 @@
+services:
+  operations:
+    image: ${SERVER_IMAGE:?Select the qualified Server image}
+    restart: unless-stopped
+    command: [--operations]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Operations
+      Operations__ServerOrigin: http://server:8080
+    networks: [backend, operations]
+    ports:
+      - "127.0.0.1:${OPERATIONS_PORT:-8091}:8080"
+    configs:
+      - source: appsettings
+        target: /app/appsettings.json
+    secrets:
+      - source: operations-settings
+        target: /app/appsettings.Operations.json
+    volumes:
+      - type: bind
+        source: ./operations/run
+        target: /run/operations
+        read_only: true
+        bind:
+          create_host_path: false
+  maintenance:
+    volumes:
+      - type: bind
+        source: ./operations/run
+        target: /run/operations
+        bind:
+          create_host_path: false
+networks:
+  operations: {}
+secrets:
+  operations-settings:
+    file: ./config/appsettings.Operations.json

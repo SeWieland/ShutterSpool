@@ -8,6 +8,8 @@ Infrastructure implements Application ports for PostgreSQL, the spool, media too
 
 ## Workspace authority
 
+The [operations dashboard](../../deploy/operations/README.md#operations-dashboard) reads registry and tenant aggregates through `OperationsInventory`. It validates tenant identity before reading counts and uses cached quota observations without touching originals. Dashboard provisioning uses the same workspace maintenance transaction and initial Owner proof as command-line setup.
+
 `EfAccessGrantStore` owns authoritative grants, Viewer visibility and audit. Membership and Viewer-policy changes recheck authority under the tenant access-change lock and commit with safeguards and audit together. Media queries apply Viewer policy before filters, counts and paging. The [workspace access view](../../docs/site/content/develop/architecture.md#when-may-a-protected-read-return-media) traces the request boundary. For invitation email and native privileges follow [operator enrollment setup](../../deploy/operations/README.md#configure-the-enrollment-service).
 
 ## Retention persistence and cleanup

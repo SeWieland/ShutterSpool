@@ -1,0 +1,400 @@
+{
+  "openapi": "3.2.0",
+  "info": {
+    "title": "ShutterSpool.Server | operations",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/dashboard": {
+      "get": {
+        "tags": [
+          "ShutterSpool.Server"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/provision": {
+      "post": {
+        "tags": [
+          "ShutterSpool.Server"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DashboardMetrics": {
+        "required": [
+          "accepted",
+          "delivered",
+          "queued",
+          "failures",
+          "quotaBytes",
+          "usedBytes",
+          "observedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "delivered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "queued": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "failures": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "quotaBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "usedBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "observedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardSlot": {
+        "required": [
+          "name",
+          "allocation"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "allocation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardSnapshot": {
+        "required": [
+          "checkedAt",
+          "serverReady",
+          "budget",
+          "workspaces",
+          "slots",
+          "window",
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "serverReady": {
+            "type": "boolean"
+          },
+          "budget": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "workspaces": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DashboardWorkspace"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardSlot"
+            }
+          },
+          "window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProvisioningWindow"
+              }
+            ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/InstanceSettings"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardWorkspace": {
+        "required": [
+          "name",
+          "allocatedBytes",
+          "ready",
+          "metrics"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "allocatedBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DashboardMetrics"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "InstanceSettings": {
+        "required": [
+          "cameraHost",
+          "participantIssuer",
+          "prewarmMode",
+          "concurrentPreviews",
+          "backgroundPreviews",
+          "shutdownTimeout",
+          "reservedBytes",
+          "operatorIssuer"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraHost": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "participantIssuer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prewarmMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "concurrentPreviews": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "backgroundPreviews": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shutdownTimeout": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reservedBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "operatorIssuer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProvisioningWindow": {
+        "required": [
+          "id",
+          "name",
+          "allocation",
+          "issuer",
+          "terms"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "allocation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "terms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProvisionRequest": {
+        "required": [
+          "window",
+          "subject",
+          "confirmed"
+        ],
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProvisionResult": {
+        "required": [
+          "outcome",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "ShutterSpool.Server"
+    }
+  ]
+}

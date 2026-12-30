@@ -71,6 +71,26 @@ Open [Server readiness](http://localhost:5089/health/ready) and check that it re
 
 Run `aspire stop` in `src/ShutterSpool.AppHost` when you finish. It leaves local workspace data in place.
 
+## Try the operations dashboard locally
+
+Use the prepared checkout and Docker environment above. The dashboard is optional. It uses a separate, disposable Keycloak instance and the existing Studio registry. No participant account or workspace grant is required. Keep ports 7443 and 8446 free and use a trusted .NET HTTPS development certificate covering `*.dev.localhost`.
+
+Build the [operations client](../../../../src/ShutterSpool.Operations.Web/README.md) before starting the dashboard. Repeat the build after changing its frontend and reload the page.
+
+From `src/ShutterSpool.AppHost`, stop this AppHost first if it is already running. In PowerShell, run the following commands. In a POSIX shell, replace the first line with `export ShutterSpool__Development__Operations=true`.
+
+```powershell
+$env:ShutterSpool__Development__Operations = 'true'
+aspire start --non-interactive
+aspire wait operations --timeout 180 --non-interactive
+```
+
+Open [local operations](https://operations.dev.localhost:7443) and sign in as `operator`. Use the generated `operations-password` parameter in the local Aspire dashboard. Keep it private. The operator realm is recreated on startup. The participant realm stays separate.
+
+Use **Refresh** to check Server readiness, Studio activity and instance settings. The local AppHost provisions Studio through its usual setup. First Owner setup stays closed here. For a prepared slot on a packaged installation, follow the [maintenance window procedure](../../../../deploy/operations/README.md#provision-a-prepared-slot).
+
+Sign out and run `aspire stop` when finished. Unset the environment variable to return to the default resource graph.
+
 ## When startup fails
 
 | Symptom | What to check |

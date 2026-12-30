@@ -79,6 +79,8 @@ internal sealed partial class WorkspaceMaintenance(IConfiguration configuration)
     {
         name = WorkspaceManifest.CanonicalName(configuration, name);
         WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, name);
+        if (manifest.OwnerSubject == "")
+            throw new WorkspaceOperator.RefusedException("Use the operations dashboard to assign the initial Owner.");
         string migration = manifest.MigrationConnection;
         WorkspaceRecord record = await ClaimWorkspaceAsync(control, name, manifest, migration, token);
         if (record.Ready)
@@ -218,7 +220,7 @@ internal sealed partial class WorkspaceMaintenance(IConfiguration configuration)
     {
         name = WorkspaceManifest.CanonicalName(configuration, name);
         WorkspaceRecord record = await control.Workspaces.SingleAsync(item => item.Name == name && item.Ready, token);
-        WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, name);
+        WorkspaceManifest manifest = WorkspaceManifest.Read(configuration, name).WithRecordedOwner(record.Provisioning);
         if (manifest.AllocatedBytes != next) throw new WorkspaceOperator.RefusedException("Set the canonical manifest allocation to the new qualified allocation before applying it.");
         if (record.AllocatedBytes == next) return;
         if (record.AllocatedBytes != expected) throw new WorkspaceOperator.RefusedException("The assigned allocation changed; reread operator inventory.");

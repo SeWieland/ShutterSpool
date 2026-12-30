@@ -10,7 +10,8 @@ Use the [Developing guide](../docs/site/content/develop/index.md) to start the a
 | [Server](ShutterSpool.Server/README.md) | Change hosting, authorization, HTTP contracts or composition. |
 | [AppHost](ShutterSpool.AppHost/README.md) | Wire development dependencies or the Compose graph. |
 | [ServiceDefaults](ShutterSpool.ServiceDefaults/README.md) | Change shared health or telemetry setup. |
-| [Web](ShutterSpool.Web/README.md) | Change the browser client or regenerate its API client. |
+| [Web](ShutterSpool.Web/README.md) | Change the participant browser client or regenerate its API client. |
+| [Operations Web](ShutterSpool.Operations.Web/README.md) | Build the operator dashboard or regenerate its API client. |
 | [Mobile](ShutterSpool.Mobile/README.md) | Change the Android client or native JPEG handoff. |
 
 Use the [test map](../tests/README.md) to choose a check for the affected boundary.

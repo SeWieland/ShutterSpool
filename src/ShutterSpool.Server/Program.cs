@@ -1,6 +1,10 @@
 using ShutterSpool.Server.Composition;
 using ShutterSpool.Server.Hosting;
 
+if (args is ["--operations"])
+    return await OperationsDashboard.RunAsync(WebApplication.CreateBuilder());
+if (args is ["--workspace-window", var slot])
+    return await ProvisioningWindow.RunAsync(WebApplication.CreateBuilder(), slot);
 if (args is ["--health-check"])
     return await HealthCheckCommand.RunAsync();
 

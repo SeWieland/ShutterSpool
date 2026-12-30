@@ -26,6 +26,8 @@ The test APK needs the [Android association](../../deploy/README.md#android-sign
 
 ## Development workspace
 
+To [try operations with real Keycloak sign-in](../../docs/site/content/develop/index.md#try-the-operations-dashboard-locally), enable the optional development resources before starting Aspire. The dashboard waits for the control registry and its own operator realm so that you can inspect readiness even when Server fails to start.
+
 The one-off `workspace-databases`, `workspace-control-init` and `workspace-provision` resources prepare separate control and Studio databases before Server starts. Inspect the first failed resource on startup. The generated runtime credentials belong with the volume, just as the administrator subject belongs with the provisioned grant. If Keycloak reports an existing username with a different subject, verify the existing account ID. Preserve credentials and grants while correcting the setup.
 
 PostgreSQL uses port 54329 and Keycloak 8082. Set `ShutterSpool:Development:DatabasePort` or `ShutterSpool:Development:IdentityPort` before first setup if a port is occupied. `ShutterSpool:Development:RootPath` selects the parent of `studio` (default parent `.data/workspaces-dev` at the repository root). Studio has a 10 GiB application allocation. Ordinary development directories do not qualify native filesystem quotas.

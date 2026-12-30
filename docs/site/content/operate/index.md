@@ -11,6 +11,18 @@ description: Use the release ZIP for your edition. It contains the installation 
 
 Keep the ZIP with its matching manifest and cache the pinned container images for an outage.
 
+## Monitor workspaces and assign a first Owner
+
+The host administrator can [enable the optional operations dashboard](../../../../deploy/operations/README.md#operations-dashboard). It uses a dedicated operator realm and hostname.
+
+| Role | Authority |
+| --- | --- |
+| Operator | Read instance settings, workspace names, capacity and aggregate counts. Provision a prepared slot and assign its first Owner during a host maintenance window. |
+| Workspace Owner or Administrator | Invite participants to their workspace. Only Owners can appoint other Owners. |
+| Host administrator | Control the installation, storage, databases and identity services outside the application. |
+
+Operations grants no workspace membership, media access or deletion controls. Removing the operator role can leave access until the current signed token expires.
+
 ## Maintain an existing installation
 
 - [Replace certificates after draining transfers](../../../../deploy/certificates/README.md#controlled-replacement).

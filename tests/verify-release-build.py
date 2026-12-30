@@ -137,6 +137,7 @@ class ReleasePackageTests(unittest.TestCase):
                             self.assertIn(target.fragment, anchors, f"{entry}: {link}")
 
                 overlay_sources = {
+                    "components/operations.yaml": "components/operations.yaml",
                     "components/keycloak.yaml": "components/compose.keycloak.yaml",
                     "components/postgres.yaml": "components/compose.postgres.yaml",
                     "components/valkey.yaml": "components/compose.valkey.yaml",
@@ -283,6 +284,17 @@ probe -H 'Host: photographs.example.invalid:18443'
             self.assertEqual([{"source": "appsettings", "target": "/app/appsettings.json"}], service["configs"])
             mounts = [item for item in service["volumes"] if item["target"] == "/srv/shutterspool/studio"]
             self.assertFalse(mounts[0]["bind"].get("create_host_path", False))
+
+        self.assertNotIn("operations", services)
+        enabled = subprocess.run(
+            ["docker", "compose", "-f", str(compose), "-f", str(compose.with_name("operations.yaml")),
+             "--profile", "maintenance", "config", "--no-consistency", "--no-path-resolution", "--format", "json"],
+            env=dict(os.environ, SERVER_IMAGE="synthetic@" + DIGEST), capture_output=True, text=True, check=True)
+        dashboard = json.loads(enabled.stdout)["services"]["operations"]
+        self.assertEqual(["operations-settings"], [item["source"] for item in dashboard["secrets"]])
+        self.assertEqual(["127.0.0.1"], [port["host_ip"] for port in dashboard["ports"]])
+        self.assertEqual(["/run/operations"], [mount["target"] for mount in dashboard["volumes"]])
+        self.assertTrue(dashboard["volumes"][0]["read_only"])
 
     def test_invalid_identity_and_existing_output_are_refused(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(build_release, "run", return_value=COMMIT):

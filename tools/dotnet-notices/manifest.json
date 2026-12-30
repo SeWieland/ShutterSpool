@@ -16,6 +16,7 @@
   {
     "packages": [
       "Microsoft.AspNetCore.Authentication.JwtBearer",
+      "Microsoft.AspNetCore.Authentication.OpenIdConnect",
       "Microsoft.AspNetCore.OpenApi"
     ],
     "repository": "dotnet/dotnet",

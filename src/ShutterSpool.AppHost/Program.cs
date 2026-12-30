@@ -159,19 +159,24 @@ if (!builder.ExecutionContext.IsPublishMode)
         .WithBindMount("../../deploy/package/workspace-databases.sql", "/setup/workspace-databases.sql", isReadOnly: true)
         .WaitFor(postgres);
 
-    void ConfigureWorkspace(IResourceBuilder<DotnetProjectResource> resource, bool maintenance)
+    void ConfigureInventory(IResourceBuilder<DotnetProjectResource> resource)
     {
         resource.WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
             .WithEnvironment("ShutterSpool__Security__Authority", keycloakAuthority)
-            .WithEnvironment("ShutterSpool__Security__EncryptionKey", securityEncryptionKey)
-            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__StorageRoot", storageRoot)
-            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__OwnerIssuer", keycloakAuthority)
-            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__OwnerSubject", shutterspoolAdministratorSubject)
-            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__SetupOperatorIdentity", Environment.UserName)
             .WithEnvironment("ConnectionStrings__shutterspool-control", ReferenceExpression.Create(
                 $"Host={postgresEndpoint.Property(EndpointProperty.Host)};Port={postgresEndpoint.Property(EndpointProperty.Port)};Database=shutterspool_control;Username=shutterspool_control_runtime;Password={controlRuntimePassword}"))
             .WithEnvironment("ConnectionStrings__Workspaces__studio__Runtime", ReferenceExpression.Create(
                 $"Host={postgresEndpoint.Property(EndpointProperty.Host)};Port={postgresEndpoint.Property(EndpointProperty.Port)};Database=shutterspool_studio;Username=shutterspool_studio_runtime;Password={studioRuntimePassword}"));
+    }
+
+    void ConfigureWorkspace(IResourceBuilder<DotnetProjectResource> resource, bool maintenance)
+    {
+        ConfigureInventory(resource);
+        resource.WithEnvironment("ShutterSpool__Security__EncryptionKey", securityEncryptionKey)
+            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__StorageRoot", storageRoot)
+            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__OwnerIssuer", keycloakAuthority)
+            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__OwnerSubject", shutterspoolAdministratorSubject)
+            .WithEnvironment("ShutterSpool__Workspaces__Definitions__studio__SetupOperatorIdentity", Environment.UserName);
         if (maintenance)
             resource.WithEnvironment("ConnectionStrings__shutterspool-control-migration", ReferenceExpression.Create(
                 $"Host={postgresEndpoint.Property(EndpointProperty.Host)};Port={postgresEndpoint.Property(EndpointProperty.Port)};Database=shutterspool_control;Username=shutterspool_migration;Password={migrationPassword}"))
@@ -186,6 +191,17 @@ if (!builder.ExecutionContext.IsPublishMode)
     ConfigureWorkspace(workspace, maintenance: true);
     ConfigureWorkspace(server, maintenance: false);
     server.WaitForCompletion(workspace);
+    if (builder.Configuration.GetValue<bool>("ShutterSpool:Development:Operations"))
+    {
+        var operations = DevelopmentOperations.Add(builder, keycloakPin, ServerProject)
+            .WithEnvironment("Operations__ServerOrigin", server.GetEndpoint("http"))
+            .WithEnvironment("ShutterSpool__Preview__PrewarmMode", previewPrewarmMode)
+            .WithEnvironment("ShutterSpool__Preview__MaxConcurrentGenerations", previewGenerationSlots)
+            .WithEnvironment("ShutterSpool__Preview__MaxConcurrentBackgroundGenerations", previewBackgroundSlots)
+            .WithEnvironment("ShutterSpool__Spool__ReservedBytes", builder.Configuration["ShutterSpool:Spool:ReservedBytes"] ?? "1073741824")
+            .WaitForCompletion(control);
+        ConfigureInventory(operations);
+    }
 }
 foreach ((string key, string value) in WorkspaceRuntimeConfiguration.ForServer(builder.Configuration))
     server.WithEnvironment(key, value);

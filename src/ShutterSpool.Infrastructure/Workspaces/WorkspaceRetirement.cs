@@ -28,7 +28,7 @@ internal sealed record WorkspaceRetirement(string Name, Guid WorkspaceId, string
         if (CheckOnly && candidates.Length == 0)
             throw new WorkspaceOperator.RefusedException("The selected registration is absent.");
         if (candidates.Length > 0 && !(candidates is [var match] && match.Ready && match.Definition == expected
-            && match.RuntimeTarget == runtimeTarget && manifest.MatchesProof(match.Provisioning)))
+            && match.RuntimeTarget == runtimeTarget && manifest.WithRecordedOwner(match.Provisioning).MatchesProof(match.Provisioning)))
             throw new WorkspaceOperator.RefusedException("The current registration differs from the authorized retirement target.");
 
         // A retry after deregistration must still prove the original tenant is present and quiescent.

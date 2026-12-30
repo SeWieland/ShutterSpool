@@ -156,6 +156,14 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: node tools/generate-attribution.mjs
+      - name: Build operations dashboard
+        working-directory: src/ShutterSpool.Operations.Web
+        run: |
+          npm ci --engine-strict --ignore-scripts
+          npm run typecheck
+          npm test -- --coverage --coverage.reportsDirectory="$RUNNER_TEMP/operations-coverage"
+          npm run build
+          test -s .output/public/WEB-DEPENDENCY-NOTICES.md
       - name: Check frontend types
         run: npm --ignore-scripts run typecheck
         working-directory: src/ShutterSpool.Web
@@ -167,9 +175,11 @@ jobs:
           npm test -- --coverage --coverage.reportsDirectory="$RUNNER_TEMP/vitest-coverage" || test_status=$?
           mkdir -p "$RUNNER_TEMP/ci-coverage"
           report="$RUNNER_TEMP/vitest-coverage/lcov.info"
-          if [ -s "$report" ]; then
-            sed -E 's@^SF:(app|scripts)/@SF:src/ShutterSpool.Web/\1/@' "$report" > "$RUNNER_TEMP/ci-coverage/lcov.info"
-          fi
+          operations="$RUNNER_TEMP/operations-coverage/lcov.info"
+          test -s "$report"
+          test -s "$operations"
+          sed -E 's@^SF:(app|scripts)/@SF:src/ShutterSpool.Web/\1/@' "$report" > "$RUNNER_TEMP/ci-coverage/lcov.info"
+          sed -E 's@^SF:app/@SF:src/ShutterSpool.Operations.Web/app/@' "$operations" >> "$RUNNER_TEMP/ci-coverage/lcov.info"
           exit "$test_status"
         working-directory: src/ShutterSpool.Web
       - name: Build frontend
@@ -256,11 +266,14 @@ jobs:
       - name: Generate API client
         run: npm run generate-client
         working-directory: src/ShutterSpool.Web
+      - name: Generate operations client
+        run: npm run generate-client
+        working-directory: src/ShutterSpool.Operations.Web
       - name: Verify generated API files are current
         run: |
-          if [ -n "$(git status --porcelain -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api)" ]; then
-            git status --short -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api
-            git diff -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api
+          if [ -n "$(git status --porcelain -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api)" ]; then
+            git status --short -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api
+            git diff -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api
             exit 1
           fi
       - name: Upload failed test output
