@@ -73,7 +73,7 @@ On interruption retry the same name, databases, storage and verified identities.
 
 ## Operations dashboard
 
-The optional dashboard runs the same image in a separate process. Leave the overlay out to keep the usual command-line workflow. Use a separate HTTPS hostname for operations. Never route it under the participant site.
+The optional dashboard runs the same Server image in a separate process. It serves its own static Nuxt build and API even while the participant Server is stopped. No Node runtime is required. Leave the overlay out to keep the usual command-line workflow. Use a separate HTTPS hostname for operations. Never route it under the participant site.
 
 ### Enable the dashboard
 

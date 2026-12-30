@@ -11,8 +11,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ShutterSpool.IntegrationTests" />
-    <EmbeddedResource Include="Pages/operations.css" />
-    <EmbeddedResource Include="../ShutterSpool.Web/public/favicon.svg" LogicalName="Operations.Mark" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />

@@ -28,7 +28,7 @@ With AppHost's Keycloak running, run `pwsh -File tests/verify-keycloak-bootstrap
 
 ## Frontend checks
 
-Run the [Web checks](../src/ShutterSpool.Web/README.md#build-and-check) for type, policy, mounted-component and bundle checks. Use a real browser for layout, focus, keyboard and touch interactions.
+Run the [Web checks](../src/ShutterSpool.Web/README.md#build-and-check) for type, policy, mounted-component and bundle checks. For the dashboard, run the [operations checks](../src/ShutterSpool.Operations.Web/README.md). Use a real browser for layout, focus, keyboard and touch interactions.
 
 ## Android companion checks
 

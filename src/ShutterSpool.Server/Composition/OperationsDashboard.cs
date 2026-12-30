@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShutterSpool.Infrastructure.Composition;
 using ShutterSpool.Server.Security;
@@ -26,7 +27,7 @@ internal static class OperationsDashboard
         builder.Configuration["AllowedHosts"] = origin.Host;
         builder.Logging.ClearProviders(); // Keep callbacks, query strings and provider failures out of host logs.
         builder.Services.AddOperatorAuthentication(builder.Configuration);
-        builder.Services.AddRazorPages();
+        builder.Services.AddScoped<DashboardService>();
         builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
         builder.Services.TryAddSingleton(_ => ProvisioningWindow.CreateClient());
         builder.Services.TryAddKeyedSingleton("readiness", (_, _) =>
@@ -45,59 +46,113 @@ internal static class OperationsDashboard
             // The operator's TLS proxy preserves Host. Never infer the public callback from forwarding headers.
             request.Scheme = "https";
             context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'";
             // Same-origin form posts need an Origin header. Keep callback paths and queries private.
             context.Response.Headers["Referrer-Policy"] = "strict-origin";
             await next();
         });
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapRazorPages().RequireAuthorization();
-        app.MapGet("/mark.svg", () => Results.Stream(
-            typeof(OperationsDashboard).Assembly.GetManifestResourceStream("Operations.Mark")!, "image/svg+xml"));
-        app.MapGet("/operations.css", () => Results.Stream(
-            typeof(OperationsDashboard).Assembly.GetManifestResourceStream("ShutterSpool.Server.Pages.operations.css")!, "text/css"));
+        var root = Path.GetFullPath("operations-ui", app.Environment.ContentRootPath);
+        if (app.Environment.IsDevelopment())
+            root = Path.GetFullPath("../ShutterSpool.Operations.Web/.output/public", app.Environment.ContentRootPath);
+        if (Directory.Exists(root))
+        {
+            var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            types.Mappings.Remove(".html");
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new PhysicalFileProvider(root),
+                ContentTypeProvider = types,
+            });
+        }
+        app.MapGet("/", async (HttpContext context, IAntiforgery antiforgery) =>
+        {
+            string index = Path.Combine(root, "index.html");
+            if (!File.Exists(index))
+                return Results.Text("Operations UI unavailable. Build the operations client and restart the dashboard.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            string html = await File.ReadAllTextAsync(index, context.RequestAborted);
+            string? csrf = antiforgery.GetAndStoreTokens(context).RequestToken;
+            html = html.Replace("</head>", $"<meta name=\"csrf-token\" content=\"{csrf}\"></head>", StringComparison.Ordinal);
+            string nonce = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+            context.Response.Headers.ContentSecurityPolicy = context.Response.Headers.ContentSecurityPolicy.ToString()
+                .Replace("script-src 'self'", $"script-src 'self' 'nonce-{nonce}'", StringComparison.Ordinal);
+            return Results.Content(html.Replace("<script", $"<script nonce=\"{nonce}\"", StringComparison.Ordinal), "text/html");
+        }).RequireAuthorization();
+        MapApi(app);
+        app.MapPost("/logout", async (HttpContext context, [FromServices] IAntiforgery antiforgery) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+            return Results.SignOut(new AuthenticationProperties { RedirectUri = "/signed-out" }, ["Cookies", "OpenIdConnect"]);
+        }).RequireAuthorization();
         app.MapGet("/signed-out", () => Results.Content(
             "<title>ShutterSpool</title><p>You signed out of operations.</p><a href='/'>Sign in</a>", "text/html"));
         return app;
     }
+
+    internal static void MapApi(WebApplication app)
+    {
+        var api = app.MapGroup("").WithGroupName("operations").RequireAuthorization();
+        api.MapGet("/dashboard", ([FromServices] DashboardService service, CancellationToken token) =>
+            service.ReadAsync(token));
+        api.MapPost("/provision", async (ProvisionRequest request, HttpContext context, [FromServices] IAntiforgery antiforgery,
+            [FromServices] DashboardService service, CancellationToken token) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+            return Results.Ok(await service.ProvisionAsync(request, context.User.FindFirst("sub")!.Value, token));
+        }).Produces<ProvisionResult>();
+    }
 }
 
-public sealed class OperationsPage(IConfiguration configuration, HttpClient executor,
-    [FromKeyedServices("readiness")] HttpClient readiness) : PageModel
+internal sealed record DashboardSnapshot(DateTimeOffset CheckedAt, bool ServerReady, long Budget,
+    DashboardWorkspace[]? Workspaces, DashboardSlot[] Slots, ProvisioningWindow? Window, InstanceSettings Settings);
+internal sealed record DashboardWorkspace(string Name, long AllocatedBytes, bool Ready, DashboardMetrics? Metrics);
+internal sealed record DashboardMetrics(long Accepted, long Delivered, long Queued, long Failures,
+    long? QuotaBytes, long? UsedBytes, DateTimeOffset? ObservedAt);
+internal sealed record DashboardSlot(string Name, long Allocation);
+internal sealed record InstanceSettings(string? CameraHost, string? ParticipantIssuer, string? PrewarmMode,
+    string? ConcurrentPreviews, string? BackgroundPreviews, string? ShutdownTimeout, long? ReservedBytes, string? OperatorIssuer);
+internal sealed record ProvisionRequest(Guid Window, string Subject, bool Confirmed);
+internal sealed record ProvisionResult(string? Outcome, string? Problem);
+
+internal sealed class DashboardService(IConfiguration configuration, HttpClient executor,
+    [FromKeyedServices("readiness")] HttpClient readiness)
 {
-    internal bool ServerReady { get; private set; }
-    internal List<OperationsWorkspace>? Workspaces { get; private set; }
-    internal ProvisioningWindow? Window { get; private set; }
-    internal long Budget => configuration.GetValue<long>("ShutterSpool:Workspaces:UsableCapacityBytes");
-    internal string? Setting(string key) => configuration["ShutterSpool:" + key];
-    internal IEnumerable<IConfigurationSection> Slots => configuration.GetSection("ShutterSpool:Workspaces:Definitions")
-        .GetChildren().Where(slot => slot.GetValue<bool>("DashboardProvisioning") && slot["OwnerSubject"] == ""
-            && Workspaces?.All(workspace => workspace.Name != slot.Key) == true);
-
-    [TempData] public string? Outcome { get; set; }
-    [TempData] public string? Problem { get; set; }
-    [TempData] public string? AttemptedSubject { get; set; }
-    [TempData] public string? AttemptedWindow { get; set; }
-
-    public async Task OnGetAsync(CancellationToken token)
+    internal async Task<DashboardSnapshot> ReadAsync(CancellationToken token)
     {
+        var settings = configuration.GetSection("ShutterSpool");
+        List<OperationsWorkspace>? rows = null;
+        ProvisioningWindow? window = null;
         var health = CheckReadinessAsync(token);
         try
         {
-            Workspaces = await OperationsInventory.ReadAsync(configuration, token);
+            rows = await OperationsInventory.ReadAsync(configuration, token);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
             limit.CancelAfter(TimeSpan.FromSeconds(3));
             var current = await executor.GetFromJsonAsync<ProvisioningWindow>("/", limit.Token);
-            if (current is not null && Workspaces.All(item => item.Name != current.Name || !item.Ready)
-                && current.Issuer == Setting("Security:Authority"))
-                Window = current;
+            if (current is not null && rows.All(item => item.Name != current.Name || !item.Ready)
+                && current.Issuer == settings["Security:Authority"])
+                window = current;
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
             // A stopped executor is normal. Unavailable registry data must never look like an empty installation.
         }
-        ServerReady = await health;
+        var slots = settings.GetSection("Workspaces:Definitions").GetChildren()
+            .Where(slot => slot.GetValue<bool>("DashboardProvisioning") && slot["OwnerSubject"] == ""
+                && rows?.All(row => row.Name != slot.Key) == true)
+            .Select(slot => new DashboardSlot(slot.Key, slot.GetValue<long>("AllocatedBytes"))).ToArray();
+        var workspaces = rows?.Select(row => new DashboardWorkspace(row.Name, row.AllocatedBytes, row.Ready,
+            row.Metrics is { } m ? new DashboardMetrics(m.Accepted, m.Delivered, m.Queued, m.Failures,
+                m.QuotaBytes, m.UsedBytes, m.ObservedAt) : null)).ToArray();
+        bool ready = await health;
+        return new(DateTimeOffset.UtcNow, ready, settings.GetValue<long>("Workspaces:UsableCapacityBytes"),
+            workspaces, slots, window, new(settings["CameraIngress:Hostname"], settings["Security:Authority"],
+                settings["Preview:PrewarmMode"], settings["Preview:MaxConcurrentGenerations"],
+                settings["Preview:MaxConcurrentBackgroundGenerations"], settings["ShutdownTimeoutSeconds"],
+                settings.GetValue<long?>("Spool:ReservedBytes"), configuration["Operations:Authority"]));
     }
 
     private async Task<bool> CheckReadinessAsync(CancellationToken token)
@@ -119,35 +174,28 @@ public sealed class OperationsPage(IConfiguration configuration, HttpClient exec
         origin.Scheme == Uri.UriSchemeHttps || origin.Scheme == Uri.UriSchemeHttp
         && (origin.IsLoopback || origin.Authority == "server:8080");
 
-    public IActionResult OnPostLogout() => SignOut(new AuthenticationProperties { RedirectUri = "/signed-out" },
-        "Cookies", "OpenIdConnect");
-
-    public async Task<IActionResult> OnPostProvisionAsync(Guid window, string subject, bool confirmed, CancellationToken token)
+    internal async Task<ProvisionResult> ProvisionAsync(ProvisionRequest request, string actor, CancellationToken token)
     {
-        if (!ModelState.IsValid || window == Guid.Empty || !confirmed || !Guid.TryParseExact(subject, "D", out Guid id)
+        var (window, subject, confirmed) = request;
+        if (window == Guid.Empty || !confirmed || !Guid.TryParseExact(subject, "D", out Guid id)
             || id == Guid.Empty || subject != id.ToString())
-        {
-            Problem = "Enter the exact lowercase Keycloak user ID and confirm verification and assent.";
-            AttemptedWindow = window.ToString();
-            AttemptedSubject = subject is { Length: <= 64 } ? subject : null;
-            return LocalRedirect("/#setup");
-        }
-        var assignment = new OwnerAssignment(window, subject, confirmed, User.FindFirst("sub")!.Value);
+            return new(null, "Enter the exact lowercase Keycloak user ID and confirm verification and assent.");
+
+        var assignment = new OwnerAssignment(window, subject, confirmed, actor);
         try
         {
             using var response = await executor.PostAsJsonAsync("/", assignment, token);
             if (response.IsSuccessStatusCode)
             {
                 string? slot = await response.Content.ReadFromJsonAsync<string>(token);
-                Outcome = $"Provisioned {slot} for initial Owner {subject}. Close the maintenance window and verify recovery before reopening traffic.";
+                return new($"Provisioned {slot} for initial Owner {subject}. Close the maintenance window and verify recovery before reopening traffic.", null);
             }
             else
-                Problem = "Provisioning did not complete. Check the window, stopped writers, allocation and original Owner before retrying.";
+                return new(null, "Provisioning did not complete. Check the window, stopped writers, allocation and original Owner before retrying.");
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
-            Problem = "No reply from maintenance. Check the registry and setup audit before retrying with the same Owner.";
+            return new(null, "No reply from maintenance. Check the registry and setup audit before retrying with the same Owner.");
         }
-        return LocalRedirect("/#setup");
     }
 }

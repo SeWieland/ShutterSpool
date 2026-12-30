@@ -14,6 +14,12 @@ RUN test -n "$VERSION" && test -n "$COMMIT" && \
     SHUTTERSPOOL_RELEASE_VERSION="$VERSION" SHUTTERSPOOL_SOURCE_COMMIT="$COMMIT" npm run build && \
     test -s /source/src/ShutterSpool.Server/wwwroot/WEB-DEPENDENCY-NOTICES.md
 
+WORKDIR /source/src/ShutterSpool.Operations.Web
+COPY src/ShutterSpool.Operations.Web/package*.json ./
+RUN npm ci --engine-strict --ignore-scripts
+COPY src/ShutterSpool.Operations.Web/ ./
+RUN npm run build && test -s .output/public/index.html && test -s .output/public/WEB-DEPENDENCY-NOTICES.md
+
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /source
 COPY Directory.Build.props Directory.Packages.props global.json ./
@@ -22,7 +28,7 @@ COPY src/ShutterSpool.Application/ src/ShutterSpool.Application/
 COPY src/ShutterSpool.Infrastructure/ src/ShutterSpool.Infrastructure/
 COPY src/ShutterSpool.ServiceDefaults/ src/ShutterSpool.ServiceDefaults/
 COPY src/ShutterSpool.Server/ src/ShutterSpool.Server/
-COPY src/ShutterSpool.Web/public/favicon.svg src/ShutterSpool.Web/public/favicon.svg
+
 COPY tools/collect-dotnet-notices.cs tools/collect-dotnet-notices.cs
 COPY tools/dotnet-notices/ tools/dotnet-notices/
 COPY --from=web /source/src/ShutterSpool.Server/wwwroot/ src/ShutterSpool.Server/wwwroot/
@@ -38,6 +44,7 @@ RUN test -n "$VERSION" && test -n "$COMMIT" && \
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute-chiseled-extra@sha256:d593c0a912867bbc887bc558ac2dce9bee7d78a37d9be693bec77e45a8a00d33
 WORKDIR /app
 COPY --from=build --chown=1654:1654 /out/ ./
+COPY --from=web /source/src/ShutterSpool.Operations.Web/.output/public/ ./operations-ui/
 COPY LICENSE ./
 COPY --from=web /source/artifacts/attribution/THIRD-PARTY-NOTICES.md /source/artifacts/attribution/sftpgo.json ./
 ARG VERSION

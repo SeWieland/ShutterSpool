@@ -29,7 +29,7 @@ Follow [code style](docs/contributing/style.md), [structured logging conventions
 Add meaningful regression checks for changed behavior and choose the relevant real PostgreSQL/filesystem checks when persistence or concurrency changes.
 The [test guide](tests/README.md) explains required dependencies, explicit skips and the limits of synthetic evidence.
 
-If an HTTP contract changes, build Server's OpenAPI output and regenerate the client using the Web guide; verify repeated generation is deterministic.
+After an HTTP contract change, build Server and regenerate the affected [participant](src/ShutterSpool.Web/README.md#build-and-check) or [operations](src/ShutterSpool.Operations.Web/README.md) client. Verify repeated generation is deterministic.
 
 ## Update the documentation
 

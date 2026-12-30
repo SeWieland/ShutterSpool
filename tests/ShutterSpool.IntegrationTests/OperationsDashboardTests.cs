@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.RazorPages;
+using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -48,7 +48,7 @@ public sealed class OperationsDashboardTests
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() => fixture.ProvisionWorkspaceAsync(1));
         Assert.Single(await fixture.RegistryAsync());
-        await SubmitPageAsync(config, executor, request, token);
+        await SubmitDashboardAsync(config, executor, request, token);
         Assert.Equal(2, (await fixture.RegistryAsync()).Length);
         await window.AssignAsync(config, request, token);
         await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
@@ -62,7 +62,8 @@ public sealed class OperationsDashboardTests
     public async Task Dashboard_rejects_untrusted_origins_and_signs_out_even_without_a_registry()
     {
         var token = TestContext.Current.CancellationToken;
-        var builder = CreateBuilder();
+        using var shell = new DashboardShell();
+        var builder = CreateBuilder(shell.Root);
         builder.Configuration["Operations:ServerOrigin"] = null;
         await using var app = OperationsDashboard.Build(builder);
         var options = app.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("OpenIdConnect");
@@ -76,18 +77,17 @@ public sealed class OperationsDashboardTests
         Assert.Equal(HttpStatusCode.Forbidden, failedLogin.StatusCode);
         Assert.Contains("Sign-in failed", await failedLogin.Content.ReadAsStringAsync(token));
 
-        using var page = await client.GetAsync("/", token);
-        string html = await page.Content.ReadAsStringAsync(token);
-        Assert.Contains("Registry unavailable", html);
-        Assert.DoesNotContain("First Owner setup", html);
-        string csrf = AddAntiforgeryCookie(client, page, html);
+        string csrf = await LoadShellAsync(client, token);
+        var snapshot = await client.GetFromJsonAsync<DashboardSnapshot>("/dashboard", token);
+        Assert.Null(snapshot!.Workspaces);
+        Assert.Null(snapshot.Window);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = csrf });
         client.DefaultRequestHeaders.Add("Origin", "https://other.example");
-        using var rejected = await client.PostAsync("/?handler=Logout", form, token);
+        using var rejected = await client.PostAsync("/logout", form, token);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         client.DefaultRequestHeaders.Remove("Origin");
         client.DefaultRequestHeaders.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
-        using var logout = await client.PostAsync("/?handler=Logout", form, token);
+        using var logout = await client.PostAsync("/logout", form, token);
         Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);
         Assert.StartsWith("https://identity.example/logout?", logout.Headers.Location!.AbsoluteUri);
         Assert.Contains("client_id=shutterspool-operations", logout.Headers.Location.Query);
@@ -100,7 +100,8 @@ public sealed class OperationsDashboardTests
     [InlineData("Operations:ClientSecret", "")]
     public void Invalid_dashboard_configuration_blocks_startup(string key, string value)
     {
-        var builder = CreateBuilder();
+        using var shell = new DashboardShell();
+        var builder = CreateBuilder(shell.Root);
         builder.Configuration[key] = value;
         Assert.Throws<InvalidOperationException>(() => OperationsDashboard.Build(builder));
     }
@@ -118,9 +119,9 @@ public sealed class OperationsDashboardTests
         var handler = new HealthHandler();
         using var health = new HttpClient(handler);
         using var executor = ProvisioningWindow.CreateClient();
-        var page = new OperationsPage(config, executor, health);
-        await page.OnGetAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(allowed, page.ServerReady);
+        var page = new DashboardService(config, executor, health);
+        var snapshot = await page.ReadAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(allowed, snapshot.ServerReady);
         Assert.Equal(allowed ? new Uri(origin + "/health/ready") : null, handler.RequestUri);
     }
 
@@ -130,28 +131,21 @@ public sealed class OperationsDashboardTests
         var token = TestContext.Current.CancellationToken;
         using var closed = ProvisioningWindow.CreateClient(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
         using var readiness = new HttpClient(new HealthHandler());
-        var page = new OperationsPage(new ConfigurationManager(), closed, readiness)
-        {
-            PageContext = new PageContext { HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "operator-id")], "Cookies")),
-            } },
-        };
-        Guid window = Guid.NewGuid();
-        string subject = Guid.NewGuid().ToString();
-        await page.OnPostProvisionAsync(window, subject, false, token);
-        Assert.Contains("confirm verification", page.Problem);
-        Assert.Equal(window.ToString(), page.AttemptedWindow);
-        Assert.Equal(subject, page.AttemptedSubject);
-        await page.OnPostProvisionAsync(window, subject, true, token);
-        Assert.Contains("No reply", page.Problem);
-        Assert.Null(page.Outcome);
+        var page = new DashboardService(new ConfigurationManager(), closed, readiness);
+        var request = new ProvisionRequest(Guid.NewGuid(), Guid.NewGuid().ToString(), false);
+        var invalid = await page.ProvisionAsync(request, "operator-id", token);
+        Assert.Contains("confirm verification", invalid.Problem);
+        var unknown = await page.ProvisionAsync(request with { Confirmed = true }, "operator-id", token);
+        Assert.Contains("No reply", unknown.Problem);
+        Assert.Null(unknown.Outcome);
     }
 
-    private static WebApplicationBuilder CreateBuilder()
+    private static WebApplicationBuilder CreateBuilder(string root)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
+            ContentRootPath = root,
+            EnvironmentName = "Production",
             ApplicationName = typeof(OperationsDashboard).Assembly.GetName().Name,
         });
         builder.Configuration["ShutterSpool:Security:Authority"] = "https://identity.example/realms/participants";
@@ -174,16 +168,39 @@ public sealed class OperationsDashboardTests
         return client;
     }
 
-    private static string AddAntiforgeryCookie(HttpClient client, HttpResponseMessage page, string html)
+    private sealed class DashboardShell : IDisposable
     {
-        string cookies = string.Join("; ", page.Headers.GetValues("Set-Cookie").Select(item => item.Split(';')[0]));
-        client.DefaultRequestHeaders.Add("Cookie", cookies);
-        return html.Split("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"")[1].Split('"')[0];
+        public string Root { get; } = Directory.CreateTempSubdirectory().FullName;
+
+        public DashboardShell()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(Root, "operations-ui")).FullName;
+            File.WriteAllText(Path.Combine(root, "index.html"), "<head><script src=\"/app.js\"></script></head>");
+            File.WriteAllText(Path.Combine(root, "app.js"), "/* synthetic dashboard */");
+        }
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 
-    private static async Task SubmitPageAsync(IConfiguration config, HttpClient executor, OwnerAssignment assignment, CancellationToken token)
+    private static async Task<string> LoadShellAsync(HttpClient client, CancellationToken token)
     {
-        var builder = CreateBuilder();
+        using var page = await client.GetAsync("/", token);
+        string html = await page.Content.ReadAsStringAsync(token);
+        string policy = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+        string nonce = policy.Split("'nonce-")[1].Split('\'')[0];
+        Assert.Contains($"<script nonce=\"{nonce}\"", html);
+        Assert.Contains("synthetic dashboard", await client.GetStringAsync("/app.js", token));
+        using var direct = await client.GetAsync("/index.html", token);
+        Assert.Equal(HttpStatusCode.NotFound, direct.StatusCode);
+        string cookies = string.Join("; ", page.Headers.GetValues("Set-Cookie").Select(item => item.Split(';')[0]));
+        client.DefaultRequestHeaders.Add("Cookie", cookies);
+        return html.Split("name=\"csrf-token\" content=\"")[1].Split('"')[0];
+    }
+
+    private static async Task SubmitDashboardAsync(IConfiguration config, HttpClient executor, OwnerAssignment assignment, CancellationToken token)
+    {
+        using var shell = new DashboardShell();
+        var builder = CreateBuilder(shell.Root);
         builder.Configuration.AddConfiguration(config);
         builder.Configuration["Operations:ServerOrigin"] = "https://server.example";
         builder.Services.AddSingleton(executor);
@@ -191,29 +208,24 @@ public sealed class OperationsDashboardTests
         await using var app = OperationsDashboard.Build(builder);
         await app.StartAsync(token);
         using var client = CreateOperatorClient(app);
-        using var page = await client.GetAsync("/", token);
+        using var page = await client.GetAsync("/dashboard", token);
         Assert.Equal("strict-origin", Assert.Single(page.Headers.GetValues("Referrer-Policy")));
-        string html = await page.Content.ReadAsStringAsync(token);
-        Assert.Contains("Provision studio1", html);
-        Assert.Contains("trial assent", html);
-        Assert.Contains("Server ready", html);
-        Assert.Contains("studio0", html);
-        Assert.Contains("__RequestVerificationToken", html);
-        Assert.DoesNotContain("synthetic-secret", html);
-        Assert.DoesNotContain(config["ShutterSpool:Security:EncryptionKey"]!, html);
-        Assert.Contains("progress", await client.GetStringAsync("/operations.css", token));
+        string json = await page.Content.ReadAsStringAsync(token);
+        var snapshot = JsonSerializer.Deserialize<DashboardSnapshot>(json, JsonSerializerOptions.Web)!;
+        Assert.Equal("studio1", snapshot.Window!.Name);
+        Assert.True(snapshot.ServerReady);
+        Assert.Equal("studio0", Assert.Single(snapshot.Workspaces!).Name);
+        Assert.DoesNotContain("synthetic-secret", json);
+        Assert.DoesNotContain(config["ShutterSpool:Security:EncryptionKey"]!, json);
         client.DefaultRequestHeaders.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
-        using var response = await client.PostAsync("/?handler=Provision", new FormUrlEncodedContent([]), token);
+        var request = new ProvisionRequest(assignment.Window, assignment.Subject, true);
+        using var response = await client.PostAsJsonAsync("/provision", request, token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        string csrf = AddAntiforgeryCookie(client, page, html);
-        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["window"] = assignment.Window.ToString(), ["subject"] = assignment.Subject, ["confirmed"] = "true",
-            ["__RequestVerificationToken"] = csrf,
-        });
-        using var result = await client.PostAsync("/?handler=Provision", form, token);
-        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
-        Assert.DoesNotContain("Provision studio1", await client.GetStringAsync("/", token));
+        client.DefaultRequestHeaders.Add("RequestVerificationToken", await LoadShellAsync(client, token));
+        using var result = await client.PostAsJsonAsync("/provision", request, token);
+        var receipt = await result.Content.ReadFromJsonAsync<ProvisionResult>(token);
+        Assert.Contains(assignment.Subject, receipt!.Outcome);
+        Assert.Null((await client.GetFromJsonAsync<DashboardSnapshot>("/dashboard", token))!.Window);
     }
 
     private sealed class HealthHandler : HttpMessageHandler

@@ -156,6 +156,13 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: node tools/generate-attribution.mjs
+      - name: Build operations dashboard
+        working-directory: src/ShutterSpool.Operations.Web
+        run: |
+          npm ci --engine-strict --ignore-scripts
+          npm run typecheck
+          npm run build
+          test -s .output/public/WEB-DEPENDENCY-NOTICES.md
       - name: Check frontend types
         run: npm --ignore-scripts run typecheck
         working-directory: src/ShutterSpool.Web
@@ -256,11 +263,14 @@ jobs:
       - name: Generate API client
         run: npm run generate-client
         working-directory: src/ShutterSpool.Web
+      - name: Generate operations client
+        run: npm run generate-client
+        working-directory: src/ShutterSpool.Operations.Web
       - name: Verify generated API files are current
         run: |
-          if [ -n "$(git status --porcelain -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api)" ]; then
-            git status --short -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api
-            git diff -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api
+          if [ -n "$(git status --porcelain -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api)" ]; then
+            git status --short -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api
+            git diff -- src/ShutterSpool.Server/openapi src/ShutterSpool.Web/app/api src/ShutterSpool.Operations.Web/app/api
             exit 1
           fi
       - name: Upload failed test output

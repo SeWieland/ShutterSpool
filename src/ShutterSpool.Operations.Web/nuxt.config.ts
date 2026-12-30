@@ -1,0 +1,22 @@
+import { dependencyNotices, licenseInventory } from '../ShutterSpool.Web/scripts/dependency-notices.mjs'
+
+export default defineNuxtConfig({
+  ssr: false,
+  modules: ['@nuxt/ui'],
+  css: ['~/assets/main.css'],
+  ui: { fonts: false, colorMode: false, experimental: { componentDetection: true } },
+  icon: {
+    provider: 'none',
+    clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] } },
+  },
+  vite: {
+    plugins: [dependencyNotices()],
+    environments: { client: { build: { license: { fileName: licenseInventory } } } },
+  },
+  app: { head: {
+    title: 'Operations · ShutterSpool',
+    htmlAttrs: { lang: 'en', class: 'dark' },
+    link: [{ rel: 'icon', href: '/favicon.svg' }],
+  } },
+  prerender: { routes: ['/'] },
+})

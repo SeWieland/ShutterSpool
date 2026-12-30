@@ -75,6 +75,8 @@ Run `aspire stop` in `src/ShutterSpool.AppHost` when you finish. It leaves local
 
 Use the prepared checkout and Docker environment above. The dashboard is optional. It uses a separate, disposable Keycloak instance and the existing Studio registry. No participant account or workspace grant is required. Keep ports 7443 and 8446 free and use a trusted .NET HTTPS development certificate covering `*.dev.localhost`.
 
+Build the [operations client](../../../../src/ShutterSpool.Operations.Web/README.md) before starting the dashboard. Repeat the build after changing its frontend and reload the page.
+
 From `src/ShutterSpool.AppHost`, stop this AppHost first if it is already running. In PowerShell, run the following commands. In a POSIX shell, replace the first line with `export ShutterSpool__Development__Operations=true`.
 
 ```powershell
