@@ -7,7 +7,9 @@ const subject = '12345678-1234-4321-8000-000000000001'
 const windowId = '12345678-1234-4321-8000-000000000002'
 const snapshot = {
   checkedAt: '2026-12-30T12:00:00Z', serverReady: false, budget: 2 ** 31,
-  settings: { cameraHost: 'camera.example', reservedBytes: 2 ** 20 },
+  settings: { cameraHost: 'camera.example', reservedBytes: 2 ** 20,
+    participantIssuer: 'https://participants.example', operatorIssuer: 'https://operators.example',
+    prewarmMode: 'Full', concurrentPreviews: '7', backgroundPreviews: '3', shutdownTimeout: '30' },
   slots: [{ name: 'Prepared', allocation: 1024 }],
   workspaces: [{ name: 'Studio', ready: true, allocatedBytes: 2 ** 30, metrics: null }],
   window: null,
@@ -41,13 +43,17 @@ test('closed window and missing readings do not become an assignment form or zer
   expect(app.text()).toContain('Metrics unavailable')
   expect(app.text()).toContain('Queue and issue totals are unknown')
   expect(app.text()).toContain('Prepared')
-  expect(app.text()).toContain('camera.example')
+  expect(app.findAll('#instance dd').map(value => value.text())).toEqual([
+    'camera.example', 'https://participants.example', 'https://operators.example', '1 MiB', 'Full', '7', '3', '30',
+  ])
   expect(app.find('#subject').exists()).toBe(false)
 })
 
 test('an unavailable registry differs from an empty installation', async () => {
-  const { app } = await dashboard({ ...snapshot, workspaces: null }, { ...snapshot, workspaces: [] })
+  const { app } = await dashboard({ ...snapshot, settings: { reservedBytes: null }, workspaces: null }, { ...snapshot, workspaces: [] })
   expect(app.text()).toContain('Registry unavailable')
+  expect(app.get('#instance').text()).toContain('Default')
+  expect(app.get('#instance').text()).toContain('Unknown')
   expect(app.find('#setup').exists()).toBe(false)
   await app.get('.toolbar button').trigger('click')
   await flushPromises()
@@ -67,6 +73,7 @@ test('refresh failure hides stale controls and preserves authenticated logout', 
 test.each([
   [{ problem: 'Window closed' }, 'Window closed'],
   [null, 'No confirmed result'],
+  [{}, 'No confirmed result'],
   [{ outcome: 'Provisioned New' }, 'Provisioned New'],
 ])('assignment requires fresh confirmation and preserves the result on refresh failure (%s)', async (result, message) => {
   const { app, transport } = await dashboard(open, result, null)
@@ -91,8 +98,34 @@ test('reports sampled quota, queue and failures for a reachable workspace', asyn
   const metrics = { accepted: 74, delivered: 68, queued: 4, failures: 2, quotaBytes: 1024,
     usedBytes: 512, observedAt: '2026-12-30T11:59:50Z' }
   const { app } = await dashboard({ ...snapshot, serverReady: true,
-    workspaces: [{ ...snapshot.workspaces[0], metrics }] })
+    workspaces: [
+      { name: 'Pending', ready: false, allocatedBytes: 2048, metrics: null },
+      { name: 'Empty', ready: true, allocatedBytes: 2048, metrics: { ...metrics, failures: 0, observedAt: null } },
+      { ...snapshot.workspaces[0], metrics },
+    ] })
+  expect(app.findAll('article h3').map(item => item.text())).toEqual(['Studio', 'Pending', 'Empty'])
+  expect(app.text()).toContain('Provisioning incomplete')
+  expect(app.text()).toContain('No storage sample')
   expect(app.get('article').text()).toContain('Sampled 10s ago')
   expect(app.get('article progress').attributes('value')).toBe('512')
   expect(app.get('article .warning').text()).toContain('2')
+})
+
+
+test('rejects a response without a check time even if it includes a window', async () => {
+  const { app } = await dashboard({ ...open, checkedAt: null })
+  expect(app.get('[role="alert"]').text()).toContain('Could not load operations')
+  expect(app.find('#subject').exists()).toBe(false)
+})
+
+test('changing the window discards the previous recipient and assent', async () => {
+  const { app } = await dashboard(open, { ...open, window: { ...open.window,
+    id: '12345678-1234-4321-8000-000000000003', terms: null } })
+  await app.get('#subject').setValue(subject)
+  await app.get('input[type="checkbox"]').setValue(true)
+  await app.get('.toolbar button').trigger('click')
+  await flushPromises()
+  expect((app.get('#subject').element as HTMLTextAreaElement).value).toBe('')
+  expect((app.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
+  expect(app.text()).not.toContain('Trial terms')
 })

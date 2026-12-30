@@ -1,13 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -54,8 +54,44 @@ public sealed class OperationsDashboardTests
         await Assert.ThrowsAsync<WorkspaceOperator.RefusedException>(() =>
             window.AssignAsync(config, request with { Subject = Guid.NewGuid().ToString() }, token));
         Assert.Equal(2, (await fixture.RegistryAsync()).Length);
+        // Allocation maintenance must retain the recorded Owner when the shared slot has no subject.
+        config["ShutterSpool:Workspaces:UsableCapacityBytes"] = "3000000";
+        config[prefix + "AllocatedBytes"] = "1500000";
+        await WorkspaceOperator.RunAsync(["--workspace-allocation", "studio1", "1000000", "1500000"], config, token);
+        Assert.Equal(1_500_000, (await fixture.RegistryAsync()).Single(row => row.Name == "studio1").AllocatedBytes);
         await using var database = fixture.MigrationDatabase(1);
         Assert.Equal(request.Subject, (await database.AuthorizationGrants.SingleAsync(token)).Subject);
+    }
+
+    [Fact]
+    public void Maintenance_refuses_missing_trial_terms_and_network_listeners()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var config = builder.Configuration;
+        const string prefix = "ShutterSpool:Workspaces:Definitions:trial:";
+        config["ShutterSpool:Security:Authority"] = config[prefix + "OwnerIssuer"] = "https://identity.example";
+        config[prefix + "DashboardProvisioning"] = "true";
+        config[prefix + "OwnerSubject"] = "";
+        config[prefix + "RequireInvitationTerms"] = "true";
+        Assert.Throws<InvalidOperationException>(() => ProvisioningWindow.Open(config, "trial"));
+        config[prefix + "InvitationTermsText"] = "Synthetic trial";
+        Assert.Equal("Synthetic trial", ProvisioningWindow.Open(config, "trial").Terms);
+        config["Kestrel:Endpoints:Http:Url"] = "http://localhost:5000";
+        Assert.Throws<InvalidOperationException>(() => ProvisioningWindow.Build(builder, "trial", "unused.sock"));
+    }
+
+    [Fact]
+    public async Task Missing_static_build_returns_unavailable_without_exposing_a_path()
+    {
+        using var shell = new DashboardShell();
+        File.Delete(Path.Combine(shell.Root, "operations-ui", "index.html"));
+        await using var app = OperationsDashboard.Build(CreateBuilder(shell.Root));
+        var token = TestContext.Current.CancellationToken;
+        await app.StartAsync(token);
+        using var client = CreateOperatorClient(app);
+        using var response = await client.GetAsync("/", token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.DoesNotContain(shell.Root, await response.Content.ReadAsStringAsync(token));
     }
 
     [Fact]
@@ -123,6 +159,25 @@ public sealed class OperationsDashboardTests
         var snapshot = await page.ReadAsync(TestContext.Current.CancellationToken);
         Assert.Equal(allowed, snapshot.ServerReady);
         Assert.Equal(allowed ? new Uri(origin + "/health/ready") : null, handler.RequestUri);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Participant_outage_preserves_instance_settings(bool timeout)
+    {
+        var config = new ConfigurationManager
+        {
+            ["Operations:ServerOrigin"] = "https://server.example",
+            ["ShutterSpool:CameraIngress:Hostname"] = "camera.example",
+        };
+        using var health = new HttpClient(new HealthHandler(timeout
+            ? new TaskCanceledException() : new HttpRequestException()));
+        using var executor = ProvisioningWindow.CreateClient();
+        var service = new DashboardService(config, executor, health);
+        var snapshot = await service.ReadAsync(TestContext.Current.CancellationToken);
+        Assert.False(snapshot.ServerReady);
+        Assert.Equal("camera.example", snapshot.Settings.CameraHost);
     }
 
     [Fact]
@@ -222,19 +277,24 @@ public sealed class OperationsDashboardTests
         using var response = await client.PostAsJsonAsync("/provision", request, token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         client.DefaultRequestHeaders.Add("RequestVerificationToken", await LoadShellAsync(client, token));
+        using var stale = await client.PostAsJsonAsync("/provision", request with { Window = Guid.NewGuid() }, token);
+        var refused = await stale.Content.ReadFromJsonAsync<ProvisionResult>(token);
+        Assert.Null(refused!.Outcome);
+        Assert.Contains("Check the window", refused.Problem);
         using var result = await client.PostAsJsonAsync("/provision", request, token);
         var receipt = await result.Content.ReadFromJsonAsync<ProvisionResult>(token);
         Assert.Contains(assignment.Subject, receipt!.Outcome);
         Assert.Null((await client.GetFromJsonAsync<DashboardSnapshot>("/dashboard", token))!.Window);
     }
 
-    private sealed class HealthHandler : HttpMessageHandler
+    private sealed class HealthHandler(Exception? failure = null) : HttpMessageHandler
     {
         public Uri? RequestUri { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             RequestUri = request.RequestUri;
+            if (failure != null) return Task.FromException<HttpResponseMessage>(failure);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         }
     }
